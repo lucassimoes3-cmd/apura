@@ -276,7 +276,7 @@ export class SupabaseStore {
   async capturar(empresaId, servicos, aoAndar) {
     const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 }; const vistas = new Set(); const canc = new Set(); const msgs = []; const falhas = [];
     const somar = (r) => {
-      if (r.chaves) { for (const k of r.chaves) if (!vistas.has(k)) { vistas.add(k); const t = k.split(':')[0]; if (t in conta) conta[t]++; } for (const k of r.canceladas || []) canc.add(k); }
+      if (r.chaves) { for (const k of r.chaves) if (!vistas.has(k)) { vistas.add(k); const t = k.split(':')[0]; if (t in conta) conta[t]++; } for (const k of r.canceladas || []) canc.add(k); for (const k of r.ignoradas || []) if (vistas.delete(k)) { const t = k.split(':')[0]; if (t in conta) conta[t]--; } }
       else for (const k in r.conta || {}) if (k in conta) conta[k] += r.conta[k] || 0;
       for (const m of r.mensagens || []) if (!msgs.includes(m)) msgs.push(m);
       for (const f of r.falhas || []) if (!falhas.includes(f)) falhas.push(f);
@@ -309,6 +309,7 @@ export class SupabaseStore {
   async capturadas(empresaIds, { competencia } = {}) {
     let q = this.sb.from('notas_capturadas').select('id,empresa_id,tipo,chave,numero,emit_cnpj,emit_nome,emit_uf,dest_cnpj,emissao,competencia,valor,situacao,manifestada,nao_reconhecida,origem,criado_em,expira_em').in('empresa_id', [].concat(empresaIds)).order('emissao', { ascending: true }).limit(5000);
     if (competencia) q = q.eq('competencia', competencia);
+    q = q.neq('situacao', 'ignorada'); // nota de outro estabelecimento: fica só como controle, não aparece
     const { data, error } = await q; if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data;
   }
   async xmlCapturado(id) { const { data, error } = await this.sb.from('notas_capturadas').select('xml_gz').eq('id', id).single(); if (error || !data?.xml_gz) return null; return new TextDecoder().decode(await gunzip(Uint8Array.from(atob(data.xml_gz), (c) => c.charCodeAt(0)))); }
@@ -481,7 +482,7 @@ export class DemoStore {
     return { ok: true, conta, total: Object.values(conta).reduce((a, b) => a + b, 0), mensagens: ['Modo demonstração: notas fictícias.'] };
   }
   async manifestarNota() { return { ok: true, cStat: '135', xMotivo: 'Evento registrado (demonstração)' }; }
-  async capturadas(ids, { competencia } = {}) { const l = [].concat(ids); return (this.db.capturadas || []).filter((n) => l.includes(n.empresa_id) && (!competencia || n.competencia === competencia)); }
+  async capturadas(ids, { competencia } = {}) { const l = [].concat(ids); return (this.db.capturadas || []).filter((n) => l.includes(n.empresa_id) && n.situacao !== 'ignorada' && (!competencia || n.competencia === competencia)); }
   async xmlCapturado() { return null; }
   async descartarCapturadas(id, comp) { this.db.capturadas = (this.db.capturadas || []).filter((n) => !(n.empresa_id === id && n.competencia === comp)); }
   async marcarNaoReconhecida(nid, v) { const n = (this.db.capturadas || []).find((x) => x.id === nid); if (n) n.nao_reconhecida = v; }

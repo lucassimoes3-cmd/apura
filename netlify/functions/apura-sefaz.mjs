@@ -11,7 +11,7 @@ import { constants, X509Certificate } from 'node:crypto';
 import forge from 'node-forge';
 import {
   URL as SEFAZ, tag, soapDistNFe, soapDistCTe, lerRetDist, lerResNFe, lerProcNFe, lerEventoNFe, lerProcCTe,
-  eventoAssinado, soapEvento, lerRetEvento, eventoOk,
+  eventoAssinado, soapEvento, lerRetEvento, eventoOk, ieIgual,
 } from '../../supabase/functions/_fonte/sefaz.js';
 
 const SB_URL = 'https://pwtwbhizfgkxmiwzjjgc.supabase.co';
@@ -193,7 +193,9 @@ async function abrirEmpresa(empresa, auth, segredo) {
 async function capturar(empresa, servicos, auth, segredo, t0) {
   const resta = () => ORCAMENTO_MS - (Date.now() - t0); const tempo = () => resta() > 1500;
   const { base, cert } = await abrirEmpresa(empresa, auth, segredo);
-  const cnpj = String(base.cnpj); const uf = base.uf || 'PB';
+  const cnpj = String(base.cnpj); const uf = base.uf || 'PB'; const ie = base.ie || '';
+  // só entra o que é deste estabelecimento: CNPJ completo e IE do destinatário/tomador
+  const ign = { nfe: 0, cte: 0 }; const ignorar = (t, ch) => { ign[t]++; if (ch) add({ tipo: t, chave: ch, situacao: 'ignorada' }); };
   const notas = new Map(); const estado = {}; const msgs = []; const falhas = []; let continuar = false;
   const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 };
   const add = (n) => { const k = n.tipo + n.chave; const a = notas.get(k); if (!a || (n.situacao !== 'resumo' && a.situacao === 'resumo') || n.situacao === 'cancelada') notas.set(k, { ...(a || {}), ...n }); };
@@ -213,7 +215,7 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
         for (const d of r.docs) {
           const x = gunzipB64(d.b64);
           if (d.schema.startsWith('resNFe')) add({ ...lerResNFe(x), nsu: d.nsu });
-          else if (d.schema.startsWith('procNFe')) { const n = lerProcNFe(x); if (n.dest_cnpj === cnpj) add({ ...n, nsu: d.nsu, manifestada: true, xml_gz: gzipB64(x) }); }
+          else if (d.schema.startsWith('procNFe')) { const n = lerProcNFe(x); if (n.dest_cnpj === cnpj && ieIgual(n.dest_ie, ie)) { delete n.dest_ie; add({ ...n, nsu: d.nsu, manifestada: true, xml_gz: gzipB64(x) }); } else ign.nfe++; }
           else if (/Evento/i.test(d.schema)) { const ev = lerEventoNFe(x); if (ev.cancelamento && ev.chave) { add({ tipo: 'nfe', chave: ev.chave, situacao: 'cancelada' }); conta.canceladas++; } }
         }
         ult = maior(ult, r.ultNSU);
@@ -243,7 +245,7 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
     for (const ch of buscar) {
       if (!tempo()) { continuar = true; break; }
       const r = lerRetDist(await soap(cert, SEFAZ.nfeDist, soapDistNFe({ cnpj, uf, chave: ch }), resta)); feitas++;
-      for (const d of r.docs) if (d.schema.startsWith('procNFe')) { const x = gunzipB64(d.b64); add({ ...lerProcNFe(x), manifestada: true, xml_gz: gzipB64(x) }); }
+      for (const d of r.docs) if (d.schema.startsWith('procNFe')) { const x = gunzipB64(d.b64); const n = lerProcNFe(x); if (n.dest_cnpj === cnpj && ieIgual(n.dest_ie, ie)) { delete n.dest_ie; add({ ...n, manifestada: true, xml_gz: gzipB64(x) }); } else ignorar('nfe', ch); }
     }
     void feitas; void mexeu;
     estado.nfe = { ult_nsu: ult, prox, resultado: res };
@@ -264,7 +266,7 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
           if (r.cStat !== '138') { res = `CT-e: ${r.cStat} ${r.xMotivo}`; if (r.cStat === '656') prox = espera61(); fim = true; break; }
           for (const d of r.docs) {
             const x = gunzipB64(d.b64);
-            if (/procCTe/i.test(d.schema)) { const n = lerProcCTe(x, cnpj); if (n.tomadora) { delete n.tomadora; add({ ...n, nsu: d.nsu, xml_gz: gzipB64(x) }); } }
+            if (/procCTe/i.test(d.schema)) { const n = lerProcCTe(x, cnpj); if (n.tomadora && ieIgual(n.dest_ie, ie)) { delete n.tomadora; delete n.dest_ie; add({ ...n, nsu: d.nsu, xml_gz: gzipB64(x) }); } else ign.cte++; }
             else if (/Evento/i.test(d.schema) && /<tpEvento>110111<\/tpEvento>/.test(x)) { const ch = tag(x, 'chCTe'); if (ch) add({ tipo: 'cte', chave: ch.trim(), situacao: 'cancelada' }); }
           }
           ult = maior(ult, r.ultNSU);
@@ -276,11 +278,14 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
     } catch (e) { falhou('cte', 'CT-e', e); }
   }
 
+  if (ign.nfe) msgs.push(`${ign.nfe} NF-e ignorada(s): a empresa não é a destinatária (CNPJ/IE de outro estabelecimento, transportadora ou só autorizada a baixar o XML)`);
+  if (ign.cte) msgs.push(`${ign.cte} CT-e ignorado(s): a empresa não é a tomadora deste estabelecimento`);
+  if (base.cert_matriz) msgs.push('Certificado da matriz');
   const lista = [...notas.values()].filter((n) => n.chave);
-  for (const n of lista) { if (n.situacao === 'cancelada') continue; if (n.tipo in conta) conta[n.tipo]++; }
+  for (const n of lista) { if (n.situacao === 'cancelada' || n.situacao === 'ignorada') continue; if (n.tipo in conta) conta[n.tipo]++; }
   await rpc('apura_cap_gravar', { p_empresa: empresa, p_notas: lista, p_estado: estado, p_segredo: segredo || null }, auth);
   if (falhas.length) continuar = false;
-  return { empresa, conta, total: lista.length, chaves: lista.filter((n) => n.situacao !== 'cancelada').map((n) => n.tipo + ':' + n.chave), canceladas: lista.filter((n) => n.situacao === 'cancelada').map((n) => n.tipo + ':' + n.chave), mensagens: msgs, falhas, servicos, continuar };
+  return { empresa, conta, total: lista.length, chaves: lista.filter((n) => n.situacao !== 'cancelada' && n.situacao !== 'ignorada').map((n) => n.tipo + ':' + n.chave), canceladas: lista.filter((n) => n.situacao === 'cancelada').map((n) => n.tipo + ':' + n.chave), ignoradas: lista.filter((n) => n.situacao === 'ignorada').map((n) => n.tipo + ':' + n.chave), mensagens: msgs, falhas, servicos, continuar };
 }
 
 // manifestação avulsa (ex.: "Operação não Realizada" de uma nota que a empresa não reconhece)

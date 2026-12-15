@@ -186,7 +186,11 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
   const certBox = h('div');
   const desenhaCert = async () => {
     if (novo) { certBox.replaceChildren(); return; }
-    const c = (await store.certificados([e.id]).catch(() => []))[0];
+    const todos = await store.certificados([e.id, e.perfil_fiscal?.matriz_id].filter(Boolean)).catch(() => []);
+    const c = todos.find((x) => x.empresa_id === e.id);
+    const mat = !c && e.perfil_fiscal?.estab === 'filial' && e.perfil_fiscal?.matriz_id ? empresas.find((x) => x.id === e.perfil_fiscal.matriz_id) : null;
+    const cm = mat && String(mat.cnpj).slice(0, 8) === String(e.cnpj).slice(0, 8) ? todos.find((x) => x.empresa_id === mat.id) : null;
+    const herdado = cm ? { ...cm, matriz: mat } : null;
     const arq = h('input', { type: 'file', accept: '.pfx,.p12', id: 'cert-arquivo', class: 'input' });
     const senha = h('input', { type: 'password', class: 'input', id: 'cert-senha', placeholder: 'Senha do certificado', autocomplete: 'new-password', onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); env.click(); } } });
     const msg = h('div', { class: 'small muted' });
@@ -200,6 +204,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
     const dias = c ? Math.ceil((new Date(c.validade + 'T23:59:59') - new Date()) / 864e5) : null;
     certBox.replaceChildren(h('div', { class: 'card', id: 'card-certificado' }, h('h3', null, 'Certificado digital'),
       h('div', { class: 'small muted', style: { marginBottom: '10px' } }, 'Certificado A1 (.pfx) da empresa. É enviado uma única vez direto para o servidor e guardado criptografado; o navegador não o guarda. Usado para a Captura de notas.'),
+      herdado ? h('div', { class: 'msg info slim', id: 'cert-matriz', style: { marginBottom: '10px' } }, h('b', null, 'Usa o certificado da matriz. '), `${herdado.matriz.razao}${herdado.matriz.estabelecimento ? ' · ' + herdado.matriz.estabelecimento : ''} · válido até ${String(herdado.validade).split('-').reverse().join('/')}. A SEFAZ aceita o certificado da matriz para as filiais com o mesmo CNPJ base. Envie um certificado aqui só se a filial tiver o próprio.`) : null,
       c ? h('div', { class: 'certst' }, h('span', { class: 'pill ' + (dias < 0 ? 'red' : dias <= 30 ? 'amber' : 'green') }, dias < 0 ? 'Vencido' : dias <= 30 ? `Vence em ${dias} dia${dias === 1 ? '' : 's'}` : 'Válido'),
         h('b', null, c.titular || '—'), h('span', { class: 'muted' }, `CNPJ ${fmtCNPJ(c.cnpj)} · válido até ${String(c.validade).split('-').reverse().join('/')} · enviado em ${new Date(c.enviado_em).toLocaleDateString('pt-BR')}`),
         h('button', { type: 'button', class: 'btn ghost sm', onclick: async () => { if (!(await confirmar({ titulo: 'Remover o certificado?', texto: 'A Captura de notas desta empresa para de funcionar até um novo certificado ser enviado.', ok: 'Remover', perigo: true }))) return; try { await store.removerCertificado(e.id); toast('Certificado removido.'); desenhaCert(); } catch (err) { toast(err.message); } } }, 'Remover')) : null,

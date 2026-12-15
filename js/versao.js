@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.12.2';
+export const VERSAO = '1.13.0';
 export const NOVIDADES = [
+  { versao: '1.13.0', data: '2026-12-15', itens: [
+    'Captura de notas: filial sem certificado próprio usa o certificado da matriz (mesmo CNPJ base), também na captura automática',
+    'Captura de notas: só entra o que é do estabelecimento — NF-e e CT-e conferidos por CNPJ completo e IE do destinatário/tomador; NFS-e pelo CNPJ completo do prestador ou tomador; o resultado informa as ignoradas',
+    'Botão “Importar para o módulo NFS-e”: abre o módulo já com as notas capturadas e a verificação de retenções',
+  ] },
   { versao: '1.12.2', data: '2026-12-15', itens: [
     'Consertar erros: CEST zerado ou inválido (fica em branco), CEST fora da tabela (você escolhe) e código do gênero × NCM no 0200',
     'Captura de notas: Confronto reorganizado, com resumo, uma linha por conferência, tabela das notas, “O que fazer” e atalho para o módulo',

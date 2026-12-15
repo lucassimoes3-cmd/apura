@@ -16,6 +16,15 @@ const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${Strin
 const diasPara = (d) => Math.round((new Date(String(d).slice(0, 10) + 'T12:00:00') - new Date(hojeIso() + 'T12:00:00')) / 864e5);
 const dDoc = (s) => (s ? s.split('-').reverse().join('/') : '');
 
+/** certificado que vale para a empresa: o próprio ou, se for filial ligada à matriz com o mesmo CNPJ base, o da matriz */
+export function certEfetivo(certs, emp, empresas = []) {
+  const own = certs.find((c) => c.empresa_id === emp.id); if (own) return own;
+  const mid = emp.perfil_fiscal?.matriz_id; if (!mid) return null;
+  const m = empresas.find((x) => x.id === mid); if (!m || String(m.cnpj).slice(0, 8) !== String(emp.cnpj).slice(0, 8)) return null;
+  const c = certs.find((x) => x.empresa_id === mid); return c ? { ...c, herdado: true, matriz: m } : null;
+}
+export const idsComMatriz = (lista) => [...new Set(lista.flatMap((e) => [e.id, e.perfil_fiscal?.matriz_id].filter(Boolean)))];
+
 /** XMLs capturados de uma empresa na competência (para alimentar os módulos sem importar) */
 export async function xmlsCapturados(store, empresaId, comp, tipos) {
   const l = (await store.capturadas([empresaId], { competencia: comp }).catch(() => [])).filter((n) => tipos.includes(n.tipo) && n.situacao === 'completa');
@@ -41,12 +50,12 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
   const raiz = h('div', { class: 'vin' });
   let certs = [], cfg = [], notas = [], estados = [];
   const carregar = async () => {
-    [certs, cfg, notas, estados] = await Promise.all([store.certificados(ids).catch(() => []), store.capturaConfig(ids).catch(() => []), store.capturadas(ids, { competencia: S.comp }).catch((e) => { toast(e.message); return []; }), store.capturaEstado(ids).catch(() => [])]);
+    [certs, cfg, notas, estados] = await Promise.all([store.certificados(idsComMatriz(emps)).catch(() => []), store.capturaConfig(ids).catch(() => []), store.capturadas(ids, { competencia: S.comp }).catch((e) => { toast(e.message); return []; }), store.capturaEstado(ids).catch(() => [])]);
   };
-  const certDe = (id) => certs.find((c) => c.empresa_id === id);
+  const certDe = (id) => { const e = emps.find((x) => x.id === id); return e ? certEfetivo(certs, e, S.todasEmpresas || S.empresas) : null; };
   const autoDe = (id) => !!cfg.find((c) => c.empresa_id === id)?.auto;
   const nomeEmp = (e) => (e.estabelecimento ? `${e.razao} · ${e.estabelecimento}` : e.razao);
-  const statusCert = (id) => { const c = certDe(id); if (!c) return ['Sem certificado', 'gray']; const d = diasPara(c.validade); return d < 0 ? ['Certificado vencido', 'red'] : d <= 30 ? [`Vence em ${d} dia${d === 1 ? '' : 's'}`, 'amber'] : [`Certificado até ${dDoc(c.validade)}`, 'green']; };
+  const statusCert = (id) => { const c = certDe(id); if (!c) return ['Sem certificado', 'gray']; const d = diasPara(c.validade); return d < 0 ? ['Certificado vencido', 'red'] : d <= 30 ? [`${c.herdado ? 'Certificado da matriz vence' : 'Vence'} em ${d} dia${d === 1 ? '' : 's'}`, 'amber'] : [`${c.herdado ? 'Certificado da matriz' : 'Certificado'} até ${dDoc(c.validade)}`, 'green']; };
 
   // ---------------------------------------------------------------- topo: o que baixar
   function cartaoOpcoes() {
@@ -154,6 +163,8 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
       leitura, ...(det.length ? [h('details', { class: 'tcdet' }, h('summary', null, 'Detalhes técnicos'), h('ul', null, ...det))] : []), caixaN);
   }
 
+  function abrirNfse(e) { S.nfseAuto = e.id; abrirEmpresa(e.id, 'nfse'); }
+
   // ---------------------------------------------------------------- caixas por empresa (competência)
   function caixas() {
     const porEmp = new Map(); for (const n of notas) { if (!porEmp.has(n.empresa_id)) porEmp.set(n.empresa_id, []); porEmp.get(n.empresa_id).push(n); }
@@ -176,6 +187,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => { ST.aberta = aberta ? null : e.id; desenha(); } }, aberta ? 'Fechar' : 'Ver notas') : null,
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => confronto(e, ns) }, 'Confrontar') : null,
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => baixarZip(e, ns) }, icon('baixar', 14), '.zip') : null,
+          ns.some((n) => (n.tipo === 'nfse_tom' || n.tipo === 'nfse_prest') && n.situacao === 'completa') ? h('button', { class: 'btn ghost sm', title: 'Abre o módulo NFS-e já com estas notas e a verificação de retenções', onclick: () => abrirNfse(e) }, 'Importar para o módulo NFS-e') : null,
           h('button', { class: 'btn ghost sm', onclick: () => inpZip.click() }, 'Anexar saídas'), inpZip,
           ns.length ? h('button', { class: 'btn ghost sm perigo', onclick: () => descartar(e) }, 'Descartar agora') : null)),
       aberta ? tabelaNotas(e, ns) : null);
@@ -249,7 +261,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
     // cada conferência vira uma linha: { titulo, desc, st: 'ok'|'atencao'|'falta'|'erro', selo, itens, colunas, oque, acao }
     const secs = [];
     const ativas = ns.filter((n) => n.situacao !== 'cancelada');
-    const ir = (mod) => () => { ov.remove(); abrirEmpresa(e.id, mod); };
+    const ir = (mod) => () => { ov.remove(); if (mod === 'nfse') S.nfseAuto = e.id; abrirEmpresa(e.id, mod); };
     const col = { num: ['Nota', (n) => `${CURTO[n.tipo] || ''} ${n.numero || ''}`.trim()], emit: ['Emitente', (n) => n.emit_nome || n.emit || ''], data: ['Data', (n) => (n.emissao ? fmtData(n.emissao) : '')], valor: ['Valor', (n) => fmtMoeda(Number(n.valor || 0)), 'r'] };
     const padrao = [col.num, col.emit, col.data, col.valor];
     // SEFAZ × SPED Fiscal
@@ -288,7 +300,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
       for (const n of toms) { const x = await store.xmlCapturado(n.id).catch(() => null); if (!x) continue; try { const nf = lerXmlNfse(x, n.chave); const v = varrerNota(nf, { emp: e }); if (v.length) semRet.push({ ...n, falta: v }); } catch { /* segue */ } }
       secs.push(semRet.length ? { titulo: 'NFS-e tomadas sem retenção', desc: 'Serviços que costumam ter retenção na fonte, mas a nota veio sem', st: 'atencao', selo: `${semRet.length} para conferir`, itens: semRet,
         colunas: [col.num, ['Prestador', (n) => n.emit_nome || ''], col.data, col.valor, ['Retenção esperada', (n) => n.falta.map((r) => `${r.trib} ${fmtMoeda(r.valor)}`).join(' · '), 'r']],
-        oque: 'Confirme com o prestador. O que for retido vai para a EFD-Reinf. Os valores são referência (ex.: PIS/COFINS/CSLL 4,65%, IRRF conforme o serviço).', acao: ['Abrir o módulo NFS-e', ir('nfse')] }
+        oque: 'Confirme com o prestador. O que for retido vai para a EFD-Reinf. Os valores são referência (ex.: PIS/COFINS/CSLL 4,65%, IRRF conforme o serviço).', acao: ['Importar para o módulo NFS-e', ir('nfse')] }
         : { titulo: 'NFS-e tomadas × retenções', desc: 'Nenhuma NFS-e tomada sem a retenção esperada', st: 'ok' });
     }
     // não reconhecidas
@@ -340,8 +352,8 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
 /** cartão para o Resumo da empresa: última captura, novas e "Capturar agora" só desta empresa */
 export function cartaoCapturaEmpresa({ S, emp, irEsc }) {
   const box = h('div', { class: 'card capres' }, h('small', { class: 'muted' }, 'Captura de notas…'));
-  Promise.all([S.store.certificados([emp.id]).catch(() => []), S.store.capturadas([emp.id], { competencia: S.comp }).catch(() => []), S.store.capturaEstado([emp.id]).catch(() => [])]).then(([c, ns, es]) => {
-    const cert = c[0]; const ult = es.map((x) => x.ultima).filter(Boolean).sort().pop();
+  Promise.all([S.store.certificados(idsComMatriz([emp])).catch(() => []), S.store.capturadas([emp.id], { competencia: S.comp }).catch(() => []), S.store.capturaEstado([emp.id]).catch(() => [])]).then(([c, ns, es]) => {
+    const cert = certEfetivo(c, emp, S.todasEmpresas || S.empresas); const ult = es.map((x) => x.ultima).filter(Boolean).sort().pop();
     const novas = ns.filter((n) => ult && n.criado_em >= new Date(new Date(ult).getTime() - 5 * 60e3).toISOString()).length;
     const b = h('button', { class: 'btn ghost sm', id: 'res-capturar', disabled: !cert, onclick: async () => {
       b.disabled = true; b.textContent = 'Capturando…';

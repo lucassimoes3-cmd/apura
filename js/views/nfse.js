@@ -1,5 +1,5 @@
 // apura. — módulo NFS-e (padrão nacional): prestadas e tomadas, alertas, resumo para guias e base para a EFD-Reinf
-import { botaoCapturadas } from './captura.js';
+import { botaoCapturadas, xmlsCapturados } from './captura.js';
 import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, compSoma, confirmar } from '../ui.js';
 import { textoDoPdf, lerZip } from '../fiscal/leitura.js';
 import { lerXmlNfse, lerDanfse, alertas, resumoGuias, csrfDe, totalRet } from '../fiscal/nfse.js';
@@ -248,5 +248,15 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
   const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
   redesenha();
   const pend = retomarImportacao('nfse'); if (pend) setTimeout(() => importar(pend), 50);
+  // veio da Captura de notas ("Importar para o módulo NFS-e"): carrega as capturadas e abre a verificação de retenções
+  if (S.nfseAuto === emp.id && !travada) {
+    S.nfseAuto = null;
+    setTimeout(async () => {
+      const fs = await xmlsCapturados(store, emp.id, S.comp, ['nfse_prest', 'nfse_tom']);
+      if (!fs.length) { toast('Nenhuma NFS-e completa capturada nesta competência.'); return; }
+      await importar(fs);
+      if (varredura(F.notas).length) { F.aba = 'varredura'; redesenha(); toast('Notas importadas. Confira as retenções na Varredura.'); }
+    }, 50);
+  } else if (S.nfseAuto === emp.id) { S.nfseAuto = null; toast('Competência fechada: destrave no Resumo da empresa para importar.'); }
   return raiz;
 }

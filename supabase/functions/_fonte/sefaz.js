@@ -46,7 +46,7 @@ export function lerProcNFe(x) {
   const dh = txt(tag(ide, 'dhEmi')) || txt(tag(ide, 'dEmi'));
   const chave = (String(x).match(/Id="NFe(\d{44})"/) || [])[1] || txt(tag(x, 'chNFe'));
   return { tipo: 'nfe', chave, numero: String(Number(txt(tag(ide, 'nNF')))), emit_cnpj: txt(tag(emit, 'CNPJ')) || txt(tag(emit, 'CPF')), emit_nome: desesc(txt(tag(emit, 'xNome'))), emit_uf: txt(tag(tag(emit, 'enderEmit'), 'UF')),
-    dest_cnpj: txt(tag(dest, 'CNPJ')) || txt(tag(dest, 'CPF')), emissao: dh.slice(0, 10), competencia: comp(dh), valor: num(txt(tag(tag(inf, 'ICMSTot'), 'vNF'))), situacao: 'completa', modelo: txt(tag(ide, 'mod')) };
+    dest_cnpj: txt(tag(dest, 'CNPJ')) || txt(tag(dest, 'CPF')), dest_ie: txt(tag(dest, 'IE')), emissao: dh.slice(0, 10), competencia: comp(dh), valor: num(txt(tag(tag(inf, 'ICMSTot'), 'vNF'))), situacao: 'completa', modelo: txt(tag(ide, 'mod')) };
 }
 // eventos: só interessa cancelamento (110111) e o "cancelamento por substituição" (110112)
 export function lerEventoNFe(x) {
@@ -58,18 +58,21 @@ export function lerEventoNFe(x) {
 export function lerProcCTe(x, cnpjEmpresa) {
   const inf = tag(x, 'infCte'); const ide = tag(inf, 'ide'); const emit = tag(inf, 'emit');
   const chave = (String(x).match(/Id="CTe(\d{44})"/) || [])[1] || txt(tag(x, 'chCTe'));
-  let tomador = '';
+  let tomador = ''; let tomadorIe = '';
   const t3 = tag(ide, 'toma3'); const t4 = tag(ide, 'toma4');
-  if (t4) tomador = txt(tag(t4, 'CNPJ')) || txt(tag(t4, 'CPF'));
+  if (t4) { tomador = txt(tag(t4, 'CNPJ')) || txt(tag(t4, 'CPF')); tomadorIe = txt(tag(t4, 'IE')); }
   else if (t3 || ide.includes('<toma>')) {
     const t = txt(tag(t3 || ide, 'toma'));
     const bloco = { 0: 'rem', 1: 'exped', 2: 'receb', 3: 'dest' }[t];
-    const b = bloco ? tag(inf, bloco) : ''; tomador = txt(tag(b, 'CNPJ')) || txt(tag(b, 'CPF'));
+    const b = bloco ? tag(inf, bloco) : ''; tomador = txt(tag(b, 'CNPJ')) || txt(tag(b, 'CPF')); tomadorIe = txt(tag(b, 'IE'));
   }
   const dh = txt(tag(ide, 'dhEmi'));
   return { tipo: 'cte', chave, numero: String(Number(txt(tag(ide, 'nCT')))), emit_cnpj: txt(tag(emit, 'CNPJ')), emit_nome: desesc(txt(tag(emit, 'xNome'))), emit_uf: txt(tag(tag(emit, 'enderEmit'), 'UF')),
-    dest_cnpj: tomador, emissao: dh.slice(0, 10), competencia: comp(dh), valor: num(txt(tag(tag(inf, 'vPrest'), 'vTPrest'))), situacao: 'completa', tomadora: !!cnpjEmpresa && tomador === cnpjEmpresa };
+    dest_cnpj: tomador, dest_ie: tomadorIe, emissao: dh.slice(0, 10), competencia: comp(dh), valor: num(txt(tag(tag(inf, 'vPrest'), 'vTPrest'))), situacao: 'completa', tomadora: !!cnpjEmpresa && tomador === cnpjEmpresa };
 }
+
+// IE: só dígitos, sem zeros à esquerda ("ISENTO" e vazio não conferem)
+export const ieIgual = (a, b) => { const n = (x) => String(x || '').replace(/\D/g, '').replace(/^0+/, ''); return !n(a) || !n(b) || n(a) === n(b); };
 
 // ---------------------------------------------------------------- NFS-e (Ambiente de Dados Nacional)
 export function urlNfse(nsu, cnpj) { return `${URL.nfseAdn}${nsu || 0}?cnpjConsulta=${cnpj}&lote=true`; }
