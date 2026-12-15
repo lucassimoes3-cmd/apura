@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.12.0';
+export const VERSAO = '1.12.1';
 export const NOVIDADES = [
+  { versao: '1.12.1', data: '2026-12-15', itens: [
+    'Captura de notas: quando o servidor da SEFAZ não envia a cadeia do certificado, ela é completada pelo endereço oficial indicado no próprio certificado (como o navegador faz), sempre conferindo até uma raiz confiável',
+    '“Testar conexão” mostra quem emitiu o certificado do servidor quando a conferência falha',
+  ] },
   { versao: '1.12.0', data: '2026-12-15', itens: [
     'Consertar erros: catálogo ampliado no SPED Fiscal (E116 código de receita da PB, mês de referência, soma × E110; E110 × E111; E111; C100 chave, duplicidade, totais × C190, CFOP × operação e × UF, data fora do período; H005 × H010; 1010)',
     'Consertar erros: catálogo ampliado no SPED Contribuições (PIS/COFINS × base e alíquota em C170, C175, C181, C185, A170, F100 e F550; CST sem incidência; M100/M500; M210/M610; M200/M600; F600; 0500)',

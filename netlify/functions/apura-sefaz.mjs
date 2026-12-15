@@ -7,7 +7,7 @@
 import https from 'node:https';
 import tls from 'node:tls';
 import zlib from 'node:zlib';
-import { constants } from 'node:crypto';
+import { constants, X509Certificate } from 'node:crypto';
 import forge from 'node-forge';
 import {
   URL as SEFAZ, tag, soapDistNFe, soapDistCTe, lerRetDist, lerResNFe, lerProcNFe, lerEventoNFe, lerProcCTe,
@@ -102,14 +102,66 @@ function https1(url, { metodo = 'GET', corpo = null, cert = null, ca = null, con
     rq.end();
   });
 }
-// confere a identidade do servidor; se faltar a cadeia ICP-Brasil, carrega e tenta de novo
+// cadeia do servidor pelo próprio certificado dele (AIA "CA Issuers"), como o navegador faz:
+// baixa só as autoridades intermediárias; a raiz tem de estar entre as confiáveis (padrão do sistema ou ICP-Brasil oficial)
+const CADEIAS = new Map(); // host -> Promise<{ pems, diag }>
+function certDoServidor(host, port = 443) {
+  return new Promise((ok, falha) => {
+    const s = tls.connect({ host, port, servername: host, rejectUnauthorized: false, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT }, () => { const c = s.getPeerCertificate(true); s.end(); ok(c); });
+    s.setTimeout(4000, () => s.destroy(new Error('o servidor não respondeu a tempo')));
+    s.on('error', falha);
+  });
+}
+const cn = (o) => (o && (o.CN || o.O)) || '';
+const aiaDe = (info) => { if (!info) return []; if (typeof info === 'object') return [...(info['CA Issuers - URI'] || [])].filter((u) => /^https?:/i.test(u)); return [...String(info).matchAll(/CA Issuers - URI:(\S+)/g)].map((m) => m[1]).filter((u) => /^https?:/i.test(u)); };
+async function baixarCerts(url) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(3000) }); if (!r.ok) throw new Error(`AIA ${r.status}`);
+  const b = Buffer.from(await r.arrayBuffer());
+  try { return [new X509Certificate(b)]; } catch { /* pode ser PKCS#7 */ }
+  try {
+    const t = b.toString('latin1'); const der = t.includes('-----BEGIN') ? forge.util.decode64(t.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')) : t;
+    const p7 = forge.pkcs7.messageFromAsn1(forge.asn1.fromDer(der));
+    return (p7.certificates || []).map((c) => new X509Certificate(forge.pki.certificateToPem(c)));
+  } catch { throw new Error('formato do certificado da autoridade não reconhecido'); }
+}
+function cadeiaAia(host, port = 443) {
+  const chave = host + ':' + port;
+  if (!CADEIAS.has(chave)) CADEIAS.set(chave, (async () => {
+    const diag = { emissor: '', aia: [], intermediarias: [] }; const pems = [];
+    const c = await certDoServidor(host, port);
+    diag.emissor = cn(c.issuer);
+    let ult = c; const vistos = new Set(); // último certificado que o servidor mandou
+    while (ult.issuerCertificate && ult.issuerCertificate !== ult && !vistos.has(ult.fingerprint256)) { vistos.add(ult.fingerprint256); ult = ult.issuerCertificate; }
+    let urls = aiaDe(ult.infoAccess);
+    for (let n = 0; n < 4 && urls.length; n++) {
+      diag.aia.push(urls[0]);
+      const xs = await baixarCerts(urls[0]); const x = xs[0]; if (!x) break;
+      if (x.subject === x.issuer) break; // raiz: não entra pela AIA (só as raízes confiáveis valem)
+      pems.push(x.toString()); diag.intermediarias.push((x.subject.match(/CN=([^\n]+)/) || [])[1] || x.subject);
+      urls = aiaDe(x.infoAccess);
+    }
+    return { pems, diag };
+  })().catch((e) => { CADEIAS.delete(chave); throw e; }));
+  return CADEIAS.get(chave);
+}
+// confere a identidade do servidor; se faltar a cadeia, completa (ICP-Brasil + intermediárias pela AIA) e tenta de novo
 async function seguro(url, opts) {
-  try { return await https1(url, { ...opts, ca: ICP || null }); }
+  const u = new URL(url); const host = u.hostname; const port = Number(u.port) || 443;
+  try { return await https1(url, { ...opts, ca: ICP ? [...ICP, ...(EXTRA.get(host) || [])] : null }); }
   catch (e) {
-    if (ICP || !ERRO_CADEIA.test(String(e?.code || '') + ' ' + String(e?.message || ''))) throw e;
-    return await https1(url, { ...opts, ca: await raizesIcp() });
+    if (!ERRO_CADEIA.test(String(e?.code || '') + ' ' + String(e?.message || ''))) throw e;
+    let diag = {};
+    try {
+      const [icp, aia] = await Promise.all([raizesIcp(), cadeiaAia(host, port).catch((x) => ({ pems: [], diag: { falha: String(x?.message || x) } }))]);
+      diag = { ...aia.diag, raizesIcp: icp.length }; EXTRA.set(host, aia.pems);
+      return await https1(url, { ...opts, ca: [...icp, ...aia.pems] });
+    } catch (e2) {
+      if (!ERRO_CADEIA.test(String(e2?.code || '') + ' ' + String(e2?.message || ''))) throw e2;
+      e2.diag = diag; throw e2;
+    }
   }
 }
+const EXTRA = new Map(); // host -> intermediárias já baixadas
 async function soap(cert, url, corpo, resta) {
   const r = await seguro(url, { metodo: 'POST', corpo, cert, limite: Math.max(2500, Math.min(7000, resta())) });
   if (r.status >= 400 && !/<(?:\w+:)?Envelope/.test(r.texto)) throw new Error(`a SEFAZ respondeu ${r.status}`);
@@ -250,7 +302,7 @@ async function testar(empresa, auth) {
     { nome: 'NF-e · Eventos (Ciência da Operação)', url: SEFAZ.nfeEvento + '?wsdl' },
     { nome: 'CT-e · Distribuição', url: SEFAZ.cteDist + '?wsdl' },
   ];
-  const tenta = async (opts) => { try { const r = await seguro(opts.url, { cert: opts.cert, limite: 4000 }); return { ok: true, status: r.status, ms: r.ms, tls: r.tls, cifra: r.cifra, motivo: r.confiavel ? 'identidade conferida' : r.motivo }; } catch (e) { return { ok: false, erro: String(e?.code ? e.code + ': ' : '') + String(e?.message || e).slice(0, 220) }; } };
+  const tenta = async (opts) => { try { const r = await seguro(opts.url, { cert: opts.cert, limite: 4000 }); return { ok: true, status: r.status, ms: r.ms, tls: r.tls, cifra: r.cifra, motivo: r.confiavel ? 'identidade conferida' : r.motivo }; } catch (e) { const d = e?.diag; const extra = d ? ` · emissor do servidor: ${d.emissor || '?'} · AIA: ${(d.aia || []).join(', ') || 'nenhuma'} · intermediárias baixadas: ${(d.intermediarias || []).join(', ') || 'nenhuma'} · raízes ICP-Brasil carregadas: ${d.raizesIcp ?? 0}${d.falha ? ' · falha: ' + d.falha : ''}` : ''; return { ok: false, erro: String(e?.code ? e.code + ': ' : '') + String(e?.message || e).slice(0, 220) + extra }; } };
   const testes = await Promise.all(alvos.map(async (a) => {
     const [sem, com] = await Promise.all([tenta({ url: a.url }), cert ? tenta({ url: a.url, cert }) : Promise.resolve({ ok: false, erro: semCert })]);
     return { nome: a.nome, sem, com };
