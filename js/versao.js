@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.14.1';
+export const VERSAO = '1.14.2';
 export const NOVIDADES = [
+  { versao: '1.14.2', data: '2026-12-15', itens: [
+    'Ponto: a pendência “Classificar funcionária” agora pergunta direto (Mulher · recebe domingos / Homem · não recebe) e grava a marcação; antes só aceitava justificativa e os domingos ficavam de fora',
+    'Ponto: coluna “Regra dos domingos” na lista de funcionários e aviso quando alguém marcado como homem trabalhou domingos seguidos',
+    'Ponto: FALTA no cartão vira aviso para conferir o desconto (não trava o Excel)',
+    'Ponto: Excel de várias empresas — escolha as empresas (todas, matriz e filiais, ou uma a uma); cada empresa na sua aba, sem somar valores entre elas',
+  ] },
   { versao: '1.14.1', data: '2026-12-15', itens: [
     'Ponto: a semana que cruza o dia 20 agora é conferida (os dias do fechamento anterior completam a semana)',
     'Ponto: planilha liberada volta para auditoria se aparecer pendência nova ao reimportar ou reprocessar',

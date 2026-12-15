@@ -1398,3 +1398,5 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 /* 1.14: nenhuma tabela corta colunas — rolagem lateral quando a tela é estreita; valores sem quebra */
 .tcard { overflow-x: auto; overflow-y: visible; }
 .tcard .tbl td.r, .tcard .tbl th.r, .tcard .tbl td.num { white-space: nowrap; }
+.ptgr { max-height: 52vh; overflow: auto; margin-top: 6px; }
+.ptgl { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-top: 1px solid var(--line2); cursor: pointer; } .ptgl > div { flex: 1; min-width: 0; } .ptgl small { display: block; font-size: 12px; } .ptgl.off { opacity: .6; cursor: default; }

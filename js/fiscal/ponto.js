@@ -134,6 +134,7 @@ export function auditar(c, ctx = {}) {
     else if (n && n !== 4 && n !== 6 && !ocorr) add({ ...base, data: d.data, tipo: 'Quantidade de batidas', impeditiva: true, desc: `${n} batidas no dia: o esperado é 4 ou 6.`, info, acao: 'Confira a jornada do dia.' });
     if (!n && !ocorr && !d.fer) add({ ...base, data: d.data, tipo: 'Dia sem marcação', impeditiva: true, desc: 'Dia sem batidas e sem ocorrência (folga, atestado, férias).', info, acao: 'Confira se houve falta, folga ou atestado não lançado.' });
     if (ocorr && !SEM_TRABALHO.test(ocorr)) add({ ...base, data: d.data, tipo: 'Ocorrência não reconhecida', impeditiva: true, desc: `Ocorrência "${ocorr}" não reconhecida pelo apura.`, info, acao: 'Confira e justifique.' });
+    if (/^FALTA/.test(ocorr) && !n) add({ ...base, data: d.data, tipo: 'Falta no dia', impeditiva: false, desc: 'Falta lançada no cartão. Confira o desconto na folha (dia e DSR).', info, acao: 'Confira se há atestado ou abono; se não, desconte.' });
     for (const m of d.marcas.filter((x) => x.manual)) add({ ...base, data: d.data, tipo: 'Batida manual', impeditiva: false, desc: `Batida ${m.h} lançada manualmente (*).`, info, acao: 'Confira o motivo do lançamento manual.' });
   }
   // folgas semanais (segunda a domingo, só semanas inteiras dentro do período)
@@ -171,6 +172,11 @@ export function auditar(c, ctx = {}) {
       } else { run = 0; datas = []; }
     }
     carryOut = run % 2;
+  } else {
+    // marcado como homem, mas trabalhou domingos seguidos: só um aviso para conferir a marcação
+    let run = 0; const seq = [];
+    for (const d of c.dias.filter((x) => x.domingo)) { if (d.marcas.length) { run++; if (run === 2) seq.push(d.data); if (run === 4) run = 0; } else run = 0; }
+    if (seq.length) add({ ...base, data: seq[0], tipo: 'Domingos não indenizados', impeditiva: false, desc: `Trabalhou ${seq.length * 2} domingo(s) em sequência, mas está marcado como homem (a regra dos domingos vale para funcionárias).`, info: seq.map(dataBr).join(', '), acao: 'Se for funcionária, corrija em “Funcionárias”.' });
   }
   // linha TOTAIS: só valores positivos de EX100%, SALDO e NOT.TOT
   const t = c.totais;

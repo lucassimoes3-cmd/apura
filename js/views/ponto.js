@@ -26,6 +26,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     cad = { id: r?.id, funcionarias: r?.dados?.funcionarias || {} };
     return cad;
   }
+  async function marca(fk, v) { await carregarCadastro(); cad.funcionarias[fk] = v; await salvarCadastro(); await reprocessar(true); toast(v ? 'Marcada: recebe a regra dos domingos.' : 'Marcado: não recebe a regra dos domingos.'); }
   async function salvarCadastro() {
     const ap = await store.salvarApuracao({ id: cad.id, empresa_id: emp.id, competencia: '2000-01-01', modo: 'manual', status: 'concluida', dados: { modulo: 'ponto_cadastro', funcionarias: cad.funcionarias }, resultado: {} });
     cad.id = ap.id;
@@ -102,17 +103,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   const prevComp = (c) => { const [a, m] = c.split('-').map(Number); return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`; };
 
   // ---------------------------------------------------------------- consolidação por funcionário
-  function consolidado() {
-    const m = new Map();
-    for (const c of F.cartoes) {
-      const fk = chaveFunc(c); const r = F.resumos?.[fk] || auditar(c, { funcionaria: cad?.funcionarias?.[fk] }).resumo;
-      const x = m.get(fk) || { fk, nome: c.nome, cargo: c.funcao, cpf: c.cpf, ex100: 0, saldo: 0, not: 0, feriados: 0, indFer: 0, domPares: 0, indDom: 0, carry: 0 };
-      x.ex100 += r.ex100 || 0; x.saldo += r.saldo || 0; x.not += r.not || 0; x.carry = r.carry || 0;
-      m.set(fk, x);
-    }
-    for (const i of F.ind) { const x = m.get(i.func); if (!x) continue; if (i.tipo === 'Feriado trabalhado') { x.feriados++; x.indFer += i.valor; } else { x.domPares++; x.indDom += i.valor; } }
-    return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
-  }
+  const consolidado = () => consolidar(F.cartoes, F.ind, F.resumos, cad?.funcionarias);
   const impeditivasAbertas = () => F.oc.filter((o) => o.impeditiva && !resolvida(o));
 
   // ---------------------------------------------------------------- salvar
@@ -163,7 +154,8 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const liberada = F.status === 'concluida';
     const barra = F.cartoes.length ? h('div', { class: 'acts-end sticky' },
       h('button', { class: 'btn ghost', id: 'pt-reproc', onclick: () => reprocessar(false) }, '↻ Reprocessar análise'),
-      h('button', { class: 'btn ghost', id: 'pt-excel', title: imp ? 'Resolva as pendências impeditivas para gerar o Excel' : '', onclick: () => (imp ? toast(`Resolva ou justifique as ${imp} pendência(s) impeditiva(s) para gerar o Excel.`) : excel()) }, icon('baixar', 14), ' Gerar Excel'),
+      h('button', { class: 'btn ghost', id: 'pt-grupo', onclick: excelGrupo }, icon('baixar', 14), ' Excel de várias empresas'),
+      h('button', { class: 'btn ghost', id: 'pt-excel', title: imp ? 'Resolva as pendências impeditivas para gerar o Excel' : '', onclick: () => (imp ? toast(`Resolva ou justifique as ${imp} pendência(s) impeditiva(s) para gerar o Excel.`) : excel()) }, icon('baixar', 14), ' Excel desta empresa'),
       h('button', { class: 'btn primary', id: 'pt-liberar', onclick: liberar }, liberada ? 'Atualizar e ver o demonstrativo' : 'Validar e liberar planilha')) : null;
     raiz.replaceChildren(
       h('div', { class: 'head' }, h('div', null, h('button', { class: 'btn ghost sm nfvolta', onclick: entrada }, '← Competências'), h('h1', null, 'Auditoria de ponto · ' + compLonga(S.comp)),
@@ -189,6 +181,11 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
         h('td', null, h('span', { class: 'pill ' + STATUS[o.status][1] }, STATUS[o.status][0]), h('div', null, h('button', { class: 'btn ghost sm', onclick: () => tratar(o) }, o.status === 'pendente' ? 'Tratar' : 'Alterar')))))))));
   }
   function tratar(o) {
+    if (o.tipo === 'Classificar funcionária') {
+      const fechar = abrirModal(`Regra dos domingos · ${o.nome}`, [h('p', { class: 'small' }, 'A indenização de domingos (R$ 70 a cada 2 domingos seguidos) vale para as funcionárias. Escolha uma opção: o apura. grava e refaz a análise na hora.')],
+        [['Homem · não recebe domingos', async () => { fechar(); await marca(o.func, false); }], ['Mulher · recebe domingos', async () => { fechar(); await marca(o.func, true); }, 'primary']]);
+      return;
+    }
     let st = o.status === 'pendente' ? (o.impeditiva ? 'justificado' : 'liberado') : o.status;
     const just = h('textarea', { class: 'input', rows: 3, placeholder: 'Ex.: atestado entregue ao DP; batida corrigida no Secullum em 15/12', value: o.just || '' });
     const ops = h('div', { class: 'seg', style: { margin: '6px 0 10px' } });
@@ -216,8 +213,8 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   function telaFunc(lst) {
     const hh = (m) => (m ? fmtHora(m) : '');
     return h('div', { class: 'tcard nftab', style: { marginTop: '14px' } }, h('table', { class: 'tbl res' },
-      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Cargo'), h('th', { class: 'r' }, 'HE 100%'), h('th', { class: 'r' }, 'Saldo positivo'), h('th', { class: 'r' }, 'Adic. noturno'), h('th', { class: 'r' }, 'Feriados'), h('th', { class: 'r' }, 'Ind. feriados'), h('th', { class: 'r' }, 'Pares de domingos'), h('th', { class: 'r' }, 'Ind. domingos'))),
-      h('tbody', null, ...lst.map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', { class: 'small' }, x.cargo), h('td', { class: 'r num' }, hh(x.ex100)), h('td', { class: 'r num' }, hh(x.saldo)), h('td', { class: 'r num' }, hh(x.not)),
+      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Cargo'), h('th', null, 'Regra dos domingos'), h('th', { class: 'r' }, 'HE 100%'), h('th', { class: 'r' }, 'Saldo positivo'), h('th', { class: 'r' }, 'Adic. noturno'), h('th', { class: 'r' }, 'Feriados'), h('th', { class: 'r' }, 'Ind. feriados'), h('th', { class: 'r' }, 'Pares de domingos'), h('th', { class: 'r' }, 'Ind. domingos'))),
+      h('tbody', null, ...lst.map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', { class: 'small' }, x.cargo), h('td', null, ((v) => h('span', { class: 'pill ' + (v === true ? 'green' : v === false ? 'gray' : 'amber') }, v === true ? 'Sim' : v === false ? 'Não' : 'A marcar'))(cad?.funcionarias?.[x.fk])), h('td', { class: 'r num' }, hh(x.ex100)), h('td', { class: 'r num' }, hh(x.saldo)), h('td', { class: 'r num' }, hh(x.not)),
         h('td', { class: 'r num' }, x.feriados || ''), h('td', { class: 'r num' }, x.indFer ? fmtMoeda(x.indFer) : ''), h('td', { class: 'r num' }, x.domPares || ''), h('td', { class: 'r num' }, x.indDom ? fmtMoeda(x.indDom) : ''))))));
   }
   // ---------------------------------------------------------------- funcionárias (regra dos domingos)
@@ -225,10 +222,9 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const pessoas = []; const vistos = new Set();
     for (const c of F.cartoes) { const fk = chaveFunc(c); if (vistos.has(fk)) continue; vistos.add(fk); pessoas.push({ fk, nome: c.nome, cargo: c.funcao }); }
     pessoas.sort((a, b) => a.nome.localeCompare(b.nome));
-    const marca = async (fk, v) => { cad.funcionarias[fk] = v; await salvarCadastro(); await reprocessar(true); };
     return h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', null, 'Funcionárias'), h('p', { class: 'small muted' }, 'A regra dos domingos vale para as funcionárias. Marque uma vez: o apura. lembra nos próximos meses.'),
       ...pessoas.map((p) => { const v = cad.funcionarias[p.fk]; return h('div', { class: 'ptmul' }, h('div', null, h('b', null, p.nome), h('small', { class: 'muted' }, p.cargo)),
-        h('div', { class: 'seg' }, h('button', { type: 'button', class: v === true ? 'on' : '', onclick: () => marca(p.fk, true) }, 'Funcionária'), h('button', { type: 'button', class: v === false ? 'on' : '', onclick: () => marca(p.fk, false) }, 'Funcionário'))); }));
+        h('div', { class: 'seg' }, h('button', { type: 'button', class: v === true ? 'on' : '', onclick: () => marca(p.fk, true) }, 'Mulher · recebe domingos'), h('button', { type: 'button', class: v === false ? 'on' : '', onclick: () => marca(p.fk, false) }, 'Homem · não recebe domingos'))); }));
   }
   // ---------------------------------------------------------------- liberar e Excel
   async function liberar() {
@@ -243,28 +239,83 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   }
   function excel() {
     if (impeditivasAbertas().length) { toast('Resolva as pendências impeditivas para gerar o Excel.'); return; }
-    const lst = consolidado(); const H = (m) => (m ? { v: m / 1440, s: 'hora' } : '');
-    const n = lst.length; const totInd = F.ind.reduce((s, x) => s + x.valor, 0);
-    const nomeAba = (emp.estabelecimento && !/matriz/i.test(emp.estabelecimento) ? emp.estabelecimento : emp.razao).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
-    const resumo = { nome: 'Resumo geral', titulo: `Auditoria de ponto · fechamento ${F.cartoes[0] ? dataBr(F.cartoes[0].ini) + ' a ' + dataBr(F.cartoes[0].fim) : compBarra(S.comp)}`,
-      colunas: [{ titulo: 'Empresa', largura: 36 }, { titulo: 'Funcionários', tipo: 'numero', largura: 12 }, { titulo: 'HE 100%', tipo: 'hora', largura: 11 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 },
-        { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Pares de domingos', tipo: 'numero', largura: 12 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Total das indenizações', tipo: 'moeda', largura: 15 }, { titulo: 'Status da auditoria', largura: 18 }],
-      linhas: [[emp.razao + (emp.estabelecimento ? ' · ' + emp.estabelecimento : ''), n, H(lst.reduce((s, x) => s + x.ex100, 0)), H(lst.reduce((s, x) => s + x.saldo, 0)), H(lst.reduce((s, x) => s + x.not, 0)),
-        lst.reduce((s, x) => s + x.feriados, 0), lst.reduce((s, x) => s + x.indFer, 0), lst.reduce((s, x) => s + x.domPares, 0), lst.reduce((s, x) => s + x.indDom, 0), totInd, F.status === 'concluida' ? 'Validada e liberada' : 'Em auditoria']] };
-    const aba = { nome: nomeAba, titulo: `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)}`,
-      colunas: [{ titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 26 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 }, { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Domingos consecutivos (pares)', tipo: 'numero', largura: 14 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }],
-      linhas: [...lst.map((x) => [x.nome, x.cargo, H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '']),
-        ...(n ? [['Total', '', ...['C', 'D', 'E'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'totalhora' })), ...['F', 'G', 'H', 'I'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'total' }))]] : [])] };
-    const det = { nome: 'Detalhamento indenizações', titulo: 'De onde vem cada valor',
-      colunas: [{ titulo: 'Empresa', largura: 30 }, { titulo: 'Funcionário', largura: 32 }, { titulo: 'Tipo', largura: 22 }, { titulo: 'Data', largura: 11 }, { titulo: 'Quantidade', tipo: 'numero', largura: 10 }, { titulo: 'Detalhe', largura: 46 }, { titulo: 'Valor', tipo: 'moeda', largura: 12 }, { titulo: 'Status', largura: 12 }],
-      linhas: F.ind.map((x) => [emp.razao, x.nome, x.tipo, dataBr(x.data), x.qtd, x.detalhe, x.valor, x.status === 'liberado' ? 'Liberado' : 'A validar']) };
-    const pend = { nome: 'Pendências', titulo: 'Inconsistências, justificativas e status',
-      colunas: [{ titulo: 'Empresa', largura: 30 }, { titulo: 'Funcionário', largura: 32 }, { titulo: 'Cargo', largura: 24 }, { titulo: 'Data', largura: 11 }, { titulo: 'Ocorrência', largura: 24 }, { titulo: 'Impeditiva', largura: 10 }, { titulo: 'Descrição', largura: 50 }, { titulo: 'No cartão', largura: 26 }, { titulo: 'Status', largura: 12 }, { titulo: 'Justificativa', largura: 40 }],
-      linhas: F.oc.map((o) => [emp.razao, o.nome, o.cargo || '', o.data ? dataBr(o.data) : '', o.tipo, o.impeditiva ? 'Sim' : 'Não', o.desc, o.info || '', STATUS[o.status][0], o.just || '']) };
-    baixar(gerarXlsx([resumo, aba, det, pend], 'apura.'), `Ponto ${compBarra(S.comp).replace('/', '-')} ${emp.razao.slice(0, 30)}.xlsx`.replace(/[^\p{L}\p{N} ._-]/gu, ''));
+    const per = F.cartoes[0] ? `${dataBr(F.cartoes[0].ini)} a ${dataBr(F.cartoes[0].fim)}` : compBarra(S.comp);
+    baixar(planilhaPonto([{ emp, cons: consolidado(), ind: F.ind, oc: F.oc, liberada: F.status === 'concluida' }], per), `Ponto ${compBarra(S.comp).replace('/', '-')} ${emp.razao.slice(0, 30)}.xlsx`.replace(/[^\p{L}\p{N} ._-]/gu, ''));
+  }
+  // Excel de várias empresas (grupo): cada empresa no seu ponto já liberado; nada é somado entre empresas
+  async function excelGrupo() {
+    const lst = (S.empresas || []).slice().sort((a, b) => a.razao.localeCompare(b.razao) || a.cnpj.localeCompare(b.cnpj));
+    const raiz = emp.cnpj.slice(0, 8);
+    const sel = new Set([emp.id]);
+    const info = new Map();
+    const corpo = h('div', { class: 'ptgr' }, h('div', { class: 'small muted' }, 'Carregando as empresas…'));
+    const desenhaLista = () => {
+      const chk = (e) => { const i = info.get(e.id); const pode = i?.ok;
+        return h('label', { class: 'ptgl' + (pode ? '' : ' off') }, h('input', { type: 'checkbox', checked: pode && sel.has(e.id), disabled: !pode, onchange: (ev) => { if (ev.target.checked) sel.add(e.id); else sel.delete(e.id); } }),
+          h('div', null, h('b', null, e.razao + (e.estabelecimento ? ' · ' + e.estabelecimento : '')), h('small', { class: 'muted' }, `CNPJ ${fmtCNPJ(e.cnpj)}`)),
+          h('span', { class: 'pill ' + (pode ? 'green' : i?.reg ? 'amber' : 'gray') }, pode ? 'Liberada' : i?.reg ? 'Ainda não liberada' : 'Sem ponto no mês')); };
+      corpo.replaceChildren(
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' } },
+          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { lst.filter((e) => info.get(e.id)?.ok).forEach((e) => sel.add(e.id)); desenhaLista(); } }, 'Marcar todas'),
+          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { lst.filter((e) => e.cnpj.slice(0, 8) === raiz && info.get(e.id)?.ok).forEach((e) => sel.add(e.id)); desenhaLista(); } }, 'Marcar matriz e filiais'),
+          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { sel.clear(); desenhaLista(); } }, 'Limpar')),
+        ...lst.map(chk));
+    };
+    const fechar = abrirModal(`Excel de várias empresas · ${compLonga(S.comp)}`, [h('p', { class: 'small muted' }, 'Marque as empresas. Entram só as que têm o ponto do mês validado e liberado. Cada empresa fica na sua aba; os valores não são somados entre empresas.'), corpo],
+      [['Gerar Excel', async () => {
+        const esc = lst.filter((e) => sel.has(e.id) && info.get(e.id)?.ok);
+        if (!esc.length) { toast('Marque pelo menos uma empresa liberada.'); return; }
+        const blocos = esc.map((e) => { const d = info.get(e.id).reg.dados; return { emp: e, cons: consolidar(d.cartoes || [], d.ind || [], d.resumos), ind: d.ind || [], oc: d.oc || [], liberada: true }; });
+        const c0 = blocos.map((b) => info.get(b.emp.id).reg.dados.cartoes?.[0]).find(Boolean);
+        baixar(planilhaPonto(blocos, c0 ? `${dataBr(c0.ini)} a ${dataBr(c0.fim)}` : compBarra(S.comp)), `Ponto ${compBarra(S.comp).replace('/', '-')} ${esc.length} empresas.xlsx`);
+        fechar();
+      }, 'primary']], true);
+    for (const e of lst) {
+      const reg = e.id === emp.id && F.apId ? { status: F.status, dados: { cartoes: F.cartoes, ind: F.ind, oc: F.oc, resumos: F.resumos } }
+        : (await store.faturas(e.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
+      info.set(e.id, { reg, ok: reg?.status === 'concluida' });
+    }
+    if (!info.get(emp.id)?.ok) sel.delete(emp.id);
+    desenhaLista();
   }
 
   if (F.tela === 'trabalho') await desenha(); else await entrada();
   void paraMin;
   return raiz;
+}
+
+// ---------------------------------------------------------------- funções puras (uma ou várias empresas)
+function consolidar(cartoes, ind, resumos, funcionarias = {}) {
+  const m = new Map();
+  for (const c of cartoes) {
+    const fk = chaveFunc(c); const r = resumos?.[fk] || auditar(c, { funcionaria: funcionarias?.[fk] }).resumo;
+    const x = m.get(fk) || { fk, nome: c.nome, cargo: c.funcao, cpf: c.cpf, ex100: 0, saldo: 0, not: 0, feriados: 0, indFer: 0, domPares: 0, indDom: 0, carry: 0 };
+    x.ex100 += r.ex100 || 0; x.saldo += r.saldo || 0; x.not += r.not || 0; x.carry = r.carry || 0;
+    m.set(fk, x);
+  }
+  for (const i of ind) { const x = m.get(i.func); if (!x) continue; if (i.tipo === 'Feriado trabalhado') { x.feriados++; x.indFer += i.valor; } else { x.domPares++; x.indDom += i.valor; } }
+  return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
+}
+function planilhaPonto(blocos, periodo) {
+  const H = (m) => (m ? { v: m / 1440, s: 'hora' } : '');
+  const soma = (l, k) => l.reduce((s, x) => s + (x[k] || 0), 0);
+  const nomeEmp = (e) => e.razao + (e.estabelecimento ? ' · ' + e.estabelecimento : '');
+  const usados = new Set();
+  const nomeAba = (e) => { let n = (e.estabelecimento && !/matriz/i.test(e.estabelecimento) ? e.estabelecimento : e.razao).replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31);
+    if (usados.has(n)) n = (n.slice(0, 24) + ' ' + e.cnpj.slice(8, 12)).slice(0, 31); usados.add(n); return n; };
+  const resumo = { nome: 'Resumo geral', titulo: `Auditoria de ponto · fechamento ${periodo}`,
+    colunas: [{ titulo: 'Empresa', largura: 40 }, { titulo: 'CNPJ', largura: 20 }, { titulo: 'Funcionários', tipo: 'numero', largura: 12 }, { titulo: 'HE 100%', tipo: 'hora', largura: 11 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 },
+      { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Pares de domingos', tipo: 'numero', largura: 12 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Total das indenizações', tipo: 'moeda', largura: 15 }, { titulo: 'Status da auditoria', largura: 18 }],
+    linhas: blocos.map(({ emp, cons, ind, liberada }) => [nomeEmp(emp), fmtCNPJ(emp.cnpj), cons.length, H(soma(cons, 'ex100')), H(soma(cons, 'saldo')), H(soma(cons, 'not')), soma(cons, 'feriados'), soma(cons, 'indFer'), soma(cons, 'domPares'), soma(cons, 'indDom'), ind.reduce((s, x) => s + x.valor, 0), liberada ? 'Validada e liberada' : 'Em auditoria']) };
+  const abas = blocos.map(({ emp, cons }) => { const n = cons.length; return { nome: nomeAba(emp), titulo: `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)}`,
+    colunas: [{ titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 26 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 }, { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Domingos consecutivos (pares)', tipo: 'numero', largura: 14 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }],
+    linhas: [...cons.map((x) => [x.nome, x.cargo, H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '']),
+      ...(n ? [['Total', '', ...['C', 'D', 'E'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'totalhora' })), ...['F', 'G', 'H', 'I'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'total' }))]] : [])] }; });
+  const det = { nome: 'Detalhamento indenizações', titulo: 'De onde vem cada valor',
+    colunas: [{ titulo: 'Empresa', largura: 34 }, { titulo: 'Funcionário', largura: 32 }, { titulo: 'Tipo', largura: 22 }, { titulo: 'Data', largura: 11 }, { titulo: 'Quantidade', tipo: 'numero', largura: 10 }, { titulo: 'Detalhe', largura: 46 }, { titulo: 'Valor', tipo: 'moeda', largura: 12 }, { titulo: 'Status', largura: 12 }],
+    linhas: blocos.flatMap(({ emp, ind }) => ind.map((x) => [nomeEmp(emp), x.nome, x.tipo, dataBr(x.data), x.qtd, x.detalhe, x.valor, x.status === 'liberado' ? 'Liberado' : 'A validar'])) };
+  const pend = { nome: 'Pendências', titulo: 'Inconsistências, justificativas e status',
+    colunas: [{ titulo: 'Empresa', largura: 34 }, { titulo: 'Funcionário', largura: 32 }, { titulo: 'Cargo', largura: 24 }, { titulo: 'Data', largura: 11 }, { titulo: 'Ocorrência', largura: 26 }, { titulo: 'Impeditiva', largura: 10 }, { titulo: 'Descrição', largura: 50 }, { titulo: 'No cartão', largura: 26 }, { titulo: 'Status', largura: 12 }, { titulo: 'Justificativa', largura: 40 }],
+    linhas: blocos.flatMap(({ emp, oc }) => oc.map((o) => [nomeEmp(emp), o.nome, o.cargo || '', o.data ? dataBr(o.data) : '', o.tipo, o.impeditiva ? 'Sim' : 'Não', o.desc, o.info || '', STATUS[o.status]?.[0] || o.status, o.just || ''])) };
+  return gerarXlsx([resumo, ...abas, det, pend], 'apura.');
 }
