@@ -111,6 +111,13 @@ let seq = 0; const id = () => 'oc' + Date.now().toString(36) + (seq++).toString(
  * Audita um cartão. ctx: { funcionaria: true|false|undefined, carry: n (domingos trabalhados em sequência que sobraram do mês anterior: 0 ou 1) }
  * Devolve { ocorrencias, indenizacoes, resumo }.
  */
+/** Dias do fim do fechamento que pertencem a uma semana que só termina no fechamento seguinte. */
+export function caudaDe(c) {
+  if (!c.ini || !c.fim) return [];
+  let seg = c.fim; while (diaSemana(seg) !== 1) seg = somaDias(seg, -1);
+  if (somaDias(seg, 6) <= c.fim) return [];
+  return c.dias.filter((d) => d.data >= seg).map((d) => ({ data: d.data, ocorr: d.ocorr, marcas: d.marcas.map((m) => ({ h: m.h })) }));
+}
 export function auditar(c, ctx = {}) {
   const oc = []; const ind = [];
   const add = (o) => oc.push({ id: id(), status: 'pendente', just: '', hist: [], ...o });
@@ -130,9 +137,12 @@ export function auditar(c, ctx = {}) {
     for (const m of d.marcas.filter((x) => x.manual)) add({ ...base, data: d.data, tipo: 'Batida manual', impeditiva: false, desc: `Batida ${m.h} lançada manualmente (*).`, info, acao: 'Confira o motivo do lançamento manual.' });
   }
   // folgas semanais (segunda a domingo, só semanas inteiras dentro do período)
-  const porData = new Map(c.dias.map((d) => [d.data, d]));
+  // a semana que cruza o dia 20 começa num fechamento e termina no outro: os dias do mês anterior (ctx.cauda) completam a semana
+  const cauda = (ctx.cauda || []).filter((d) => c.ini && d.data < c.ini);
+  const porData = new Map([...cauda, ...c.dias].map((d) => [d.data, d]));
   if (c.ini && c.fim) {
     let seg = c.ini; while (diaSemana(seg) !== 1) seg = somaDias(seg, 1);
+    if (cauda.length && seg !== c.ini) { const ant = somaDias(seg, -7); if (porData.has(ant)) seg = ant; }
     for (; somaDias(seg, 6) <= c.fim; seg = somaDias(seg, 7)) {
       const ds = Array.from({ length: 7 }, (_, k) => porData.get(somaDias(seg, k))).filter(Boolean);
       if (ds.length < 7) continue;
@@ -167,7 +177,7 @@ export function auditar(c, ctx = {}) {
   if (!t) add({ ...base, data: '', tipo: 'Linha TOTAIS', impeditiva: true, desc: 'A linha TOTAIS não foi encontrada no cartão.', info: '', acao: 'Confira o arquivo (pode estar incompleto).' });
   const pos = (s) => { const m = paraMin(s); return m !== null && m > 0 ? m : null; };
   if (t) for (const [k, rot] of [['ex100', 'EX100%'], ['saldo', 'SALDO'], ['not', 'NOT.TOT.']]) if (t[k] && paraMin(t[k]) === null) add({ ...base, data: '', tipo: 'Linha TOTAIS', impeditiva: true, desc: `Valor de ${rot} ilegível na linha TOTAIS.`, info: t[k], acao: 'Confira o arquivo.' });
-  const resumo = { ex100: t ? pos(t.ex100) : null, saldo: t ? pos(t.saldo) : null, not: t ? pos(t.not) : null, ex50: t ? pos(t.ex50) : null, carry: carryOut,
+  const resumo = { cauda: caudaDe(c), ex100: t ? pos(t.ex100) : null, saldo: t ? pos(t.saldo) : null, not: t ? pos(t.not) : null, ex50: t ? pos(t.ex50) : null, carry: carryOut,
     feriados: ind.filter((x) => x.tipo === 'Feriado trabalhado').length, indFeriados: ind.filter((x) => x.tipo === 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0),
     domPares: ind.filter((x) => x.tipo === 'Domingos consecutivos').length, indDomingos: ind.filter((x) => x.tipo === 'Domingos consecutivos').reduce((s, x) => s + x.valor, 0) };
   return { ocorrencias: oc, indenizacoes: ind, resumo };

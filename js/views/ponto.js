@@ -2,7 +2,7 @@
 // linha TOTAIS), mostra as pendências com status e histórico, e só libera o Excel quando as impeditivas estão resolvidas.
 import { h, icon, toast, fmtMoeda, fmtCNPJ, compLonga, compBarra, confirmar } from '../ui.js';
 import { textoDoPdf } from '../fiscal/leitura.js';
-import { lerSecullum, auditar, chaveFunc, fmtHora, paraMin, dataBr, REGRAS } from '../fiscal/ponto.js';
+import { lerSecullum, auditar, caudaDe, chaveFunc, fmtHora, paraMin, dataBr, REGRAS } from '../fiscal/ponto.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { landingModulo, demonstrativo } from './modulo.js';
 import { abrirModal } from './fronteira.js';
@@ -34,7 +34,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   if (!F.carregado) {
     F.carregado = true;
     const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
-    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
+    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
   }
   if (S.pontoTrabalho) { F.tela = 'trabalho'; S.pontoTrabalho = false; }
 
@@ -83,13 +83,13 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   async function reprocessar(silencioso) {
     await carregarCadastro();
     const ant = (await store.faturas(emp.id, prevComp(S.comp) + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
-    const carryAnt = ant?.resultado?.carry || {};
+    const carryAnt = ant?.resultado?.carry || {}; const caudaAnt = ant?.resultado?.caudas || {};
     const velhasO = new Map(F.oc.map((o) => [`${o.func}|${o.data}|${o.tipo}`, o]));
     const velhasI = new Map(F.ind.map((o) => [`${o.func}|${o.data}|${o.tipo}`, o]));
     const oc = []; const ind = []; F.resumos = {};
     for (const c of F.cartoes) {
       const fk = chaveFunc(c);
-      const a = auditar(c, { funcionaria: cad.funcionarias[fk], carry: carryAnt[fk] || 0 });
+      const a = auditar(c, { funcionaria: cad.funcionarias[fk], carry: carryAnt[fk] || 0, cauda: caudaAnt[fk] || [] });
       for (const o of a.ocorrencias) { const v = velhasO.get(`${o.func}|${o.data}|${o.tipo}`); oc.push(v ? { ...o, id: v.id, status: v.status, just: v.just, hist: v.hist } : o); }
       for (const o of a.indenizacoes) { const v = velhasI.get(`${o.func}|${o.data}|${o.tipo}`); ind.push(v ? { ...o, id: v.id, status: v.status } : o); }
       F.resumos[fk] = a.resumo;
@@ -117,16 +117,19 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
 
   // ---------------------------------------------------------------- salvar
   async function salvar(status) {
+    // liberada, mas apareceu pendência impeditiva ou indenização nova (reimportação/reprocessamento): volta para auditoria
+    if (status === 'concluida' && (impeditivasAbertas().length || F.ind.some((x) => x.status !== 'liberado'))) status = 'rascunho';
     const lst = consolidado();
     const carry = Object.fromEntries(lst.map((x) => [x.fk, x.carry]));
+    const caudas = Object.fromEntries(F.cartoes.map((c) => [chaveFunc(c), caudaDe(c)]));
     const totInd = F.ind.reduce((s, x) => s + x.valor, 0);
-    const resultado = { funcionarios: lst.length, impeditivas: impeditivasAbertas().length, conferencias: F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length, indenizacoes: totInd, carry,
+    const resultado = { caudas, funcionarios: lst.length, impeditivas: impeditivasAbertas().length, conferencias: F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length, indenizacoes: totInd, carry,
       demo: { titulo: 'Auditoria de ponto', kpis: [{ rotulo: 'Indenizações', valor: Math.round(totInd * 100), destaque: true, sub: 'feriados e domingos' }, { rotulo: 'Funcionários', valor: lst.length, tipo: 'num' },
         { rotulo: 'HE 100%', valor: fmtHora(lst.reduce((s, x) => s + x.ex100, 0)) || '00:00', tipo: 'txt' }, { rotulo: 'Saldo positivo', valor: fmtHora(lst.reduce((s, x) => s + x.saldo, 0)) || '00:00', tipo: 'txt' }, { rotulo: 'Adicional noturno', valor: fmtHora(lst.reduce((s, x) => s + x.not, 0)) || '00:00', tipo: 'txt' }],
         grafico: { titulo: 'Indenizações', itens: [{ rotulo: 'Feriados trabalhados', valor: Math.round(F.ind.filter((x) => x.tipo === 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0) * 100) }, { rotulo: 'Domingos consecutivos', valor: Math.round(F.ind.filter((x) => x.tipo !== 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0) * 100) }] },
         decisoes: F.oc.filter((o) => o.status !== 'pendente').slice(0, 12).map((o) => ({ texto: `${o.nome} · ${o.data ? dataBr(o.data) + ' · ' : ''}${o.tipo}: ${STATUS[o.status][0].toLowerCase()}${o.just ? ' — ' + o.just : ''}`, base: '' })),
         eventos: [{ texto: `${F.cartoes.length} cartão(ões) auditado(s)`, quando: new Date().toISOString() }] } };
-    const ap = await store.salvarApuracao({ id: F.apId, empresa_id: emp.id, competencia: S.comp + '-01', modo: 'manual', status, dados: { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind }, resultado });
+    const ap = await store.salvarApuracao({ id: F.apId, empresa_id: emp.id, competencia: S.comp + '-01', modo: 'manual', status, dados: { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind, resumos: F.resumos || null }, resultado });
     F.apId = ap.id; F.status = status; F.resultado = resultado; F.salvoEm = new Date().toISOString();
     return { ...ap, competencia: S.comp + '-01', status, resultado, atualizado_em: F.salvoEm };
   }

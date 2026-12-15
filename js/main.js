@@ -292,8 +292,8 @@ const lembrar = (k, v) => { try { localStorage.setItem('apura.u.' + k, JSON.stri
 // ============================== DADOS DO ESCRITÓRIO ==============================
 const rotulosTipo = (t = []) => t.map((x) => ({ industria: 'Indústria', comercio: 'Comércio', servicos: 'Serviços' }[x])).filter(Boolean);
 const soServicos = (e) => (e?.tipos || []).length > 0 && (e.tipos || []).every((t) => t === 'servicos');
-const modulosDe = (e) => (soServicos(e) ? ['contrib', 'nfse'] : ['fronteira', 'sped', 'contrib', 'nfse']);
-const NOME_MOD = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e' };
+const modulosDe = (e) => (S.depto === 'dp' ? ['ponto'] : soServicos(e) ? ['contrib', 'nfse'] : ['fronteira', 'sped', 'contrib', 'nfse']);
+const NOME_MOD = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e', ponto: 'Auditoria de ponto' };
 const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 'compras' ? compras : fiscal);
 const ehMatriz = (e) => !ehFilial(e);
 const nomeCurto = (e) => (e ? `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}` : 'Escritório (sem empresa)');

@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.14.0';
+export const VERSAO = '1.14.1';
 export const NOVIDADES = [
+  { versao: '1.14.1', data: '2026-12-15', itens: [
+    'Ponto: a semana que cruza o dia 20 agora é conferida (os dias do fechamento anterior completam a semana)',
+    'Ponto: planilha liberada volta para auditoria se aparecer pendência nova ao reimportar ou reprocessar',
+    'Marcação de funcionárias e lista de competências não somem mais em empresas com muito movimento',
+    'Dep. Pessoal: a carteira mostra o fechamento da Auditoria de ponto (e não os módulos do fiscal)',
+  ] },
   { versao: '1.14.0', data: '2026-12-15', itens: [
     'DP: Auditoria de ponto (Secullum RH) — lê os cartões (vários PDFs e funcionários), confere batidas (pares: 4 ou 6), dias sem marcação, folgas (6x1 até 13/12; 5x2 a partir de 14/12), batidas manuais (*), feriados trabalhados (R$ 70) e domingos das funcionárias (R$ 70 a cada 2 em sequência), lê a linha TOTAIS (só positivos) e gera o Excel por empresa; pendências com status, justificativa e histórico; o Excel só sai sem pendência impeditiva',
     'NFS-e: retenção correta — só IRRF, Contribuição Previdenciária e Contribuições Sociais retidas (PIS/COFINS/CSLL somados, NT 007/2026); PIS e COFINS da apuração própria ficam como informativos',

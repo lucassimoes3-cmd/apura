@@ -254,7 +254,7 @@ export class SupabaseStore {
     if (de) q = q.gte('competencia', de);
     const { data, error } = await q; if (error) return []; return data;
   }
-  async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).order('competencia', { ascending: false }).limit(60)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
+  async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).eq('dados->>modulo', modulo).order('competencia', { ascending: false }).limit(240)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
   // ---- 1.10.0: certificado digital por empresa e Captura de notas (Edge Functions no servidor)
   async _funcao(nome, body) {
     // roda em São Paulo (a SEFAZ recusa conexões de fora); se essa chamada não sair, tenta pelo caminho normal
