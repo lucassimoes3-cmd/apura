@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.10.4';
+export const VERSAO = '1.11.0';
 export const NOVIDADES = [
+  { versao: '1.11.0', data: '2026-12-15', itens: [
+    'Captura de NF-e de entrada, Ciência da Operação, “Não reconheço” e CT-e tomados pela função do Netlify (a SEFAZ aceita esse caminho); NFS-e continua pelo Supabase',
+    'Identidade dos servidores da SEFAZ conferida com a cadeia oficial ICP-Brasil antes de apresentar o certificado',
+    'Captura em partes, sem repetir notas; captura automática da madrugada também em partes',
+    'Área Mestre: uso da função do Netlify no mês',
+  ] },
   { versao: '1.10.4', data: '2026-12-15', itens: [
     '“Testar conexão” também testa a SEFAZ (NF-e e CT-e) por uma função no Netlify',
   ] },

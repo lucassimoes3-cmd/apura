@@ -31,9 +31,11 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
       const u = await store.usoCaptura?.().catch(() => null); if (!u) return null;
       const mb = (b) => (b / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
       const pct = u.banco ? Math.round(u.banco / (500 * 1048576) * 100) : 0;
-      return h('div', { class: 'card', style: { marginBottom: '14px' } }, h('h3', null, 'Espaço da Captura de notas'),
+      return h('div', { class: 'card', style: { marginBottom: '14px' } }, h('h3', null, 'Uso da Captura de notas'),
         h('div', { class: 'small' }, `${(u.notas || 0).toLocaleString('pt-BR')} XMLs guardados · ${mb(u.bytes || 0)} · banco inteiro ${mb(u.banco || 0)} de 500 MB do plano gratuito (${pct}%)`),
-        pct >= 70 ? h('div', { class: 'msg warn slim', style: { marginTop: '8px' } }, 'O banco passou de 70% do plano gratuito. Reduza o tempo de guarda dos XMLs ou considere o plano pago do Supabase.') : null);
+        pct >= 70 ? h('div', { class: 'msg warn slim', style: { marginTop: '8px' } }, 'O banco passou de 70% do plano gratuito. Reduza o tempo de guarda dos XMLs ou considere o plano pago do Supabase.') : null,
+        h('div', { class: 'small', style: { marginTop: '6px' } }, `Função do Netlify (NF-e e CT-e) neste mês: ${(u.sefaz_chamadas || 0).toLocaleString('pt-BR')} chamada(s) · ${((u.sefaz_ms || 0) / 60000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} min de execução`),
+        h('div', { class: 'small muted' }, 'O saldo de créditos fica no Netlify (Usage). Cada chamada usa poucos segundos.'));
     })(),
     h('div', { class: 'msg info slim' }, 'Para convidar alguém: Supabase → Authentication → Users → Invite user. O código do site é atualizado pelo GitHub.'));
   }

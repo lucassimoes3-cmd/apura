@@ -1,75 +1,296 @@
-// apura. — função do Netlify que conversa com a SEFAZ (NF-e e CT-e).
+// apura. — função do Netlify que conversa com a SEFAZ (NF-e de entrada, Ciência da Operação, "Não reconheço" e CT-e tomados).
 // Roda em Node (OpenSSL), que aceita os padrões de conexão dos servidores da Receita.
-// Etapa 1 (1.10.4): só o "Testar conexão" — não baixa nem grava notas e não envia eventos.
-// O certificado é lido do cofre do Supabase com o login do usuário e decifrado aqui com APURA_CERT_KEY
-// (variável de ambiente do Netlify, a mesma senha usada no Supabase).
+// A NFS-e continua pela função do Supabase. Tudo é gravado no Supabase pelas mesmas funções do banco (RPC).
+// O certificado é lido do cofre do Supabase (login do usuário ou segredo do agendamento) e decifrado aqui com
+// APURA_CERT_KEY (variável do Netlify, a mesma senha usada no Supabase). Nada do certificado sai desta função.
+// O Netlify limita o tempo de cada chamada: a captura anda em partes e responde "continuar" quando ainda há o que buscar.
 import https from 'node:https';
+import tls from 'node:tls';
+import zlib from 'node:zlib';
 import { constants } from 'node:crypto';
 import forge from 'node-forge';
+import {
+  URL as SEFAZ, tag, soapDistNFe, soapDistCTe, lerRetDist, lerResNFe, lerProcNFe, lerEventoNFe, lerProcCTe,
+  eventoAssinado, soapEvento, lerRetEvento, eventoOk,
+} from '../../supabase/functions/_fonte/sefaz.js';
 
 const SB_URL = 'https://pwtwbhizfgkxmiwzjjgc.supabase.co';
 const SB_KEY = 'sb_publishable_4SAkaYM0xdq62QVo8ygfZA_BWSyC4Un';
-const ALVOS = [
-  { nome: 'NF-e · Distribuição (Ambiente Nacional)', url: 'https://www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx?wsdl' },
-  { nome: 'NF-e · Eventos (Ciência da Operação)', url: 'https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx?wsdl' },
-  { nome: 'CT-e · Distribuição', url: 'https://www1.cte.fazenda.gov.br/CTeDistribuicaoDFe/CTeDistribuicaoDFe.asmx?wsdl' },
-];
+const ORCAMENTO_MS = 7000; // não começa uma nova consulta à SEFAZ depois disso (o Netlify encerra a chamada em ~10 s)
 const resp = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
-async function carregar(auth, empresa) {
-  const r = await fetch(SB_URL + '/rest/v1/rpc/apura_cap_carregar', { method: 'POST', headers: { apikey: SB_KEY, Authorization: auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_empresa: empresa, p_segredo: null }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.message || 'Sem acesso a esta empresa.');
+// ---------------------------------------------------------------- banco (Supabase, via RPC)
+async function rpc(nome, args, auth) {
+  const h = { apikey: SB_KEY, 'Content-Type': 'application/json' }; if (auth) h.Authorization = auth;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${nome}`, { method: 'POST', headers: h, body: JSON.stringify(args) });
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch { j = t; }
+  if (!r.ok) throw new Error(j?.message || `Banco respondeu ${r.status}.`);
   return j;
 }
 async function decifrar(dado) {
   const seg = process.env.APURA_CERT_KEY;
-  if (!seg || seg.length < 16) throw new Error('Falta cadastrar APURA_CERT_KEY nas variáveis de ambiente do Netlify.');
+  if (!seg || seg.length < 16) throw new Error('Falta cadastrar APURA_CERT_KEY nas variáveis do Netlify.');
   const k = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seg)), 'AES-GCM', false, ['decrypt']);
   const u = Buffer.from(dado, 'base64');
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, k, u.subarray(12)));
 }
-// .pfx → chave e certificado em PEM (o OpenSSL 3 recusa .pfx antigos; o forge lê todos)
-function pem(pfxB64, senha) {
+// .pfx → chave e certificado (o OpenSSL 3 recusa .pfx antigos; o forge lê todos)
+function abrirPfx(pfxB64, senha) {
   const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(forge.util.decode64(pfxB64)), String(senha || ''));
   const O = forge.pki.oids;
   const kb = (p12.getBags({ bagType: O.pkcs8ShroudedKeyBag })[O.pkcs8ShroudedKeyBag] || [])[0] || (p12.getBags({ bagType: O.keyBag })[O.keyBag] || [])[0];
   const certs = (p12.getBags({ bagType: O.certBag })[O.certBag] || []).map((b) => b.cert).filter(Boolean);
+  if (!kb?.key || !certs.length) throw new Error('O certificado guardado não tem chave e certificado.');
   const cert = certs.find((c) => c.publicKey?.n && c.publicKey.n.equals(kb.key.n)) || certs[0];
-  return { key: forge.pki.privateKeyToPem(kb.key), cert: [cert, ...certs.filter((c) => c !== cert)].map((c) => forge.pki.certificateToPem(c)).join('') };
+  return {
+    key: kb.key, cert, validade: cert.validity.notAfter,
+    keyPem: forge.pki.privateKeyToPem(kb.key),
+    certPem: [cert, ...certs.filter((c) => c !== cert)].map((c) => forge.pki.certificateToPem(c)).join(''),
+  };
 }
-function tentar(url, extra) {
-  return new Promise((ok) => {
+
+// ---------------------------------------------------------------- raízes ICP-Brasil (para conferir a identidade da SEFAZ)
+// Alguns servidores da Receita usam certificado ICP-Brasil e não mandam a cadeia inteira: carregamos o pacote oficial
+// de certificados das ACs (raízes e intermediárias) só quando a conferência falhar, e guardamos enquanto a função estiver ativa.
+let ICP = null;
+function lerZip(buf) {
+  const out = []; let e = buf.length - 22; while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+  if (e < 0) return out;
+  let p = buf.readUInt32LE(e + 16); const n = buf.readUInt16LE(e + 10);
+  for (let i = 0; i < n; i++) {
+    const metodo = buf.readUInt16LE(p + 10); const tam = buf.readUInt32LE(p + 20); const ln = buf.readUInt16LE(p + 28); const lx = buf.readUInt16LE(p + 30); const lc = buf.readUInt16LE(p + 32); const off = buf.readUInt32LE(p + 42);
+    const nome = buf.subarray(p + 46, p + 46 + ln).toString('latin1'); p += 46 + ln + lx + lc;
+    const ini = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28); const dado = buf.subarray(ini, ini + tam);
+    try { out.push({ nome, dado: metodo === 8 ? zlib.inflateRawSync(dado) : metodo === 0 ? dado : null }); } catch { /* segue */ }
+  }
+  return out;
+}
+const paraPem = (b) => { const t = b.toString('latin1'); if (t.includes('BEGIN CERTIFICATE')) return t.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || []; return ['-----BEGIN CERTIFICATE-----\n' + b.toString('base64').replace(/(.{64})/g, '$1\n').trim() + '\n-----END CERTIFICATE-----']; };
+async function raizesIcp() {
+  if (ICP) return ICP;
+  const pems = [];
+  try {
+    const r = await fetch('http://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactado.zip', { signal: AbortSignal.timeout(4000) });
+    if (r.ok) for (const f of lerZip(Buffer.from(await r.arrayBuffer()))) if (f.dado && /\.(crt|cer|pem)$/i.test(f.nome)) pems.push(...paraPem(f.dado));
+  } catch { /* segue com as raízes */ }
+  if (!pems.length) {
+    for (const v of ['v5', 'v10', 'v11', 'v12']) {
+      try { const r = await fetch(`http://acraiz.icpbrasil.gov.br/credenciadas/RAIZ/ICP-Brasil${v}.crt`, { signal: AbortSignal.timeout(2500) }); if (r.ok) pems.push(...paraPem(Buffer.from(await r.arrayBuffer()))); } catch { /* segue */ }
+    }
+  }
+  ICP = pems; return pems;
+}
+const ERRO_CADEIA = /UNABLE_TO_GET_ISSUER_CERT|UNABLE_TO_VERIFY_LEAF|SELF_SIGNED_CERT_IN_CHAIN|CERT_UNTRUSTED|unable to get (local )?issuer|unable to verify the first certificate/i;
+
+// ---------------------------------------------------------------- chamada HTTPS com o certificado da empresa
+function https1(url, { metodo = 'GET', corpo = null, cert = null, ca = null, confere = true, limite = 7000 } = {}) {
+  return new Promise((ok, falha) => {
     const t = Date.now(); let rq;
-    try { rq = https.request(url, { method: 'GET', agent: false, timeout: 7000, rejectUnauthorized: false, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT, ...extra }, (r) => {
-      const s = r.socket;
-      ok({ ok: true, status: r.statusCode, ms: Date.now() - t, tls: s.getProtocol?.() || '', cifra: s.getCipher?.()?.name || '', confiavel: !!s.authorized, motivo: s.authorizationError ? String(s.authorizationError) : '' });
-      r.resume(); rq.destroy();
-    });
-    } catch (e) { ok({ ok: false, erro: 'Certificado não aceito: ' + String(e?.message || e).slice(0, 200), ms: 0 }); return; }
-    rq.on('timeout', () => rq.destroy(new Error('tempo esgotado (7 s)')));
-    rq.on('error', (e) => ok({ ok: false, erro: String(e?.message || e).slice(0, 240), ms: Date.now() - t }));
+    const o = { method: metodo, agent: false, timeout: limite, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT, rejectUnauthorized: confere };
+    if (cert) { o.key = cert.keyPem; o.cert = cert.certPem; }
+    if (ca) o.ca = [...tls.rootCertificates, ...ca];
+    if (corpo) o.headers = { 'Content-Type': 'application/soap+xml; charset=utf-8', 'Content-Length': Buffer.byteLength(corpo) };
+    try {
+      rq = https.request(url, o, (r) => {
+        const s = r.socket; const info = { status: r.statusCode, ms: Date.now() - t, tls: s.getProtocol?.() || '', cifra: s.getCipher?.()?.name || '', confiavel: !!s.authorized, motivo: s.authorizationError ? String(s.authorizationError) : '' };
+        const partes = []; r.on('data', (d) => partes.push(d)); r.on('end', () => ok({ ...info, texto: Buffer.concat(partes).toString('utf8') })); r.on('error', falha);
+      });
+    } catch (e) { falha(e); return; }
+    rq.on('timeout', () => rq.destroy(new Error('a SEFAZ não respondeu a tempo')));
+    rq.on('error', falha);
+    if (corpo) rq.write(corpo);
     rq.end();
   });
 }
+// confere a identidade do servidor; se faltar a cadeia ICP-Brasil, carrega e tenta de novo
+async function seguro(url, opts) {
+  try { return await https1(url, { ...opts, ca: ICP || null }); }
+  catch (e) {
+    if (ICP || !ERRO_CADEIA.test(String(e?.code || '') + ' ' + String(e?.message || ''))) throw e;
+    return await https1(url, { ...opts, ca: await raizesIcp() });
+  }
+}
+async function soap(cert, url, corpo, resta) {
+  const r = await seguro(url, { metodo: 'POST', corpo, cert, limite: Math.max(2500, Math.min(7000, resta())) });
+  if (r.status >= 400 && !/<(?:\w+:)?Envelope/.test(r.texto)) throw new Error(`a SEFAZ respondeu ${r.status}`);
+  return r.texto;
+}
 
-export default async (req) => {
-  if (req.method !== 'POST') return resp({ erro: 'Use POST.' }, 405);
-  const auth = req.headers.get('authorization') || '';
-  if (!/^Bearer\s+\S+/.test(auth)) return resp({ erro: 'Sessão expirada: entre de novo no apura.' }, 401);
-  const b = await req.json().catch(() => ({}));
-  if (b.acao !== 'testar') return resp({ erro: 'Ação não disponível nesta etapa.' }, 400);
+// ---------------------------------------------------------------- utilidades
+const gunzipB64 = (s) => zlib.gunzipSync(Buffer.from(s, 'base64')).toString('utf8');
+const gzipB64 = (t) => zlib.gzipSync(Buffer.from(t, 'utf8')).toString('base64');
+const sha1b64 = async (t) => { const md = forge.md.sha1.create(); md.update(t, 'utf8'); return forge.util.encode64(md.digest().getBytes()); };
+const maior = (a, b) => (BigInt(a || 0) >= BigInt(b || 0) ? a : b);
+const hora = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+const espera61 = () => new Date(Date.now() + 61 * 60e3).toISOString();
+function assinador(cert) {
+  const certB64 = forge.util.encode64(forge.asn1.toDer(forge.pki.certificateToAsn1(cert.cert)).getBytes());
+  const assinarB64 = async (t) => { const md = forge.md.sha1.create(); md.update(t, 'utf8'); return forge.util.encode64(cert.key.sign(md)); };
+  return { sha1b64, assinarB64, certB64 };
+}
+async function abrirEmpresa(empresa, auth, segredo) {
+  const base = await rpc('apura_cap_carregar', { p_empresa: empresa, p_segredo: segredo || null }, auth);
+  if (!base?.dado) throw new Error('Cadastre o certificado digital desta empresa (Cadastro › Certificado digital).');
+  const { pfx, senha } = JSON.parse(await decifrar(base.dado));
+  const cert = abrirPfx(pfx, senha);
+  if (cert.validade < new Date()) throw new Error('O certificado desta empresa está vencido.');
+  return { base, cert };
+}
+
+// ---------------------------------------------------------------- captura (uma parte)
+async function capturar(empresa, servicos, auth, segredo, t0) {
+  const resta = () => ORCAMENTO_MS - (Date.now() - t0); const tempo = () => resta() > 1500;
+  const { base, cert } = await abrirEmpresa(empresa, auth, segredo);
+  const cnpj = String(base.cnpj); const uf = base.uf || 'PB';
+  const notas = new Map(); const estado = {}; const msgs = []; const falhas = []; let continuar = false;
+  const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 };
+  const add = (n) => { const k = n.tipo + n.chave; const a = notas.get(k); if (!a || (n.situacao !== 'resumo' && a.situacao === 'resumo') || n.situacao === 'cancelada') notas.set(k, { ...(a || {}), ...n }); };
+  const falhou = (sv, nome, e) => { falhas.push(sv); msgs.push(`${nome}: sem conexão com a SEFAZ (${String(e?.message || e).slice(0, 200)})`); };
+  const agora = new Date();
+
+  // NF-e de entrada
+  if (servicos.includes('nfe')) try {
+    const st = base.estado?.nfe || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = ''; let mexeu = false;
+    if (prox && new Date(prox) > agora) res = `NF-e: a SEFAZ pede para aguardar até ${hora(new Date(prox))} (não havia notas novas).`;
+    else {
+      prox = null; let fim = false;
+      while (tempo()) {
+        const r = lerRetDist(await soap(cert, SEFAZ.nfeDist, soapDistNFe({ cnpj, uf, ultNSU: ult }), resta)); mexeu = true;
+        if (r.cStat === '137') { prox = espera61(); ult = maior(ult, r.ultNSU); fim = true; break; }
+        if (r.cStat !== '138') { res = `NF-e: ${r.cStat} ${r.xMotivo}`; if (r.cStat === '656') prox = espera61(); fim = true; break; }
+        for (const d of r.docs) {
+          const x = gunzipB64(d.b64);
+          if (d.schema.startsWith('resNFe')) add({ ...lerResNFe(x), nsu: d.nsu });
+          else if (d.schema.startsWith('procNFe')) { const n = lerProcNFe(x); if (n.dest_cnpj === cnpj) add({ ...n, nsu: d.nsu, manifestada: true, xml_gz: gzipB64(x) }); }
+          else if (/Evento/i.test(d.schema)) { const ev = lerEventoNFe(x); if (ev.cancelamento && ev.chave) { add({ tipo: 'nfe', chave: ev.chave, situacao: 'cancelada' }); conta.canceladas++; } }
+        }
+        ult = maior(ult, r.ultNSU);
+        if (BigInt(r.ultNSU || 0) >= BigInt(r.maxNSU || 0)) { fim = true; break; }
+      }
+      if (!fim) continuar = true;
+    }
+    // Ciência da Operação nas notas que só têm o resumo (libera o XML completo)
+    const novasRes = [...notas.values()].filter((n) => n.tipo === 'nfe' && n.situacao === 'resumo' && !n.manifestada).map((n) => n.chave);
+    const pend = [...new Set([...(base.pendentes || []), ...novasRes])];
+    const manifestadas = [];
+    if (pend.length && tempo()) {
+      try {
+        const ass = assinador(cert); const lote = pend.slice(0, 20); const evs = [];
+        for (const ch of lote) evs.push(await eventoAssinado({ cnpj, chave: ch, tpEvento: 210210 }, ass));
+        const ret = lerRetEvento(await soap(cert, SEFAZ.nfeEvento, soapEvento(evs), resta));
+        for (const e of ret.eventos) if (eventoOk(e.cStat)) manifestadas.push(e.chave);
+        if (!ret.eventos.length && ret.cStat) msgs.push(`Ciência da Operação: ${ret.cStat} ${ret.xMotivo}`);
+        if (pend.length > lote.length) continuar = true;
+      } catch (e) { msgs.push('Ciência da Operação não enviada: ' + String(e?.message || e).slice(0, 200)); }
+      for (const ch of manifestadas) { const n = notas.get('nfe' + ch); if (n) n.manifestada = true; }
+      if (manifestadas.length) { await rpc('apura_cap_manifestadas', { p_empresa: empresa, p_chaves: manifestadas, p_segredo: segredo || null }, auth); continuar = true; }
+    } else if (pend.length) continuar = true;
+    // XML completo das já manifestadas (consulta por chave), em partes
+    const buscar = [...new Set(base.semXml || [])];
+    let feitas = 0;
+    for (const ch of buscar) {
+      if (!tempo()) { continuar = true; break; }
+      const r = lerRetDist(await soap(cert, SEFAZ.nfeDist, soapDistNFe({ cnpj, uf, chave: ch }), resta)); feitas++;
+      for (const d of r.docs) if (d.schema.startsWith('procNFe')) { const x = gunzipB64(d.b64); add({ ...lerProcNFe(x), manifestada: true, xml_gz: gzipB64(x) }); }
+    }
+    void feitas; void mexeu;
+    estado.nfe = { ult_nsu: ult, prox, resultado: res };
+    if (res) msgs.push(res);
+  } catch (e) { falhou('nfe', 'NF-e', e); }
+
+  // CT-e (só os tomados pela empresa)
+  if (servicos.includes('cte')) {
+    if (!tempo()) continuar = true;
+    else try {
+      const st = base.estado?.cte || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = '';
+      if (prox && new Date(prox) > agora) res = `CT-e: a SEFAZ pede para aguardar até ${hora(new Date(prox))}.`;
+      else {
+        prox = null; let fim = false;
+        while (tempo()) {
+          const r = lerRetDist(await soap(cert, SEFAZ.cteDist, soapDistCTe({ cnpj, uf, ultNSU: ult }), resta));
+          if (r.cStat === '137') { prox = espera61(); ult = maior(ult, r.ultNSU); fim = true; break; }
+          if (r.cStat !== '138') { res = `CT-e: ${r.cStat} ${r.xMotivo}`; if (r.cStat === '656') prox = espera61(); fim = true; break; }
+          for (const d of r.docs) {
+            const x = gunzipB64(d.b64);
+            if (/procCTe/i.test(d.schema)) { const n = lerProcCTe(x, cnpj); if (n.tomadora) { delete n.tomadora; add({ ...n, nsu: d.nsu, xml_gz: gzipB64(x) }); } }
+            else if (/Evento/i.test(d.schema) && /<tpEvento>110111<\/tpEvento>/.test(x)) { const ch = tag(x, 'chCTe'); if (ch) add({ tipo: 'cte', chave: ch.trim(), situacao: 'cancelada' }); }
+          }
+          ult = maior(ult, r.ultNSU);
+          if (BigInt(r.ultNSU || 0) >= BigInt(r.maxNSU || 0)) { fim = true; break; }
+        }
+        if (!fim) continuar = true;
+      }
+      estado.cte = { ult_nsu: ult, prox, resultado: res }; if (res) msgs.push(res);
+    } catch (e) { falhou('cte', 'CT-e', e); }
+  }
+
+  const lista = [...notas.values()].filter((n) => n.chave);
+  for (const n of lista) { if (n.situacao === 'cancelada') continue; if (n.tipo in conta) conta[n.tipo]++; }
+  await rpc('apura_cap_gravar', { p_empresa: empresa, p_notas: lista, p_estado: estado, p_segredo: segredo || null }, auth);
+  if (falhas.length) continuar = false;
+  return { empresa, conta, total: lista.length, chaves: lista.filter((n) => n.situacao !== 'cancelada').map((n) => n.tipo + ':' + n.chave), canceladas: lista.filter((n) => n.situacao === 'cancelada').map((n) => n.tipo + ':' + n.chave), mensagens: msgs, falhas, servicos, continuar };
+}
+
+// manifestação avulsa (ex.: "Operação não Realizada" de uma nota que a empresa não reconhece)
+async function manifestar(empresa, chave, tpEvento, just, auth, t0) {
+  const resta = () => ORCAMENTO_MS + 1500 - (Date.now() - t0);
+  const { base, cert } = await abrirEmpresa(empresa, auth, null);
+  const ev = await eventoAssinado({ cnpj: String(base.cnpj), chave, tpEvento, just }, assinador(cert));
+  const ret = lerRetEvento(await soap(cert, SEFAZ.nfeEvento, soapEvento([ev]), resta));
+  const e = ret.eventos[0] || { cStat: ret.cStat, xMotivo: ret.xMotivo };
+  return { ok: eventoOk(e.cStat), cStat: e.cStat, xMotivo: e.xMotivo };
+}
+
+// teste de conexão: sem e com o certificado, conferindo a identidade do servidor; não grava nada
+async function testar(empresa, auth) {
   let cert = null; let semCert = '';
-  try {
-    const base = await carregar(auth, b.empresa_id);
-    if (!base?.dado) semCert = 'Empresa sem certificado cadastrado.';
-    else { const { pfx, senha } = JSON.parse(await decifrar(base.dado)); cert = pem(pfx, senha); }
-  } catch (e) { semCert = String(e?.message || e); }
-  const testes = await Promise.all(ALVOS.map(async (a) => {
-    const [sem, com] = await Promise.all([tentar(a.url, {}), cert ? tentar(a.url, { key: cert.key, cert: cert.cert }) : Promise.resolve({ ok: false, erro: semCert, ms: 0 })]);
+  try { cert = (await abrirEmpresa(empresa, auth, null)).cert; } catch (e) { semCert = String(e?.message || e); }
+  const alvos = [
+    { nome: 'NF-e · Distribuição (Ambiente Nacional)', url: SEFAZ.nfeDist + '?wsdl' },
+    { nome: 'NF-e · Eventos (Ciência da Operação)', url: SEFAZ.nfeEvento + '?wsdl' },
+    { nome: 'CT-e · Distribuição', url: SEFAZ.cteDist + '?wsdl' },
+  ];
+  const tenta = async (opts) => { try { const r = await seguro(opts.url, { cert: opts.cert, limite: 4000 }); return { ok: true, status: r.status, ms: r.ms, tls: r.tls, cifra: r.cifra, motivo: r.confiavel ? 'identidade conferida' : r.motivo }; } catch (e) { return { ok: false, erro: String(e?.code ? e.code + ': ' : '') + String(e?.message || e).slice(0, 220) }; } };
+  const testes = await Promise.all(alvos.map(async (a) => {
+    const [sem, com] = await Promise.all([tenta({ url: a.url }), cert ? tenta({ url: a.url, cert }) : Promise.resolve({ ok: false, erro: semCert })]);
     return { nome: a.nome, sem, com };
   }));
   let rede = {};
-  try { const r = await fetch('https://ipinfo.io/json', { signal: AbortSignal.timeout(2500) }); const j = await r.json(); rede = { ip: j.ip, pais: j.country, cidade: j.city }; } catch { /* sem informação */ }
-  return resp({ ok: true, via: 'netlify', regiao: process.env.AWS_REGION || '', ...rede, testes });
+  try { const r = await fetch('https://ipinfo.io/json', { signal: AbortSignal.timeout(2000) }); const j = await r.json(); rede = { ip: j.ip, pais: j.country, cidade: j.city }; } catch { /* sem informação */ }
+  return { ok: true, via: 'netlify', regiao: process.env.AWS_REGION || '', ...rede, testes };
+}
+
+// madrugada: uma empresa por vez, enquanto houver tempo
+async function automatico(segredo, t0) {
+  const out = [];
+  while (Date.now() - t0 < ORCAMENTO_MS - 2500) {
+    const id = await rpc('apura_sefaz_fila', { p_segredo: segredo });
+    if (!id) break;
+    let terminou = true;
+    try { const r = await capturar(id, ['nfe', 'cte'], null, segredo, t0); terminou = !r.continuar; out.push({ empresa: id, conta: r.conta, falhas: r.falhas, continuar: r.continuar }); }
+    catch (e) { out.push({ empresa: id, erro: String(e?.message || e).slice(0, 200) }); }
+    await rpc('apura_sefaz_fim', { p_segredo: segredo, p_empresa: id, p_terminou: terminou });
+    if (!terminou) break;
+  }
+  return out;
+}
+
+export default async (req) => {
+  const t0 = Date.now();
+  if (req.method !== 'POST') return resp({ erro: 'Use POST.' }, 405);
+  const b = await req.json().catch(() => ({}));
+  const segredo = req.headers.get('x-apura-cron');
+  const auth = req.headers.get('authorization') || '';
+  const conta = () => rpc('apura_sefaz_conta', { p_ms: Date.now() - t0, p_segredo: segredo || null }, segredo ? null : auth).catch(() => null);
+  try {
+    if (segredo) { const r = await automatico(segredo, t0); await conta(); return resp({ ok: true, automatico: true, resultado: r }); }
+    if (!/^Bearer\s+\S+/.test(auth)) return resp({ erro: 'Sessão expirada: entre de novo no apura.' }, 401);
+    let r;
+    if (b.acao === 'testar') r = await testar(b.empresa_id, auth);
+    else if (b.acao === 'manifestar') r = await manifestar(b.empresa_id, b.chave, Number(b.tpEvento), b.just, auth, t0);
+    else if (b.acao === 'capturar') r = { ok: true, ...(await capturar(b.empresa_id, (b.servicos || ['nfe', 'cte']).filter((s) => s === 'nfe' || s === 'cte'), auth, null, t0)) };
+    else return resp({ erro: 'Ação desconhecida.' }, 400);
+    await conta();
+    return resp(r);
+  } catch (e) { await conta(); return resp({ erro: String(e?.message || e) }, 400); }
 };

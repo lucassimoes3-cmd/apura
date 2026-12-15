@@ -272,18 +272,40 @@ export class SupabaseStore {
   async certificados(empresaIds) { const { data, error } = await this.sb.from('certificados').select('empresa_id,titular,cnpj,validade,enviado_em').in('empresa_id', [].concat(empresaIds)); if (error) return []; return data; }
   async enviarCertificado(empresaId, bytes, senha) { let s2 = ''; for (let i = 0; i < bytes.length; i += 8192) s2 += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return this._funcao('apura-certificado', { empresa_id: empresaId, pfx_b64: btoa(s2), senha }); }
   async removerCertificado(empresaId) { return this._funcao('apura-certificado', { acao: 'remover', empresa_id: empresaId }); }
-  async capturar(empresaId, servicos) { return this._funcao('apura-captura', { empresa_id: empresaId, servicos }); }
+  // NF-e e CT-e pelo Netlify (em partes, até terminar); NFS-e pelo Supabase
+  async capturar(empresaId, servicos, aoAndar) {
+    const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 }; const vistas = new Set(); const canc = new Set(); const msgs = []; const falhas = [];
+    const somar = (r) => {
+      if (r.chaves) { for (const k of r.chaves) if (!vistas.has(k)) { vistas.add(k); const t = k.split(':')[0]; if (t in conta) conta[t]++; } for (const k of r.canceladas || []) canc.add(k); }
+      else for (const k in r.conta || {}) if (k in conta) conta[k] += r.conta[k] || 0;
+      for (const m of r.mensagens || []) if (!msgs.includes(m)) msgs.push(m);
+      for (const f of r.falhas || []) if (!falhas.includes(f)) falhas.push(f);
+    };
+    const sef = servicos.filter((s) => s === 'nfe' || s === 'cte');
+    if (sef.length) {
+      try { for (let i = 0; i < 20; i++) { aoAndar?.(i + 1); const r = await this._netlify({ acao: 'capturar', empresa_id: empresaId, servicos: sef }); somar(r); if (!r.continuar) break; } }
+      catch (e) { if (/certificado/i.test(e.message) && !/SEFAZ/.test(e.message) && !servicos.includes('nfse')) throw e; for (const f of sef) if (!falhas.includes(f)) falhas.push(f); msgs.push('NF-e/CT-e: ' + e.message); }
+    }
+    if (servicos.includes('nfse')) {
+      try { somar(await this._funcao('apura-captura', { empresa_id: empresaId, servicos: ['nfse'] })); }
+      catch (e) { if (/certificado/i.test(e.message) && !sef.length) throw e; if (!falhas.includes('nfse')) falhas.push('nfse'); msgs.push('NFS-e: ' + e.message); }
+    }
+    if (canc.size) conta.canceladas = Math.max(conta.canceladas, canc.size);
+    if (falhas.length === servicos.length && msgs.length && msgs.every((m) => /Cadastre o certificado|vencido/.test(m))) throw new Error(msgs[0].replace(/^[^:]+:\s*/, ''));
+    return { ok: true, conta, total: Object.values(conta).reduce((a, b) => a + b, 0), mensagens: msgs, falhas, servicos };
+  }
   // função do Netlify (Node/OpenSSL) para a SEFAZ
-  async testarSefazNetlify(empresaId) {
-    if (window.__FAKE_NETLIFY__) return window.__FAKE_NETLIFY__;
+  async _netlify(body) {
+    if (window.__FAKE_NETLIFY_FN__) { const j = await window.__FAKE_NETLIFY_FN__(body); if (j?.erro) throw new Error(j.erro); return j; }
     const { data } = await this.sb.auth.getSession(); const tk = data?.session?.access_token;
     if (!tk) throw new Error('Sessão expirada: entre de novo no apura.');
-    let r; try { r = await fetch('/.netlify/functions/apura-sefaz', { method: 'POST', headers: { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'testar', empresa_id: empresaId }) }); } catch { throw new Error('Não foi possível chamar a função do Netlify.'); }
+    let r; try { r = await fetch('/.netlify/functions/apura-sefaz', { method: 'POST', headers: { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('Não foi possível chamar a função do Netlify.'); }
     if (r.status === 404) throw new Error('A função do Netlify ainda não está publicada (aguarde o Netlify terminar a publicação).');
-    const j = await r.json().catch(() => ({})); if (!r.ok || j.erro) throw new Error(j.erro || `O Netlify respondeu ${r.status}.`); return j;
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.erro) throw new Error(j.erro || (r.status >= 500 ? 'A SEFAZ demorou a responder; tente de novo em alguns minutos.' : `O Netlify respondeu ${r.status}.`)); return j;
   }
+  async testarSefazNetlify(empresaId) { if (window.__FAKE_NETLIFY__) return window.__FAKE_NETLIFY__; return this._netlify({ acao: 'testar', empresa_id: empresaId }); }
   async testarConexao(empresaId) { return this._funcao('apura-captura', { acao: 'testar', empresa_id: empresaId }); }
-  async manifestarNota(empresaId, chave, tpEvento, just) { return this._funcao('apura-captura', { acao: 'manifestar', empresa_id: empresaId, chave, tpEvento, just }); }
+  async manifestarNota(empresaId, chave, tpEvento, just) { return this._netlify({ acao: 'manifestar', empresa_id: empresaId, chave, tpEvento, just }); }
   async capturadas(empresaIds, { competencia } = {}) {
     let q = this.sb.from('notas_capturadas').select('id,empresa_id,tipo,chave,numero,emit_cnpj,emit_nome,emit_uf,dest_cnpj,emissao,competencia,valor,situacao,manifestada,nao_reconhecida,origem,criado_em,expira_em').in('empresa_id', [].concat(empresaIds)).order('emissao', { ascending: true }).limit(5000);
     if (competencia) q = q.eq('competencia', competencia);

@@ -381,7 +381,7 @@ Deno.serve(async (req) => {
       const { data: fila, error } = await sb.rpc('apura_cap_fila', { p_segredo: segredo, p_limite: 4 });
       if (error) return resp({ erro: error.message }, 403);
       const out = [];
-      for (const id of fila || []) { try { out.push(await capturar(sb, id, ['nfe', 'cte', 'nfse'], segredo, Date.now())); } catch (e) { out.push({ empresa: id, erro: e?.message || String(e) }); } }
+      for (const id of fila || []) { try { out.push(await capturar(sb, id, ['nfse'], segredo, Date.now())); /* NF-e e CT-e vão pelo Netlify */ } catch (e) { out.push({ empresa: id, erro: e?.message || String(e) }); } }
       return resp({ ok: true, automatico: true, resultado: out });
     }
     const auth = req.headers.get('Authorization') || '';
