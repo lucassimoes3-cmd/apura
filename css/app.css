@@ -1410,3 +1410,7 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .ptcart tr.fer td { background: #EEF3FF; } .ptcart tr.dom td { background: #F4F5F7; } .ptcart tr.folga td { background: #F0FAF3; }
 .ptm { display: inline-block; margin-right: 8px; } .ptm.man { color: var(--amber, #B7791F); font-weight: 600; }
 .dk.destaque em { color: rgba(255,255,255,.85); }
+.fgrid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; } @media (max-width: 700px) { .fgrid2 { grid-template-columns: 1fr; } }
+.fgrid2 .field small { display: block; font-size: 11.5px; margin-top: 3px; }
+.rstab td, .rstab th { padding: 8px 10px; } .rsdoc .nfhero .r { text-align: right; } .rsprev { margin-top: 6px; }
+.rstab td.r, .rstab th.r { white-space: nowrap; }

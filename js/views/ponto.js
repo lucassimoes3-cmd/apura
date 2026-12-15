@@ -87,10 +87,14 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   async function carregarCadastro() {
     if (cad) return cad;
     const r = (await store.modulosFeitos(emp.id, 'ponto_cadastro').catch(() => []))[0];
-    cad = { id: r?.id, funcionarias: r?.dados?.funcionarias || {} };
+    cad = { id: r?.id, funcionarias: r?.dados?.funcionarias || {}, func: [] };
+    // cadastro de funcionários (1.15): a marcação feita lá vale aqui
+    cad.func = await store.funcionarios?.(emp.id).catch(() => []) || [];
+    for (const f of cad.func) if (f.funcionaria != null && f.cpf) cad.funcionarias['cpf:' + f.cpf] = f.funcionaria;
     return cad;
   }
-  async function marca(fk, v) { await carregarCadastro(); cad.funcionarias[fk] = v; await salvarCadastro(); await reprocessar(true); toast(v ? 'Marcada: recebe a regra dos domingos.' : 'Marcado: não recebe a regra dos domingos.'); }
+  async function marca(fk, v) { await carregarCadastro(); cad.funcionarias[fk] = v; await salvarCadastro();
+    const fc = cad.func.find((f) => f.cpf && 'cpf:' + f.cpf === fk); if (fc) { fc.funcionaria = v; await store.salvarFuncionario(fc).catch(() => {}); } await reprocessar(true); toast(v ? 'Marcada: recebe a regra dos domingos.' : 'Marcado: não recebe a regra dos domingos.'); }
   async function salvarCadastro() {
     const ap = await store.salvarApuracao({ id: cad.id, empresa_id: emp.id, competencia: '2000-01-01', modo: 'manual', status: 'concluida', dados: { modulo: 'ponto_cadastro', funcionarias: cad.funcionarias }, resultado: {} });
     cad.id = ap.id;

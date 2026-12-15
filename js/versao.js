@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.14.3';
+export const VERSAO = '1.15.0';
 export const NOVIDADES = [
+  { versao: '1.15.0', data: '2026-12-15', itens: [
+    'DP: Funcionários — cadastro, importação dos cartões do Ponto e de planilha (com modelo), ficha em blocos; a regra dos domingos do ponto passa a vir do cadastro',
+    'DP: Férias — períodos aquisitivo e concessivo, saldo, faltas (art. 130), registro de férias e abono, “iniciar até” e alertas de 60 dias, 30 dias e vencidas (dobro, art. 137) no painel, no resumo e na carteira',
+    'DP: Informar demissão — cálculo da rescisão para conferência (sem justa causa, indireta, acordo 484-A, pedido, justa causa, fim e antecipação da experiência), aviso proporcional (Lei 12.506), projeção do aviso, 13º, férias vencidas e proporcionais, INSS e IRRF 2026 com a redução da Lei 15.270, FGTS e multa, prazos (art. 477, eSocial) e demonstrativo em PDF',
+    'Requer o SQL schema_v17.sql (tabela de funcionários)',
+  ] },
   { versao: '1.14.3', data: '2026-12-15', itens: [
     'Ponto: feriados trabalhados e domingos consecutivos separados no painel, na aba Indenizações (dois blocos com subtotal), no demonstrativo e no Excel',
     'Ponto: demonstrativo clicável — cards do topo abrem o detalhe; lista de funcionários com ficha (identificação, totais, indenizações, decisões e o cartão dia a dia); pendências tratadas com quem tratou; linha do tempo com quem validou',

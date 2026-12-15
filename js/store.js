@@ -15,6 +15,8 @@ function erroAmigavel(e) {
   if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres.';
   if (/rate limit|too many/i.test(m)) return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
   if (/duplicate key.*cnpj|empresas_owner_cnpj_key/i.test(m)) return 'Você já cadastrou uma empresa com este CNPJ.';
+  if (/funcionarios_cpf/i.test(m)) return 'Já existe um funcionário com este CPF nesta empresa.';
+  if (/funcionarios.*(does not exist|schema cache|Could not find)|(does not exist|Could not find).*funcionarios/i.test(m)) return 'Rode o SQL da versão 1.15 (schema_v17.sql) no Supabase para usar o cadastro de funcionários.';
   if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
   if (/JWT|session|not authenticated|autenticado/i.test(m)) return 'Sua sessão expirou. Entre novamente.';
   return 'Não foi possível concluir: ' + m;
@@ -254,6 +256,19 @@ export class SupabaseStore {
     if (de) q = q.gte('competencia', de);
     const { data, error } = await q; if (error) return []; return data;
   }
+  // ---- 1.15.0: Departamento Pessoal — funcionários (tabela funcionarios, schema_v17.sql)
+  async funcionarios(empresaId) { return ok(await this.sb.from('funcionarios').select('*').eq('empresa_id', empresaId).order('nome', { ascending: true })); }
+  async funcionariosDe(ids) {
+    const l = [].concat(ids); if (!l.length) return []; const out = [];
+    for (let i = 0; ; i += 1000) { const r = ok(await this.sb.from('funcionarios').select('id,empresa_id,nome,admissao,ferias,dados,situacao,demissao,rescisao').in('empresa_id', l).range(i, i + 999)); out.push(...r); if (r.length < 1000) break; }
+    return out;
+  }
+  async salvarFuncionario(f) {
+    const { id, criado_em, atualizado_em, criado_por, ...resto } = f; // eslint-disable-line no-unused-vars
+    if (id) return ok(await this.sb.from('funcionarios').update(resto).eq('id', id).select('*').single());
+    return ok(await this.sb.from('funcionarios').insert(resto).select('*').single());
+  }
+  async excluirFuncionario(id) { ok(await this.sb.from('funcionarios').delete().eq('id', id)); }
   async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).eq('dados->>modulo', modulo).order('competencia', { ascending: false }).limit(240)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
   // ---- 1.10.0: certificado digital por empresa e Captura de notas (Edge Functions no servidor)
   async _funcao(nome, body) {
@@ -517,6 +532,15 @@ export class DemoStore {
   async excluirAvulso(id) { this.db.avulsos = (this.db.avulsos || []).filter((x) => x.id !== id); }
   async guardarAvulso(id, nome, bytes) { ((this.db.avfiles ||= {})[id] ||= {})[nome] = bytes; }
   async lerAvulso(id, nome) { return this.db.avfiles?.[id]?.[nome] || null; }
+  async funcionarios(eid) { return (this.db.funcionarios || []).filter((f) => f.empresa_id === eid).sort((a, b) => a.nome.localeCompare(b.nome)); }
+  async funcionariosDe(ids) { return (this.db.funcionarios || []).filter((f) => ids.includes(f.empresa_id)); }
+  async salvarFuncionario(f) {
+    this.db.funcionarios = this.db.funcionarios || [];
+    if (f.id) { const i = this.db.funcionarios.findIndex((x) => x.id === f.id); this.db.funcionarios[i] = { ...this.db.funcionarios[i], ...f }; return this.db.funcionarios[i]; }
+    if (f.cpf && this.db.funcionarios.some((x) => x.empresa_id === f.empresa_id && x.cpf === f.cpf)) throw new Error('Já existe um funcionário com este CPF nesta empresa.');
+    const n = { ferias: [], dados: {}, situacao: 'ativo', ...f, id: 'f-' + Math.random().toString(36).slice(2) }; this.db.funcionarios.push(n); return n;
+  }
+  async excluirFuncionario(id) { this.db.funcionarios = (this.db.funcionarios || []).filter((f) => f.id !== id); }
   async modulosFeitos(eid, mod) { return this.db.apuracoes.filter((a) => a.empresa_id === eid && (a.dados?.modulo || a.modulo) === mod).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia))); }
   async meusChamados() { return this.db.chamados; }
   async abrirChamado(c) { this.db.chamados.unshift({ ...c, id: 'c-' + Date.now(), owner: 'demo', email: 'demo@apura.exemplo', status: 'aberto', resposta: '', criado_em: new Date().toISOString() }); }

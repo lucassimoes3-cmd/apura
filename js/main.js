@@ -11,6 +11,8 @@ import { viewMestre, abrirSuporte } from './views/mestre.js';
 import { viewSped as telaSped } from './views/sped.js';
 import { viewNfse as telaNfse } from './views/nfse.js';
 import { viewPonto as telaPonto } from './views/ponto.js';
+import { viewFuncionarios, baixarModeloFuncionarios } from './views/funcionarios.js';
+import { situacaoFerias } from './dp/ferias.js';
 import { viewPreenchimento } from './views/preenchimento.js';
 import { viewAuditoria as telaAuditoria } from './views/auditoria.js';
 import { viewContrib as telaContrib } from './views/contrib.js';
@@ -317,6 +319,7 @@ async function carregarDados() {
     S.store.guiasDe(ids).catch(() => []), S.store.atividades().catch(() => []), S.store.feitas(comps[0] + '-01', comps[5] + '-01').catch(() => []),
     S.store.resumos(ids, comps[0] + '-01', comps[5] + '-01').catch(() => []), Promise.all(emps.map((e) => S.store.transferidas(e.id).catch(() => []))).then((l) => l.flat()),
     S.depto === 'fiscal' ? S.store.certificados(ids).catch(() => []) : [], S.depto === 'fiscal' ? S.store.capturadas(ids).catch(() => []) : []]);
+  const funcs = S.depto === 'dp' ? await S.store.funcionariosDe?.(ids).catch(() => []) || [] : [];
   // guias do Fronteira repetidas (versões antigas): ficam só as mais recentes
   const rep = guiasRepetidas(guias0);
   if (rep.length && !S.limpouGuias) { S.limpouGuias = true; for (const g of rep) await S.store.excluirGuia(g.id).catch(() => {}); }
@@ -333,13 +336,29 @@ async function carregarDados() {
   const ocs = ocorrencias(atividades, emps, comps, feitas);
   const fiscal = S.depto === 'fiscal';
   const obrig = fiscal ? itensDeObrigacoes(emps, comps, atividades) : [];
-  const todos = ordenar([...(fiscal ? itensDeGuias(guias, emps) : []), ...itensDeAtividades(ocs), ...obrig, ...(fiscal ? itensDeTransferidas(transf, emps) : []), ...(fiscal ? itensDeCertificados(certs, emps, caps) : [])]);
+  const todos = ordenar([...(fiscal ? itensDeGuias(guias, emps) : []), ...itensDeAtividades(ocs), ...obrig, ...(fiscal ? itensDeTransferidas(transf, emps) : []), ...(fiscal ? itensDeCertificados(certs, emps, caps) : []), ...(S.depto === 'dp' ? itensDeDp(funcs, emps) : [])]);
   const doMes = todos.filter((it) => it.comp === S.comp);
   // de outros meses: o que não foi feito e está atrasado ou vence em até 7 dias (nunca some ao trocar a competência)
   const outros = todos.filter((it) => it.comp !== S.comp && pendente(it) && !it.aguardando && it.venc && it.u.k !== 'prox' && !(it.u.k === 'atrasada' && it.tipo === 'guia' && it.g.modulo === 'fronteira'));
   return { emps, guias, atividades, ocs, feitas, res, todos, doMes, outros, certs, pend: ordenar([...doMes.filter(pendente), ...outros]) };
 }
 // certificado digital vencendo (30 dias antes) e XMLs capturados que serão apagados em até 5 dias
+// DP: férias que precisam começar em até 60 dias (ou vencidas) e rescisões a pagar
+function itensDeDp(funcs, emps) {
+  const out = [];
+  for (const f of funcs) {
+    const e = emps.find((x) => x.id === f.empresa_id); if (!e) continue;
+    if (f.situacao === 'demitido') {
+      const r = f.rescisao; if (!r?.resultado || r.paga) continue;
+      out.push({ tipo: 'rescisao', id: 'r|' + f.id, a: { titulo: 'Rescisão' }, emp: e, comp: S.comp, venc: r.resultado.prazos[0].data, titulo: `Pagar a rescisão de ${f.nome}`, sub2: `${r.resultado.tipoNome} · CLT, art. 477, § 6º`, valor: r.resultado.totais.liquido, acao: 'funcionarios' });
+      continue;
+    }
+    const s = situacaoFerias(f); const p = s.periodo;
+    if (!p || !['vencida', 'vence30', 'vence60'].includes(s.status)) continue;
+    out.push({ tipo: 'ferias', id: 'f|' + f.id, a: { titulo: 'Férias' }, emp: e, comp: S.comp, venc: s.status === 'vencida' ? p.concFim : p.limiteInicio, titulo: s.status === 'vencida' ? `Férias vencidas: ${f.nome}` : `Programar as férias de ${f.nome}`, sub2: s.status === 'vencida' ? 'Fora do prazo: pagamento em dobro (CLT, art. 137)' : `Saldo de ${p.saldo} dias · iniciar até ${fmtData(p.limiteInicio)}`, acao: 'funcionarios' });
+  }
+  return out;
+}
 function itensDeCertificados(certs, emps, caps) {
   const out = [];
   for (const c of certs || []) {
@@ -407,7 +426,7 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
-  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
@@ -481,7 +500,7 @@ function casca(modo) {
         h('div', { class: 'navsec txt' }, 'Módulos de Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k))))]
       : S.depto === 'dp'
       ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
-        h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')))]
+        h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('funcionarios', VIEWS.funcionarios, S.view === 'funcionarios', () => irPara('funcionarios')), item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')))]
       : [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos'), h('nav', { class: 'nav' }, ...navModulos(item)), h('nav', { class: 'nav afastado' }, item('auditoria', VIEWS.auditoria, S.view === 'auditoria', () => irPara('auditoria')))];
   }
@@ -618,6 +637,7 @@ async function irItem(it) {
   if (it.acao === 'sped') { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'sped'); return; }
   if (it.acao === 'pagar') { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'resumo'); return; }
   if (it.acao === 'certificado') { await abrirEmpresa(it.emp.id, 'config'); return; }
+  if (it.acao === 'funcionarios') { await abrirEmpresa(it.emp.id, 'funcionarios'); return; }
   if (it.acao === 'captura') { abrirEscritorio('captura'); return; }
   await abrirEmpresa(it.emp.id, 'resumo');
 }
@@ -680,7 +700,7 @@ function botaoItem(it, primario) {
   if (it.tipo === 'atividade' || it.tipo === 'obrigacao') return h('button', { class: 'btn sm so-pc ' + (it.feita ? 'ghost' : primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, it.feita ? 'Reabrir' : '✓ Concluir');
   if (it.acao === 'orfa') return h('button', { class: 'btn ghost sm', onclick: (e) => { e.stopPropagation(); resolverOrfa(it); } }, 'Resolver');
   if (it.acao === 'pagar' && !it.feita) return h('button', { class: 'btn ghost sm so-pc', onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, 'Marcar paga');
-  return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : it.acao === 'certificado' ? 'Renovar' : it.acao === 'captura' ? 'Baixar .zip' : 'Abrir');
+  return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : it.acao === 'certificado' ? 'Renovar' : it.acao === 'funcionarios' ? (it.tipo === 'rescisao' ? 'Ver rescisão' : 'Ver férias') : it.acao === 'captura' ? 'Baixar .zip' : 'Abrir');
 }
 // guia que ficou sem a fatura (fatura excluída): refazer ou excluir a guia
 function resolverOrfa(it) {
@@ -1108,7 +1128,7 @@ async function desenhaView() {
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
-    const v = { ponto: viewPonto, simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const v = { ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
     let el = await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     mostrar(c, chave, el);
@@ -1128,7 +1148,15 @@ function viewResumoDp() {
     box.querySelector('.pill').replaceWith(h('span', { class: 'pill ' + c }, t));
     if (a) box.append(h('div', { class: 'small', style: { marginTop: '8px' } }, `${r.funcionarios || 0} funcionário(s) · indenizações ${fmtMoeda(r.indenizacoes || 0)}`));
   }).catch(() => {});
-  return h('div', null, cabecalho(e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · CNPJ ${fmtCNPJ(e.cnpj)} · Departamento Pessoal`, [seletorComp(desenhaView)]), box);
+  const fu = h('div', { class: 'card clic', id: 'dp-func', onclick: () => irPara('funcionarios') }, h('div', { class: 'chead' }, h('div', null, h('h3', null, 'Funcionários e férias'), h('div', { class: 'small muted' }, 'Cadastro, férias com alerta e rescisões')), h('span', { class: 'pill gray' }, 'Carregando…')));
+  S.store.funcionarios?.(e.id).then((l) => {
+    const at = l.filter((f) => f.situacao !== 'demitido'); const st = at.map((f) => situacaoFerias(f).status);
+    const venc = st.filter((x) => x === 'vencida').length; const v60 = st.filter((x) => x === 'vence30' || x === 'vence60').length;
+    const res = l.filter((f) => f.situacao === 'demitido' && f.rescisao?.resultado && !f.rescisao.paga).length;
+    fu.querySelector('.pill').replaceWith(h('span', { class: 'pill ' + (venc || res ? 'red' : v60 ? 'amber' : 'green') }, venc ? `${venc} férias vencida(s)` : res ? `${res} rescisão(ões) a pagar` : v60 ? `${v60} férias a programar` : at.length ? 'Em dia' : 'Sem cadastro'));
+    fu.append(h('div', { class: 'small', style: { marginTop: '8px' } }, `${at.length} ativo(s) · ${v60} com férias para começar em até 60 dias · ${res} rescisão(ões) a pagar`));
+  }).catch((err) => { fu.querySelector('.pill').replaceWith(h('span', { class: 'pill amber' }, 'Rode o SQL v17')); fu.append(h('div', { class: 'small muted', style: { marginTop: '8px' } }, err.message)); });
+  return h('div', null, cabecalho(e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · CNPJ ${fmtCNPJ(e.cnpj)} · Departamento Pessoal`, [seletorComp(desenhaView)]), h('div', { class: 'two' }, fu, box));
 }
 async function viewResumo(D) {
   const e = S.empresa;
