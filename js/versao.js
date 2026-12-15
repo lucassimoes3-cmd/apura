@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.13.2';
+export const VERSAO = '1.13.3';
 export const NOVIDADES = [
+  { versao: '1.13.3', data: '2026-12-15', itens: [
+    'Carteira e Empresas: empresa com filiais aparece com o nome como título e Matriz/Filiais (com CNPJ) embaixo, no mesmo nível; o mesmo na Captura de notas',
+    'Troca rápida de estabelecimento: clique no cartão da empresa no menu e escolha a matriz ou a filial, mantendo o módulo e a competência',
+    'Correção: importação pendente (“Levar para…”) só continua na empresa de destino; ferramenta rápida sem CNPJ não pede conferência; a mesma importação não roda duas vezes',
+  ] },
   { versao: '1.13.2', data: '2026-12-15', itens: [
     'Captura de notas: seletor de competência no topo; resultado mostra a resposta exata da SEFAZ (código, motivo e posição na fila) e a “Última resposta da SEFAZ” por empresa',
     'Captura de notas: nova tentativa automática quando a SEFAZ libera (com a tela aberta)',

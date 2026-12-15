@@ -472,7 +472,7 @@ function casca(modo) {
   } else {
     const e = S.empresa;
     const volta = h('a', { class: 'volta', onclick: () => abrirEscritorio('painel'), title: 'Voltar ao escritório' }, '← ', h('span', { class: 'txt' }, nomeEscritorio()));
-    const card = h('div', { class: 'esc emp' }, h('div', { class: 'emono' + (ehMatriz(e) ? '' : ' fil') }, iniciais(e.razao)),
+    const card = h('div', { class: 'esc emp troca', id: 'emp-troca', role: 'button', tabindex: '0', title: 'Trocar de estabelecimento (matriz e filiais)', onclick: (ev) => { ev.stopPropagation(); menuEstabelecimentos(ev.currentTarget); }, onkeydown: (ev) => { if (ev.key === 'Enter') menuEstabelecimentos(ev.currentTarget); } }, h('div', { class: 'emono' + (ehMatriz(e) ? '' : ' fil') }, iniciais(e.razao)),
       h('div', { class: 'txt' }, h('b', null, e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao), h('small', null, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · ${fmtCNPJ(e.cnpj)}`), e.compartilhada ? h('small', { class: 'shr' }, '⇄ compartilhada') : null));
     topo = [volta, card];
     navs = S.depto === 'compras'
@@ -541,6 +541,31 @@ function menuEscritorio(ancora) {
     S.escritorio ? h('div', { class: 'di so-pc', onclick: () => { fecharMenus(); editarEscritorio(S.escritorios.find((x) => x.id === S.escritorio)); } }, 'Renomear ou excluir este escritório') : null);
   const r = ancora.getBoundingClientRect(); dd.style.position = 'fixed'; dd.style.left = r.left + 'px'; dd.style.top = (r.bottom + 6) + 'px'; dd.style.right = 'auto'; dd.style.width = Math.max(240, r.width) + 'px';
   document.body.appendChild(dd);
+}
+// troca rápida: matriz e filiais da mesma empresa, mantendo o módulo e a competência
+function grupoDe(e) {
+  const todas = S.todasEmpresas || S.empresas || [];
+  const raiz = ehFilial(e) && e.perfil_fiscal?.matriz_id ? (todas.find((x) => x.id === e.perfil_fiscal.matriz_id) || e) : e;
+  return todas.filter((x) => x.cnpj.slice(0, 8) === raiz.cnpj.slice(0, 8)).sort((a, b) => ehMatriz(b) - ehMatriz(a) || a.cnpj.localeCompare(b.cnpj));
+}
+function menuEstabelecimentos(ancora) {
+  if (document.querySelector('.dropdown:not(.saindo)')) { fecharMenus(); return; }
+  const e = S.empresa; const g = grupoDe(e);
+  const lista = h('div', { class: 'estl' });
+  const rot = (x) => (ehMatriz(x) ? 'Matriz' : `Filial ${x.cnpj.slice(8, 12)}`);
+  const desenhaL = (q = '') => {
+    const qd = q.replace(/\D/g, ''); const ql = q.trim().toLowerCase();
+    const f = g.filter((x) => !ql || rot(x).toLowerCase().includes(ql) || (x.estabelecimento || '').toLowerCase().includes(ql) || (qd && x.cnpj.includes(qd)));
+    lista.replaceChildren(...f.slice(0, 200).map((x) => h('div', { class: 'di' + (x.id === e.id ? ' on' : ''), onclick: () => { fecharMenus(); if (x.id !== e.id) abrirEmpresa(x.id, S.view); } },
+      h('span', null, h('b', null, rot(x)), h('small', { class: 'muted', style: { display: 'block' } }, `CNPJ ${fmtCNPJ(x.cnpj)}`)), x.id === e.id ? h('span', { class: 'small muted' }, 'aberta') : null)),
+      ...(f.length ? [] : [h('div', { class: 'small muted', style: { padding: '8px 12px' } }, 'Nenhum estabelecimento encontrado.')]));
+  };
+  const busca = g.length > 6 ? h('input', { class: 'input', placeholder: 'Filial ou CNPJ', style: { margin: '4px 10px 6px', width: 'calc(100% - 20px)' }, oninput: (ev) => desenhaL(ev.target.value) }) : null;
+  const dd = h('div', { class: 'dropdown', role: 'menu', id: 'menu-estab', onclick: (ev) => ev.stopPropagation() },
+    h('div', { class: 'small muted', style: { padding: '8px 12px 4px' } }, e.razao), g.length > 1 ? null : h('div', { class: 'small muted', style: { padding: '0 12px 8px' } }, 'Esta empresa não tem filiais cadastradas.'), busca, lista);
+  desenhaL();
+  const r = ancora.getBoundingClientRect(); dd.style.position = 'fixed'; dd.style.left = r.left + 'px'; dd.style.top = (r.bottom + 6) + 'px'; dd.style.right = 'auto'; dd.style.width = Math.max(260, r.width) + 'px'; dd.style.maxHeight = '60vh'; dd.style.overflow = 'auto';
+  document.body.appendChild(dd); busca?.focus();
 }
 function editarEscritorio(x) {
   const nome = h('input', { class: 'input', value: x?.nome || '', placeholder: 'Nome do escritório' });
@@ -730,6 +755,9 @@ function carrossel(D) {
 function carteira(D, { limite, completa } = {}) {
   let aba = lembrado('abaCart', 'todas'); let q = '';
   let abertos = new Set(); try { abertos = new Set(JSON.parse(sessionStorage.getItem('apura.grupos') || '[]')); } catch { /* */ }
+  let fechados = new Set(); try { fechados = new Set(JSON.parse(sessionStorage.getItem('apura.gruposF') || '[]')); } catch { /* */ }
+  // grupo pequeno (até 5 estabelecimentos) já vem aberto; grupo grande abre ao clicar
+  const aberto = (g) => (g.filhas.length < 5 ? !fechados.has(g.k) : abertos.has(g.k));
   const box = h('div', { class: 'card cart' });
   const corpo = h('div');
   const desenha = () => {
@@ -759,19 +787,42 @@ function carteira(D, { limite, completa } = {}) {
         completa && S.depto === 'fiscal' ? certPill(e, D) : null,
         h('span', { class: 'pill ' + cor }, sit));
     };
-    // com filtro ou busca: só os CNPJs que passam; a matriz aparece apagada quando entra só para mostrar a filial
+    // empresas com filiais: o nome da empresa é o título do grupo; matriz e filiais aparecem embaixo, no mesmo nível
+    const rotEst = (e) => (ehMatriz(e) ? 'Matriz' : `Filial ${e.cnpj.slice(8, 12)}`);
+    const est = (e, raiz) => {
+      const [sit, cor] = situacaoEmpresa(e, D);
+      const f = completa ? fechamentoDe(e, D.res, D) : null;
+      return h('div', { class: 'crow est', tabindex: '0', role: 'button', 'data-grupo': raiz, onclick: () => abrirEmpresa(e.id), onkeydown: (ev) => { if (ev.key === 'Enter') abrirEmpresa(e.id); } },
+        h('span', { class: 'estp' }, '•'),
+        h('div', { class: 'cn' }, h('b', { class: 'pn' }, rotEst(e), h('span', { class: 'estc' }, ` · CNPJ ${fmtCNPJ(e.cnpj)}`), e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null),
+          e.estabelecimento && !/^(matriz|filial\b)/i.test(e.estabelecimento) ? h('small', { class: 'pn' }, e.estabelecimento) : null),
+        completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, x.nome[0]))) : null,
+        completa && S.depto === 'fiscal' ? certPill(e, D) : null,
+        h('span', { class: 'pill ' + cor }, sit));
+    };
+    const cabGrupo = (g, membros) => {
+      const ab = aberto(g) || filtro;
+      const sits = membros.map((e) => situacaoEmpresa(e, D)); const its = D.pend.filter((it) => membros.some((e) => e.id === it.emp?.id));
+      const atr = its.filter((it) => it.u.k === 'atrasada' && it.u.cor === 'red').length; const pend = its.filter((it) => !it.aguardando).length;
+      const [sit, cor] = atr ? [`${atr} atrasada${atr > 1 ? 's' : ''}`, 'red'] : pend ? [`${pend} pendência${pend > 1 ? 's' : ''}`, 'amber'] : sits.every(([, c]) => c === 'green') ? ['Em dia', 'green'] : ['Revisão enviada', 'blue'];
+      const alterna = () => { if (filtro) return; if (g.filhas.length < 5) { ab ? fechados.add(g.k) : fechados.delete(g.k); } else { ab ? abertos.delete(g.k) : abertos.add(g.k); } try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); sessionStorage.setItem('apura.gruposF', JSON.stringify([...fechados])); } catch { /* */ } desenha(); };
+      const nEst = 1 + g.filhas.length;
+      return h('div', { class: 'crow grp', tabindex: '0', role: 'button', 'aria-expanded': String(ab), onclick: alterna, onkeydown: (ev) => { if (ev.key === 'Enter') alterna(); } },
+        h('span', { class: 'eseta' + (ab ? ' on' : '') }, '▸'),
+        h('div', { class: 'mm' }, iniciais(g.cab.razao)),
+        h('div', { class: 'cn' }, h('b', { class: 'pn' }, g.cab.razao), h('small', { class: 'pn' }, `${nEst} estabelecimentos · matriz e ${g.filhas.length} filia${g.filhas.length === 1 ? 'l' : 'is'}`)),
+        h('span', { class: 'pill ' + cor }, sit));
+    };
     const filtro = aba !== 'todas' || !!q.trim();
     const linhas = [];
     for (const g of grs) {
-      const fs = g.filhas.filter(passa); const cabOk = passa(g.cab);
-      if (!cabOk && !fs.length) continue;
-      if (!filtro) {
-        linhas.push(linha(g.cab, { filhos: g.filhas.length, raiz: g.k }));
-        if (abertos.has(g.k)) for (const f of g.filhas) linhas.push(linha(f, { filial: true, raiz: g.k }));
-      } else {
-        linhas.push(linha(g.cab, { raiz: g.k, ctx: !cabOk }));
-        for (const f of fs) linhas.push(linha(f, { filial: true, raiz: g.k }));
-      }
+      const membros = [g.cab, ...g.filhas];
+      const passam = membros.filter(passa);
+      if (!passam.length) continue;
+      if (!g.filhas.length) { linhas.push(linha(g.cab, { raiz: g.k })); continue; }
+      linhas.push(cabGrupo(g, membros));
+      if (filtro) for (const e of passam) linhas.push(est(e, g.k));
+      else if (aberto(g)) for (const e of membros) linhas.push(est(e, g.k));
     }
     const lim = limite && linhas.length > limite ? linhas.slice(0, limite) : linhas;
     corpo.replaceChildren(...[h('div', { class: 'thd' }, h('span', null, 'Empresa / CNPJ'), h('span', null, 'Situação')), ...(lim.length ? lim : [h('div', { class: 'small muted', style: { padding: '18px 4px' } }, D.emps.length ? 'Nenhuma empresa neste filtro.' : 'Nenhuma empresa neste escritório ainda.')]),

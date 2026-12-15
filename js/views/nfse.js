@@ -70,6 +70,10 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
   }
 
   async function importar(files) {
+    if (F.importando) return; F.importando = true; // a mesma importação não roda duas vezes ao mesmo tempo
+    try { await importarJa(files); } finally { F.importando = false; }
+  }
+  async function importarJa(files) {
     const fila = Array.from(files).map((f) => ({ nome: f.name, obter: () => f.arrayBuffer().then((b) => new Uint8Array(b)) }));
     let lidas = 0; const novas = [];
     while (fila.length) {
@@ -247,7 +251,7 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
   }
   const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
   redesenha();
-  const pend = retomarImportacao('nfse'); if (pend) setTimeout(() => importar(pend), 50);
+  const pend = retomarImportacao('nfse', emp.id); if (pend) setTimeout(() => importar(pend), 50);
   // veio da Captura de notas ("Importar para o módulo NFS-e"): carrega as capturadas e abre a verificação de retenções
   if (S.nfseAuto === emp.id && !travada) {
     S.nfseAuto = null;

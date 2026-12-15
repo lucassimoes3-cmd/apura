@@ -470,7 +470,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       novo: () => { F.novo = true; redesenha(); }, abrir: (reg, o) => abrirReg(reg, o), vazio: 'Nenhum SPED ajustado ainda.',
       cardsExtra: [cardConsertar(async () => raiz.replaceChildren(await viewConsertar({ S, cabecalho, tipo: 'fiscal', voltar: entrada })))] }));
   }
-  const pend = retomarImportacao('sped');
+  const pend = retomarImportacao('sped', emp.id);
   if (pend) { F.novo = true; redesenha(); setTimeout(() => abrir(pend), 50); return raiz; }
   if (F.sp || F.novo || !cabecalho) { redesenha(); return raiz; }
   await entrada();

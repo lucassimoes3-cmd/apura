@@ -68,6 +68,15 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
   }
 
   // ---------------------------------------------------------------- empresas: todas ou escolher
+  // empresa com filiais: o nome é o título e matriz/filiais ficam embaixo, no mesmo nível
+  const ehMatrizE = (e) => (e.perfil_fiscal?.estab ? e.perfil_fiscal.estab !== 'filial' : e.cnpj.slice(8, 12) === '0001');
+  const rotEst = (e) => (ehMatrizE(e) ? 'Matriz' : `Filial ${e.cnpj.slice(8, 12)}`);
+  const base8 = (e) => e.cnpj.slice(0, 8);
+  const emGrupo = (e) => emps.filter((x) => base8(x) === base8(e)).length > 1;
+  const agrupado = (lst) => {
+    const m = new Map(); for (const e of lst) { const k = base8(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
+    return [...m.values()].map((membros) => { membros.sort((a, b) => ehMatrizE(b) - ehMatrizE(a) || a.cnpj.localeCompare(b.cnpj)); return { razao: membros[0].razao, membros }; }).sort((a, b) => a.razao.localeCompare(b.razao));
+  };
   function cartaoEmpresas() {
     const seg = h('div', { class: 'seg', id: 'cap-modo' }, h('button', { type: 'button', class: ST.modo === 'todas' ? 'on' : '', onclick: () => { ST.modo = 'todas'; desenha(); } }, 'Todas as empresas'),
       h('button', { type: 'button', class: ST.modo === 'escolher' ? 'on' : '', onclick: () => { ST.modo = 'escolher'; desenha(); } }, 'Escolher empresas'));
@@ -78,7 +87,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
       const [txt, cor] = statusCert(e.id); const marc = ST.modo === 'todas' || ST.sel.has(e.id);
       return h('div', { class: 'caprow' + (marc ? ' on' : '') },
         ST.modo === 'escolher' ? h('input', { type: 'checkbox', checked: ST.sel.has(e.id), onchange: (ev) => { if (ev.target.checked) ST.sel.add(e.id); else ST.sel.delete(e.id); desenha(); } }) : h('span'),
-        h('div', { class: 'capn' }, h('b', null, nomeEmp(e)), h('small', null, fmtCNPJ(e.cnpj))),
+        emGrupo(e) ? h('div', { class: 'capn est' }, h('b', null, `• ${rotEst(e)}`, h('span', { class: 'muted', style: { fontWeight: 400 } }, ` · CNPJ ${fmtCNPJ(e.cnpj)}`))) : h('div', { class: 'capn' }, h('b', null, nomeEmp(e)), h('small', null, fmtCNPJ(e.cnpj))),
         h('span', { class: 'pill ' + cor }, txt),
         h('label', { class: 'capauto', title: 'Captura automática toda madrugada' }, h('input', { type: 'checkbox', checked: autoDe(e.id), disabled: !certDe(e.id), onchange: async (ev) => {
           try { await store.salvarCapturaConfig(e.id, ev.target.checked); const c = cfg.find((x) => x.empresa_id === e.id); if (c) c.auto = ev.target.checked; else cfg.push({ empresa_id: e.id, auto: ev.target.checked }); toast(ev.target.checked ? 'Captura automática ligada: toda madrugada.' : 'Captura automática desligada.'); }
@@ -89,7 +98,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
     return h('div', { class: 'card capemp' },
       h('div', { class: 'caph' }, h('h3', null, 'Empresas'), seg, h('small', { class: 'muted' }, `${comCert} de ${emps.length} com certificado válido`)),
       h('input', { class: 'input', id: 'cap-busca', placeholder: 'Buscar empresa ou CNPJ', value: ST.busca, oninput: (ev) => { ST.busca = ev.target.value; const pos = ev.target.selectionStart; desenha(); const n = document.getElementById('cap-busca'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } }),
-      h('div', { class: 'caplist' }, ...lista.map(linha), !lista.length ? h('div', { class: 'small muted', style: { padding: '10px' } }, 'Nenhuma empresa encontrada.') : null),
+      h('div', { class: 'caplist' }, ...agrupado(lista).flatMap((g) => (g.membros.length > 1 ? [h('div', { class: 'capgrp' }, h('b', null, g.razao), ST.modo === 'escolher' ? h('a', { class: 'small', onclick: () => { const todos = g.membros.every((x) => ST.sel.has(x.id)); for (const x of g.membros) { if (todos) ST.sel.delete(x.id); else ST.sel.add(x.id); } desenha(); } }, g.membros.every((x) => ST.sel.has(x.id)) ? 'Desmarcar todos' : 'Marcar todos') : null), ...g.membros.map(linha)] : g.membros.map(linha))), !lista.length ? h('div', { class: 'small muted', style: { padding: '10px' } }, 'Nenhuma empresa encontrada.') : null),
       h('small', { class: 'muted' }, 'Automática: a captura roda sozinha toda madrugada (entre 2h e 5h) para as empresas marcadas. De manhã, o painel mostra o que chegou.'));
   }
 

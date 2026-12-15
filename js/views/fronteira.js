@@ -135,7 +135,7 @@ export async function viewFronteira(ctx) {
   if (alvo && alvo !== 'nova') { const a = lista.find((x) => x.id === alvo) || await store.apuracao(alvo).catch(() => null); if (a) abrirFatura(a); else telaLista(); }
   else if (alvo === 'nova' || (!lista.length && !travada)) abrirNova();
   else telaLista();
-  const pendImp = retomarImportacao('fronteira');
+  const pendImp = retomarImportacao('fronteira', emp.id);
   if (pendImp) { if (!raiz.querySelector('.drop')) abrirNova(); setTimeout(() => ESTADOS[chaveNova()]?.processar?.(pendImp), 50); }
   return raiz;
 

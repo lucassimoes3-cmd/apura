@@ -7,6 +7,7 @@ const nomeEmp = (e) => `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimen
 
 // itens: [{ tipo: 'cnpj'|'ie', valor, oque }]  → devolve 'continuar' | 'cancelar' | 'trocou'
 export function conferirEmpresa({ S, emp, itens, abrir }) {
+  if (!dig(emp.cnpj)) return Promise.resolve('continuar'); // sem CNPJ (ferramenta rápida sem identificação): não há com o que comparar
   const prob = itens.filter((x) => x.valor && (x.tipo === 'cnpj' ? dig(x.valor) !== emp.cnpj : dig(emp.ie) && dig(x.valor) !== dig(emp.ie)));
   if (!prob.length) return Promise.resolve('continuar');
   // a qual empresa cadastrada o arquivo pertence?
@@ -27,7 +28,7 @@ export function conferirEmpresa({ S, emp, itens, abrir }) {
       h('div', { class: 'acts', style: { flexWrap: 'wrap' } },
         h('button', { class: 'btn ghost', onclick: () => fechar('cancelar') }, 'Não importar'),
         h('button', { class: 'btn ghost', onclick: () => fechar('continuar') }, 'Continuar mesmo assim'),
-        sugestao ? h('button', { class: 'btn primary', onclick: () => { fechar('trocou'); setTimeout(() => abrir?.(sugestao.id), 0); } }, `Levar para ${sugestao.estabelecimento || 'essa empresa'}`) : null)));
+        sugestao ? h('button', { class: 'btn primary', onclick: () => { destino = sugestao.id; fechar('trocou'); setTimeout(() => abrir?.(sugestao.id), 0); } }, `Levar para ${sugestao.estabelecimento || 'essa empresa'}`) : null)));
     document.body.appendChild(ov);
   });
 }
@@ -36,6 +37,7 @@ export function avisoSemIE(emp) {
 }
 
 // importação guardada para continuar na empresa certa
-let pendente = null;
-export const guardarImportacao = (modulo, dados) => { pendente = { modulo, dados }; };
-export const retomarImportacao = (modulo) => { if (pendente?.modulo !== modulo) return null; const d = pendente.dados; pendente = null; return d; };
+// a importação fica presa à empresa de destino: só continua quando essa empresa for aberta
+let pendente = null; let destino = null;
+export const guardarImportacao = (modulo, dados) => { pendente = destino ? { modulo, dados, destino } : null; destino = null; };
+export const retomarImportacao = (modulo, empId) => { if (pendente?.modulo !== modulo || pendente.destino !== empId) return null; const d = pendente.dados; pendente = null; return d; };
