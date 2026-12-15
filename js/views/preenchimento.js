@@ -94,7 +94,7 @@ export async function viewPreenchimento({ S, cabecalho }) {
         if (c.cnpj && c.cnpj !== soDigitos(e.cnpj)) throw new Error('O Cartão CNPJ é de outra empresa (' + fmtCNPJ(c.cnpj) + ').');
         const en = c.endereco || {};
         Object.assign(d, Object.fromEntries(Object.entries({ fantasia: c.fantasia, cep: en.cep, end: en.logradouro, num: en.numero, compl: en.complemento, bairro: en.bairro, email: en.email, fone: en.telefone }).filter(([, v]) => v)));
-        toast('Dados do Cartão CNPJ importados. O código do município (IBGE) não vem no cartão: informe à mão.');
+        toast('Dados do Cartão CNPJ importados. O código do município (IBGE) não consta no cartão: informe-o manualmente.');
       } else {
         const r = lerPreenchimentoSped(bytesParaTexto(bytes));
         if (r.cnpj && r.cnpj !== soDigitos(e.cnpj)) throw new Error('Este SPED é de outro CNPJ (' + fmtCNPJ(r.cnpj) + ').');

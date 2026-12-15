@@ -233,7 +233,7 @@ export class SupabaseStore {
   async guardarArquivo(empresaId, modulo, comp, bytes) {
     const gz = await gzip(bytes); const pasta = `${empresaId}/${modulo}`; const caminho = `${pasta}/${comp}.txt.gz`;
     const { error } = await this.sb.storage.from('arquivos').upload(caminho, new Blob([gz]), { contentType: 'application/gzip', upsert: true });
-    if (error) throw new Error(/bucket|not found/i.test(error.message) ? 'Rode o SQL da versão 1.8.0 (schema_v10.sql) para guardar os arquivos.' : erroAmigavel(error));
+    if (error) throw new Error(/bucket|not found/i.test(error.message) ? 'Execute o SQL da versão 1.8.0 (schema_v10.sql) para guardar os arquivos.' : erroAmigavel(error));
     const { data } = await this.sb.storage.from('arquivos').list(pasta, { limit: 100 });
     const velhos = (data || []).map((x) => x.name).filter((n) => /\.txt\.gz$/.test(n)).sort().reverse().slice(3);
     if (velhos.length) await this.sb.storage.from('arquivos').remove(velhos.map((n) => `${pasta}/${n}`));
@@ -261,7 +261,7 @@ export class SupabaseStore {
     const { id, ...resto } = a;
     const q = id ? this.sb.from('avulsos').update(resto).eq('id', id) : this.sb.from('avulsos').insert(resto);
     const { data, error } = await q.select('id').single();
-    if (error) throw new Error(semTabela(error) ? 'Rode o SQL da versão 1.9.0 (schema_v11.sql) para guardar os trabalhos avulsos.' : erroAmigavel(error));
+    if (error) throw new Error(semTabela(error) ? 'Execute o SQL da versão 1.9.0 (schema_v11.sql) para guardar os trabalhos sem cadastro.' : erroAmigavel(error));
     return data;
   }
   async excluirAvulso(id) { const uid = await this.eu(); const { data } = await this.sb.storage.from('arquivos').list(`av_${uid}/${id}`, { limit: 50 }); if (data?.length) await this.sb.storage.from('arquivos').remove(data.map((x) => `av_${uid}/${id}/${x.name}`)); ok(await this.sb.from('avulsos').delete().eq('id', id)); }

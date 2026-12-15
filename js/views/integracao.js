@@ -66,7 +66,7 @@ export async function pacoteFechamento({ S, emp, comp, itens = [] }) {
     h('div', { class: 'pk-res' }, ...itens.map((x) => h('div', null, h('span', null, x.ok ? '✓' : '○'), ' ', x.nome, x.semMov ? ' · sem movimento' : x.ok ? ' · concluído' : ' · pendente'))),
     cruz.length ? h('div', { class: 'pk-cruz' }, h('b', null, 'Integração entre os módulos'), ...cruz.map((x) => h('div', null, (x.ok ? '✓ ' : '! ') + x.titulo))) : null,
     h('small', null, 'Gerado pelo apura. em ' + new Date().toLocaleString('pt-BR')));
-  if (!secs.length) toast('Nenhum módulo concluído nesta competência: o pacote sai só com a capa.');
+  if (!secs.length) toast('Nenhum módulo concluído nesta competência: o pacote será gerado apenas com a capa.');
   imprimir(h('div', { class: 'pacote' }, capa, ...secs), `Pacote de fechamento ${compBarra(comp)} - ${emp.razao}`);
 }
 

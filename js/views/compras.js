@@ -47,7 +47,7 @@ export function viewSimulador({ S, cabecalho }) {
   const redesenha = () => {
     const guardar = S.guardarSimulacao ? [h('button', { class: 'btn primary sm', id: 'sim-guardar', onclick: () => {
       const rs = st.ofertas.map((o) => ({ o, r: custoReal({ ...o, st: st.st, mva: st.mva, finalidade: st.finalidade, monofasico: st.monofasico }, emp) })).filter((x) => x.o.preco > 0);
-      if (!rs.length) { toast('Informe o preço de pelo menos uma oferta.'); return; }
+      if (!rs.length) { toast('Informe o preço de ao menos uma oferta.'); return; }
       const melhor = rs.reduce((b, x) => (!b || x.r.total < b.r.total ? x : b), null);
       S.guardarSimulacao({ dados: JSON.parse(JSON.stringify(st)), demo: { titulo: 'Simulador de compra', kpis: [{ rotulo: 'Melhor compra', valor: `${melhor.o.nome} (${melhor.o.uf})`, tipo: 'txt', destaque: true }, { rotulo: 'Custo real por unidade', valor: Math.round(melhor.r.total * 100) }, { rotulo: 'Produto', valor: st.produto || '—', tipo: 'txt' }],
         grafico: { titulo: 'Custo real por unidade', itens: rs.map((x) => ({ rotulo: `${x.o.nome} (${x.o.uf})`, valor: Math.round(x.r.total * 100) })) },

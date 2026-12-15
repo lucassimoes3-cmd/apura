@@ -82,7 +82,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
     const cab = h('div', { class: 'head' }, h('div', null, h('h1', null, 'SPED Fiscal · ' + compLonga(S.comp)),
       h('div', { class: 'sub' }, 'Ajuste das entradas da EFD ICMS/IPI. Saídas e demais registros não são alterados.')),
       cabecalho ? h('div', { class: 'acts' }, h('button', { class: 'btn ghost sm', id: 'sp-competencias', onclick: () => { F.novo = false; entrada(); } }, '← Competências')) : null);
-    const aviso = F.sp ? h('div', { class: 'msg ok slim' }, '✓ Salvo automaticamente: o TXT original fica guardado (últimas 3 competências) e cada escolha é salva. Pode sair e voltar depois.') : null;
+    const aviso = F.sp ? h('div', { class: 'msg ok slim' }, '✓ Salvo automaticamente: o TXT original fica guardado (últimas 3 competências) e cada escolha é salva. É possível sair e continuar depois.') : null;
     const passos = h('div', { class: 'steps' }, ...['Importar', 'Diagnóstico', 'Classificar entradas', 'Gerar TXT'].map((t, i) =>
       h('button', { class: 'st' + (F.passo === i + 1 ? ' on' : '') + (F.passo > i + 1 ? ' done' : ''), disabled: !pode(i + 1), onclick: () => ir(i + 1) },
         h('span', { class: 'n' }, F.passo > i + 1 ? '✓' : String(i + 1)), t)),
@@ -96,7 +96,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
     const fica = { mem: F.mem, transf: F.transf, fronteira: F.fronteira };
     for (const k of Object.keys(F)) delete F[k];
     Object.assign(F, { passo: 1, sp: null, diag: null, resp: {}, cls: {}, periodo: new Set(), filtro: 'pend', agrupar: 'itens', res: null }, fica);
-    redesenha(); raiz.closest('.content')?.scrollTo({ top: 0, behavior: 'smooth' }); toast('Pronto: importe o SPED de novo.');
+    redesenha(); raiz.closest('.content')?.scrollTo({ top: 0, behavior: 'smooth' }); toast('Concluído. Importe o SPED novamente.');
   }
   const pode = (p) => p === 1 || (F.sp && (p <= 3 || pendentes() === 0));
   function ir(p) { if (!pode(p)) return; if (p === 4) gerar(); F.passo = p; redesenha(); }
@@ -390,7 +390,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
           if (dec === 'cancelar') return;
           if (dec === 'consertar') {
             await concluir();
-            raiz.replaceChildren(await viewConsertar({ S, cabecalho, tipo: 'fiscal', voltar: entrada, inicial: { bytes: textoParaBytes(R.texto), nome: nomeTxt, aviso: 'Este é o TXT que você acabou de gerar no SPED Fiscal. Junte o PDF de erros do PVA, se tiver, e clique em Analisar os erros.' } }));
+            raiz.replaceChildren(await viewConsertar({ S, cabecalho, tipo: 'fiscal', voltar: entrada, inicial: { bytes: textoParaBytes(R.texto), nome: nomeTxt, aviso: 'Este é o TXT gerado agora no SPED Fiscal. Se tiver o relatório de erros do PVA, anexe-o e clique em Analisar erros.' } }));
             return;
           }
           baixar(new Blob([textoParaBytes(R.texto)], { type: 'text/plain' }), nomeTxt);
@@ -450,12 +450,12 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
     const comp = String(reg.competencia).slice(0, 7);
     if (reg.status === 'concluida' && !continuar) {
       raiz.replaceChildren(demonstrativo({ emp, comp, modulo: 'SPED Fiscal', reg, voltar: entrada, continuar: () => abrirReg(reg, { continuar: true }),
-        arquivos: [['TXT original', async () => { const b = await store.lerArquivo(emp.id, 'sped', comp); if (b) baixar(new Blob([b]), reg.dados?.arquivo || 'sped.txt'); else toast('O arquivo desta competência não está mais guardado (ficam as 3 últimas).'); }]] }));
+        arquivos: [['TXT original', async () => { const b = await store.lerArquivo(emp.id, 'sped', comp); if (b) baixar(new Blob([b]), reg.dados?.arquivo || 'sped.txt'); else toast('O arquivo desta competência não está mais disponível (são mantidas as 3 últimas).'); }]] }));
       return;
     }
     const est = reg.dados?.estado || {};
     const bytes = await store.lerArquivo(emp.id, 'sped', comp).catch(() => null);
-    if (!bytes) { F.novo = true; F.apId = reg.id; F.estadoPend = est; toast('O TXT desta competência não está guardado: importe de novo e as escolhas voltam.'); redesenha(); return; }
+    if (!bytes) { F.novo = true; F.apId = reg.id; F.estadoPend = est; toast('O TXT desta competência não está disponível. Importe-o novamente; as escolhas serão reaplicadas.'); redesenha(); return; }
     restaurar(lerSpedEfd(bytesParaTexto(bytes)), reg.dados?.arquivo || 'sped.txt', est, reg);
   }
   function restaurar(sp, nome, est, reg) {

@@ -196,7 +196,7 @@ export async function viewFronteira(ctx) {
     } catch (e) { toast(e.message); }
   }
   function abrirNova() {
-    if (travada) { toast('Competência fechada. Destrave no Resumo da empresa para incluir faturas.'); return; }
+    if (travada) { toast('Competência fechada. Reabra-a no Resumo da empresa para incluir faturas.'); return; }
     soltar(); travada = travadaComp;
     const k = chaveNova();
     const F = ESTADOS[k] || (ESTADOS[k] = novoEstado());
@@ -421,7 +421,7 @@ export async function viewFronteira(ctx) {
       clearTimeout(timer);
       if (F.rascunhoId) { await store.excluirApuracao(F.rascunhoId); lista = lista.filter((x) => x.id !== F.rascunhoId); await store.registrar(emp.id, 'fronteira', 'Importação descartada (recomeçar)', { texto: F.receita ? 'Receita ' + F.receita : '' }); }
       Object.assign(F, novoEstado(), { modo: F.modo, receita: F.modo === 'manual' ? '' : F.receita, receitaDefinida: false });
-      redesenha(); raiz.closest('.content')?.scrollTo({ top: 0, behavior: 'smooth' }); toast('Pronto: importe os arquivos de novo.');
+      redesenha(); raiz.closest('.content')?.scrollTo({ top: 0, behavior: 'smooth' }); toast('Concluído. Importe os arquivos novamente.');
     } catch (e) { toast(e.message); }
   }
   async function limpar() {

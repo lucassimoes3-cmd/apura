@@ -1233,3 +1233,37 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .czlote b { display: block; font-size: 13.5px; } .czlote small { color: var(--mut); font-size: 12px; } .czlote.ok { background: var(--green-50); border-color: #BFE3D2; }
 .czbarra { grid-column: 1 / -1; height: 6px; border-radius: 4px; background: rgba(0,0,0,.06); overflow: hidden; } .czbarra i { display: block; height: 100%; background: var(--green); transition: width .5s var(--ease); }
 .nav.rapidas a .txt { white-space: normal; line-height: 1.25; }
+.nav.rapidas a.feitos { margin-top: 12px; border: 1px dashed rgba(0,0,0,.14); background: rgba(255,255,255,.55); }
+.nav.rapidas a.feitos.on { border-style: solid; background: #fff; }
+.nav.rapidas a .txt, .nav.rapidas .subgrp a.sub .txt { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+.nav.rapidas .subgrp a.sub { height: auto; min-height: 30px; padding-top: 5px; padding-bottom: 5px; }
+#app .side .nav.rapidas a .txt { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+#app .side .nav.rapidas .subgrp a.sub { margin-top: 3px; margin-bottom: 3px; }
+/* ---------- 1.9.1: transições mais leves e suaves ---------- */
+:root { --suave: cubic-bezier(.22,.61,.36,1); }
+/* menus que abrem: abertura calma, itens surgem um a um; ao fechar, recolhe sem estalo */
+.nav .subgrp { transition: grid-template-rows .55s var(--suave), opacity .45s ease .05s; }
+.nav .subgrp:not(.aberto) { transition: grid-template-rows .45s var(--suave) .08s, opacity .3s ease; }
+.nav .subgrp a.sub { transform: translateY(-8px); opacity: 0; transition: transform .5s var(--suave), opacity .45s ease, background .2s ease; }
+.nav .subgrp.aberto a.sub { transform: none; opacity: 1; }
+.nav .subgrp.aberto a.sub:nth-child(1) { transition-delay: .08s; }
+.nav .subgrp.aberto a.sub:nth-child(2) { transition-delay: .16s; }
+.nav .subgrp.aberto a.sub:nth-child(3) { transition-delay: .24s; }
+.nav .subgrp.aberto a.sub:nth-child(4) { transition-delay: .32s; }
+.nav .subgrp:not(.aberto) a.sub { transition-duration: .25s; transition-delay: 0s; }
+.nav a.grp .seta { transition: transform .55s var(--suave); }
+.nav a { transition: background .25s ease, color .25s ease; }
+.subgrp.pfwrap { transition: grid-template-rows .55s var(--suave), opacity .45s ease; }
+.pfcab .seta { transition: transform .55s var(--suave); }
+/* troca de tela: surge com fade e um deslize curto */
+@keyframes vin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+#content > .vin, #content > div > .vin { animation: vin .6s var(--suave) both; }
+/* cartões e listas entram em sequência, sem pressa */
+@keyframes sobe { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.mcard, .czg, .avr, .htd, .cxa { animation-duration: .6s !important; animation-timing-function: var(--suave) !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; transition-delay: 0s !important; } }
+.overlay.saindo { animation: ovin .26s ease reverse both; } .overlay.saindo .modal { animation: mdin .26s var(--suave) reverse both; }
+.toast.saindo { animation: tin .24s ease reverse both; } .dropdown.saindo { animation: ddin .2s ease reverse both; }
+.overlay { animation-duration: .32s !important; } .overlay .modal { animation-duration: .4s !important; animation-timing-function: var(--suave) !important; }
+.dropdown { animation-duration: .26s !important; animation-timing-function: var(--suave) !important; }
+.overlay.saindo, .overlay.saindo .modal { animation-duration: .26s !important; } .dropdown.saindo { animation-duration: .2s !important; }

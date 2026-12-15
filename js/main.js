@@ -377,7 +377,7 @@ function situacaoEmpresa(emp, D) {
 
 // ============================== CASCA (menu lateral + topo) ==============================
 const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, atividades: { ic: 'tarefa', nome: 'Atividades' }, calendario: { ic: 'pend', nome: 'Calendário' }, pendencias: { ic: 'alerta', nome: 'Pendências' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações' },
-  av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções de NFS-e', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
+  av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Ajuste de ponto' },
@@ -398,6 +398,17 @@ function alternarMenu() { const mini = !document.body.classList.contains('menu-m
 
 // Declarações Fiscais abre embaixo (SPED Fiscal, SPED Contribuições); depois Fronteira e NFS-e
 const DECL = ['sped', 'contrib'];
+// grupo que abre ao clicar (Ferramentas rápidas: Declarações e NFS-e)
+function grupoNav(id, ic, nome, chaves, item) {
+  let aberto = chaves.includes(S.viewEsc); try { if (sessionStorage.getItem('apura.' + id) === '1') aberto = true; } catch { /* */ }
+  const filhos = chaves.map((k) => { const a = item(k, NAV_ESC[k], S.viewEsc === k, () => irEsc(k)); a.classList.add('sub'); return a; });
+  const caixa = h('div', { class: 'subgrp' + (aberto ? ' aberto' : '') }, h('div', { class: 'subin' }, ...filhos));
+  const grp = h('a', { id: 'nav-' + id, class: 'grp' + (aberto ? ' aberto' : ''), title: nome, 'aria-expanded': String(aberto), onclick: () => {
+    const ab = !grp.classList.contains('aberto'); grp.classList.toggle('aberto', ab); caixa.classList.toggle('aberto', ab); grp.setAttribute('aria-expanded', String(ab));
+    try { sessionStorage.setItem('apura.' + id, ab ? '1' : '0'); } catch { /* */ }
+  } }, icon(ic), h('span', { class: 'txt' }, nome), h('span', { class: 'seta txt' }, icon('chev', 12)));
+  return [grp, caixa];
+}
 function navModulos(item) {
   let aberto = DECL.includes(S.view); try { if (sessionStorage.getItem('apura.decl') === '1') aberto = true; } catch { /* */ }
   const filhos = DECL.map((k) => { const a = item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) }); a.classList.add('sub'); return a; });
@@ -423,8 +434,11 @@ function casca(modo) {
     topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
     const rap = navRapidas();
     navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k)))),
-      ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Usar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastrar empresa')),
-        h('nav', { class: 'nav rapidas' }, ...rap.map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k))), item('avulsos', { ic: 'raio', nome: 'Feitos sem cadastro' }, S.viewEsc === 'avulsos', () => irEsc('avulsos')))] : [])];
+      ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Utilizar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastro da empresa')),
+        h('nav', { class: 'nav rapidas' }, ...(S.depto === 'fiscal'
+          ? [...grupoNav('rdecl', 'decl', 'Declarações', ['av_sped', 'av_contrib', 'av_auditoria'], item), ...grupoNav('rnfse', 'nfse', 'NFS-e', ['av_nfse'], item)]
+          : rap.map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k)))),
+          (() => { const a = item('avulsos', { ic: 'raio', nome: 'Feitos sem cadastro' }, S.viewEsc === 'avulsos', () => irEsc('avulsos')); a.classList.add('feitos'); return a; })())] : [])];
   } else {
     const e = S.empresa;
     const volta = h('a', { class: 'volta', onclick: () => abrirEscritorio('painel'), title: 'Voltar ao escritório' }, '← ', h('span', { class: 'txt' }, nomeEscritorio()));
@@ -894,7 +908,7 @@ function editarAtividade(a0, empresaFixa) {
         h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Lembrar antes'), sel([[0, 'No dia'], [1, '1 dia antes'], [3, '3 dias antes'], [5, '5 dias antes'], [7, '7 dias antes']], a.antecedencia ?? 3, (v) => { a.antecedencia = Number(v); }))),
       h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Observação'), obs), previa)],
   [...(a0 ? [['Excluir', async () => {
-    if (!(await confirmar({ titulo: 'Excluir esta atividade?', texto: 'Ela deixa de aparecer em todos os meses. O que já foi concluído some junto.', ok: 'Excluir', perigo: true }))) return;
+    if (!(await confirmar({ titulo: 'Excluir esta atividade?', texto: 'Ela deixa de aparecer em todos os meses. Os registros já concluídos também serão removidos.', ok: 'Excluir', perigo: true }))) return;
     try { await S.store.excluirAtividade(a0.id); fechar(); toast('Atividade excluída.'); S.empresa ? desenhaView() : desenhaEsc(); } catch (e) { toast(e.message); }
   }]] : []), ['Salvar atividade', async () => {
     if (!a.titulo.trim()) { titulo.focus(); toast('Dê um nome à atividade.'); return; }
@@ -1103,7 +1117,7 @@ function cardFechamento(f) {
     const travas = new Set(S.empresa.travas || []); if (sim) travas.add(S.comp); else travas.delete(S.comp);
     try {
       const salvo = await S.store.salvarEmpresa({ ...S.empresa, travas: [...travas].sort() });
-      if (!('travas' in salvo) && sim) { toast('Rode o SQL da versão 1.5 (schema_v4.sql) no Supabase para fechar competências.'); return; }
+      if (!('travas' in salvo) && sim) { toast('Execute o SQL da versão 1.5 (schema_v4.sql) no Supabase para fechar competências.'); return; }
       await S.store.registrar(S.empresa.id, 'geral', sim ? 'Competência fechada' : 'Competência reaberta', { texto: compLonga(S.comp) });
       await carregarEmpresas(); S.empresa = S.todasEmpresas.find((x) => x.id === S.empresa.id); toast(sim ? 'Competência fechada.' : 'Competência reaberta.'); desenhaView();
       if (sim && await confirmar({ titulo: 'Gerar o pacote de fechamento?', texto: `Um PDF único de ${compLonga(S.comp)} com o demonstrativo de cada módulo, para mandar ao cliente.`, ok: 'Gerar pacote', cancelar: 'Agora não' })) pacoteFechamento({ S, emp: S.empresa, comp: S.comp, itens: f.itens });

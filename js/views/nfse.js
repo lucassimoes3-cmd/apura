@@ -202,7 +202,7 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
   // descarta as notas importadas nesta tela (o resumo já salvo e as guias continuam até você salvar de novo)
   async function recomecar() {
     if (!await confirmar({ titulo: `Recomeçar a NFS-e de ${compLonga(S.comp)}?`, texto: F.apId ? 'As notas importadas nesta tela serão descartadas. O resumo já salvo e as guias continuam como estão até você salvar um resumo novo.' : 'As notas importadas nesta tela serão descartadas.', ok: 'Recomeçar', cancelar: 'Cancelar' })) return;
-    F.notas = []; F.erros = []; F.aba = 'tomada'; redesenha(); toast('Pronto: importe as notas de novo.');
+    F.notas = []; F.erros = []; F.aba = 'tomada'; redesenha(); toast('Concluído. Importe as notas novamente.');
   }
   async function salvarResumo() {
     if (F.salvando) return; F.salvando = true; redesenha();

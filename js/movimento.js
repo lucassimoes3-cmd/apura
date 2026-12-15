@@ -4,7 +4,7 @@ import { h } from './ui.js';
 const calmo = () => { try { return globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 
 // ---- saída animada: modais, avisos e menus suspensos saem do mesmo jeito que entram
-const SAI = { overlay: 170, toast: 160, dropdown: 120 };
+const SAI = { overlay: 260, toast: 240, dropdown: 200 };
 const EL = globalThis.Element;
 const removerOriginal = EL.prototype.remove;
 EL.prototype.remove = function remover() {

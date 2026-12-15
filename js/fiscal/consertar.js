@@ -131,8 +131,8 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
     const p = doPva((e) => /c[óo]digo de barras/i.test(e.msg) || e.campo === 'COD_BARRA');
     add({ id: 'gtin', faixa: 'auto', titulo: 'Código de barras inválido no cadastro de produtos (0200)', itens, pva: p.length,
       oque: `${itens.length} produto${itens.length === 1 ? '' : 's'} com o código de barras preenchido com texto ou número inválido (ex.: "SEM GTIN").`,
-      como: 'Deixo o campo COD_BARRA em branco, que é o correto quando o produto não tem código de barras.',
-      porque: 'O campo só aceita um GTIN válido (8, 12, 13 ou 14 dígitos com dígito verificador). Quando não há código, ele fica vazio.' + (p.length && p.length < itens.length ? ` O PVA apontou ${p.length}; limpo todos os ${itens.length} para o erro não voltar.` : ''),
+      como: 'O campo COD_BARRA fica em branco, que é o correto quando o produto não possui código de barras.',
+      porque: 'O campo só aceita um GTIN válido (8, 12, 13 ou 14 dígitos com dígito verificador). Quando não há código, ele fica vazio.' + (p.length && p.length < itens.length ? ` O PVA apontou ${p.length}; todos os ${itens.length} são corrigidos para que o erro não se repita.` : ''),
       base: 'Guia Prático da EFD ICMS/IPI, registro 0200, campo 04', fix: (op) => { for (const it of itens) op.set(it.idx, 4, ''); } });
   }
   // 2) IPI (E500) sem ser contribuinte do IPI (EFD ICMS/IPI)
@@ -147,12 +147,12 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
       const idxE5 = []; regs.forEach((r, i) => { if (/^E5\d\d$/.test(r[1])) idxE5.push(i); });
       add({ id: 'ipi', faixa: 'escolha', titulo: 'Bloco de IPI (E500) sem ser contribuinte do IPI', pva: p.length, itens: [{ idx: 0, texto: `0000 · atividade "${r0?.[15] === '1' ? 'Outros' : r0?.[15]}" · E500 com ${e510.length} CFOP(s): ${cfops.join(', ')} · IPI ${v2(ipiTot)}` }],
         oque: 'A empresa está como "Outros" no registro 0000, mas o arquivo traz a apuração do IPI (E500/E510/E520).',
-        como: 'Escolha: tirar o bloco do IPI ou trocar a atividade para industrial.',
+        como: 'Escolha entre retirar o bloco do IPI ou alterar a atividade para industrial.',
         porque: ipiTot > 0 ? 'Há IPI lançado no E510: confira se o estabelecimento industrializa.' : `As operações do bloco são de ${cfops.some((x) => /^[15]1(0[1-3]|2)/.test(x)) ? 'industrialização e comércio' : 'comércio'} e o IPI está zerado.`,
         base: 'Guia Prático da EFD ICMS/IPI, registro 0000 (IND_ATIV) e bloco E500',
         opcoes: [
-          { id: 'remover', rotulo: 'Tirar o bloco do IPI', desc: `Removo E500/E510/E520 (${idxE5.length} linhas) e refaço os contadores. Para lojas e filiais que não industrializam.` },
-          { id: 'industrial', rotulo: 'Trocar a atividade para "Industrial ou equiparado"', desc: 'Mudo o campo IND_ATIV do 0000 para 0 e mantenho o bloco. Para estabelecimento industrial.' },
+          { id: 'remover', rotulo: 'Retirar o bloco do IPI', desc: `Remove os registros E500/E510/E520 (${idxE5.length} linhas) e recalcula os totalizadores. Indicado para lojas e filiais que não industrializam.` },
+          { id: 'industrial', rotulo: 'Alterar a atividade para "Industrial ou equiparado"', desc: 'Altera o campo IND_ATIV do registro 0000 para 0 e mantém o bloco. Indicado para estabelecimento industrial.' },
         ], padrao: sug,
         fix: (op, esc) => { if (esc === 'remover') idxE5.forEach((i) => op.del(i)); else op.set(0, 15, '0'); } });
     }
@@ -167,10 +167,10 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
       add({ id: 'c190', faixa: 'escolha', precisaXml: true, titulo: 'Nota sem o resumo por CST/CFOP (C190)', pva: p.length,
         itens: faltam.map((i) => { const r = regs[i]; return { idx: i, chave: r[9], texto: `${r[5] === '65' ? 'NFC-e' : 'NF-e'} ${r[8]} · ${r[10] ? r[10].slice(0, 2) + '/' + r[10].slice(2, 4) + '/' + r[10].slice(4) : ''} · R$ ${r[12]} · linha ${i + 1}`, linha: i + 1 }; }),
         oque: `${faltam.length} nota${faltam.length === 1 ? '' : 's'} escriturada${faltam.length === 1 ? '' : 's'} como normal, mas sem o C190 (resumo por CST, CFOP e alíquota).`,
-        como: 'Importe o XML da nota: monto o C190 com o CST, o CFOP e a alíquota de cada item, somando os valores.',
+        como: 'Com o XML da nota, o C190 é gerado por CST, CFOP e alíquota, somando os valores dos itens.',
         porque: 'O TXT não informa qual produto foi vendido nessa nota, então o resumo só fica certo com o XML. Notas canceladas e denegadas não precisam de C190.',
         base: 'Guia Prático da EFD ICMS/IPI, registro C190 (obrigatório para documento regular)',
-        opcoes: [{ id: 'xml', rotulo: 'Montar pelo XML da nota', desc: 'Importe o XML no campo abaixo.' }], padrao: 'xml',
+        opcoes: [{ id: 'xml', rotulo: 'Gerar pelo XML da nota', desc: 'Importe o XML no campo abaixo.' }], padrao: 'xml',
         fix: (op, esc, ctx) => {
           for (const i of faltam) {
             const n = (ctx.xmls || []).find((x) => x.chave === regs[i][9]); if (!n) continue;
@@ -187,9 +187,9 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
     for (const [k, x] of b) if (a.get(k) !== x) dif.push({ idx: -1, texto: `${k.replace('9900:', '9900 do registro ')}: está ${a.get(k) ?? '(falta)'}, o certo é ${x}` });
     for (const [k] of a) if (!b.has(k)) dif.push({ idx: -1, texto: `${k.replace('9900:', '9900 do registro ')}: sobra (registro que não existe no arquivo)` });
     const p = doPva((e) => /quantidade de (linhas|registros)|totaliza|9900|9999|990/i.test(e.msg) && /^(9900|9990|9999|[0-9A-Z]990)$/.test(e.reg || 'x'));
-    add({ id: 'contadores', faixa: 'auto', titulo: 'Contadores de linhas e registros (x990, 9900, 9999)', itens: dif, pva: p.length,
-      oque: dif.length ? `${dif.length} contador${dif.length === 1 ? '' : 'es'} diferente${dif.length === 1 ? '' : 's'} do que o arquivo tem.` : '',
-      como: 'Reconto todos os blocos no final, depois das outras correções.', porque: 'Cada bloco fecha com a quantidade de linhas, e o 9900 informa quantas vezes cada registro aparece.',
+    add({ id: 'contadores', faixa: 'auto', titulo: 'Totalizadores de linhas e registros (x990, 9900, 9999)', itens: dif, pva: p.length,
+      oque: dif.length ? `${dif.length} totalizador${dif.length === 1 ? '' : 'es'} diferente${dif.length === 1 ? '' : 's'} do conteúdo do arquivo.` : '',
+      como: 'Todos os blocos são recontados ao final, após as demais correções.', porque: 'Cada bloco fecha com a quantidade de linhas, e o 9900 informa quantas vezes cada registro aparece.',
       base: 'Guia Prático, registros x990, 9900, 9990 e 9999', fix: () => {} });
   }
   // 5) unidade usada e não cadastrada no 0190
@@ -201,7 +201,7 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
       const pos = Math.max(...regs.map((r, i) => (r[1] === '0190' || r[1] === '0175' || r[1] === '0150' || r[1] === '0100' || r[1] === '0005' ? i : -1)));
       add({ id: 'unid', faixa: 'auto', titulo: 'Unidade de medida usada e não cadastrada (0190)', pva: p.length, itens: [...usadas].map(([u, i]) => ({ idx: i, texto: `unidade "${u}" (linha ${i + 1})` })),
         oque: `${usadas.size} unidade${usadas.size === 1 ? '' : 's'} usada${usadas.size === 1 ? '' : 's'} nos produtos ou itens sem cadastro no 0190.`,
-        como: 'Crio o 0190 de cada unidade, com a própria sigla como descrição.', porque: 'Toda unidade citada no 0200, 0220 ou C170 precisa estar no 0190.',
+        como: 'É criado o registro 0190 de cada unidade, com a própria sigla como descrição.', porque: 'Toda unidade citada no 0200, 0220 ou C170 precisa estar no 0190.',
         base: 'Guia Prático, registro 0190', fix: (op) => { op.after(pos, ...[...usadas.keys()].map((u) => L('0190', u, u))); } });
     }
   }
@@ -211,8 +211,8 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
     const falt = []; regs.forEach((r, i) => { const cp = (r[1] === 'C100' || r[1] === 'C500' || r[1] === 'D100' || r[1] === 'A100') ? r[4] : null; if (cp && !cad.has(cp)) falt.push({ idx: i, texto: `${r[1]} linha ${i + 1} · participante "${cp}"` }); });
     const p = doPva((e) => e.reg === '0150' || (e.campo === 'COD_PART'));
     if (falt.length || p.length) add({ id: 'part', faixa: 'manual', titulo: 'Participante citado e não cadastrado (0150)', pva: p.length, itens: falt,
-      oque: `${falt.length} documento${falt.length === 1 ? '' : 's'} com código de participante sem cadastro no 0150.`, como: 'Não consigo corrigir sozinho.',
-      porque: 'O 0150 precisa de nome, CNPJ/CPF, município e endereço do participante: dados que não estão no TXT. Corrija o cadastro no sistema de origem (Domínio) e gere o arquivo de novo.',
+      oque: `${falt.length} documento${falt.length === 1 ? '' : 's'} com código de participante sem cadastro no 0150.`, como: 'Correção manual necessária.',
+      porque: 'O 0150 exige nome, CNPJ/CPF, município e endereço do participante, dados que não constam no TXT. Corrija o cadastro no sistema de origem (Domínio) e gere o arquivo novamente.',
       base: 'Guia Prático, registro 0150' });
   }
   // 7) erros do PVA com o valor esperado informado: troco pelo valor que o PVA espera
@@ -228,8 +228,8 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
     for (const [msg, es] of porMsg) {
       n++;
       add({ id: 'esperado' + n, faixa: 'auto', titulo: msg.replace(/\.$/, ''), pva: es.length, itens: es.map((e) => ({ idx: e.linha - 1, texto: `linha ${e.linha} · ${e.reg} · ${e.campo}: "${e.conteudoCampo}" → "${e.esperado}"` })),
-        oque: `O PVA informou o valor correto de ${es.length} campo${es.length === 1 ? '' : 's'}.`, como: 'Troco cada campo pelo valor que o PVA espera.',
-        porque: 'Quando o PVA calcula o valor certo (um total, uma soma), basta usar o valor dele.', base: 'Relatório de pendências do PVA',
+        oque: `O PVA informou o valor correto de ${es.length} campo${es.length === 1 ? '' : 's'}.`, como: 'Cada campo recebe o valor indicado pelo PVA.',
+        porque: 'Quando o PVA informa o valor correto (um total ou uma soma), esse valor é aplicado diretamente.', base: 'Relatório de pendências do PVA',
         fix: (op) => { for (const e of es) if (linhas[e.linha - 1]?.split('|')[1] === e.reg) op.set(e.linha - 1, e.pos, e.esperado); } });
     }
     // 8) o resto: o apura. ainda não sabe consertar sozinho
@@ -240,8 +240,8 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
       m++;
       add({ id: 'pva' + m, faixa: 'manual', adv: es.every((e) => e.adv), titulo: (msg || 'Erro do PVA').replace(/\.$/, ''), pva: es.length,
         itens: es.map((e) => ({ idx: e.linha ? e.linha - 1 : -1, texto: [e.linha ? `linha ${e.linha}` : '', e.reg, e.campo ? `${e.campo} "${e.conteudoCampo}"` : '', e.conteudo ? e.conteudo.slice(0, 90) : ''].filter(Boolean).join(' · ') })),
-        oque: `${es.length} ocorrência${es.length === 1 ? '' : 's'} apontada${es.length === 1 ? '' : 's'} pelo PVA.`, como: 'Não consigo corrigir sozinho.',
-        porque: 'Este tipo de erro depende de informação que não está no TXT ou ainda não tem correção automática no apura. Corrija na origem ou ajuste manualmente no PVA.', base: 'Relatório de pendências do PVA' });
+        oque: `${es.length} ocorrência${es.length === 1 ? '' : 's'} apontada${es.length === 1 ? '' : 's'} pelo PVA.`, como: 'Correção manual necessária.',
+        porque: 'Este tipo de erro depende de informações que não constam no TXT ou ainda não possui correção automática no apura. Corrija na origem ou ajuste diretamente no PVA.', base: 'Relatório de pendências do PVA' });
     }
   }
   const ordem = { escolha: 0, auto: 1, manual: 2 };

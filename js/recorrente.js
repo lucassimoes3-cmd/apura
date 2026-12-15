@@ -84,7 +84,7 @@ export async function perguntarRecorrente({ store, S, emp, modulo, itens, forcar
         for (const it of pend.filter((x) => marcadas.has(x.receita))) {
           const p = prazos[it.receita];
           await store.salvarAtividade({ escritorio_id: esc, titulo: it.titulo, repete: 'mensal', dia: p.dia, mes_offset: p.mes_offset, antecedencia: 3,
-            dia_util: 'antecipar', observacao: `Criada ao concluir no ${modulo === 'nfse' ? 'NFS-e' : 'Fronteira'}. Marca feita sozinha quando a guia é concluída no apura.`, ativo: true,
+            dia_util: 'antecipar', observacao: `Criada ao concluir no ${modulo === 'nfse' ? 'NFS-e' : 'Fronteira'}. É concluída automaticamente quando a guia é concluída no apura.`, ativo: true,
             alcance: { tipo: alvo.length === 1 ? 'uma' : 'varias', empresas: alvo, regimes: [], depto: 'fiscal', vinculo: { modulo, receita: it.receita } } });
           n++;
         }
@@ -94,7 +94,7 @@ export async function perguntarRecorrente({ store, S, emp, modulo, itens, forcar
     } }, 'Cadastrar');
     const ov = h('div', { class: 'overlay' }, h('div', { class: 'modal lg rcmod', role: 'dialog', 'aria-modal': 'true' },
       h('div', { class: 'mh' }, h('h3', null, pend.length > 1 ? 'Lembrar destas guias todo mês?' : 'Lembrar desta guia todo mês?'), h('button', { class: 'x', 'aria-label': 'Fechar', onclick: () => fechar(null) }, '×')),
-      h('p', { class: 'small muted' }, 'Cadastra como atividade recorrente: aparece nas Pendências e no calendário, com aviso 3 dias antes, e se marca como feita sozinha quando você concluir a guia no apura.'),
+      h('p', { class: 'small muted' }, 'Cadastra como atividade recorrente: aparece nas Pendências e no calendário, com aviso 3 dias antes, e é concluída automaticamente quando a guia for concluída no apura.'),
       h('div', { class: 'rclist' }, ...linhas), opBox,
       h('label', { class: 'rcnao' }, naoMais, pend.length > 1 ? 'Não perguntar de novo para estas guias' : `Não perguntar de novo para ${/^ISS /i.test(pend[0].receita) ? 'este ISS' : 'a receita ' + pend[0].receita}`),
       h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: async () => { if (naoMais.checked) await gravarNao(store, pend.map((it) => chaveNao(modulo, it.receita))); fechar(null); } }, 'Agora não'), btOk)));

@@ -21,7 +21,7 @@ export async function viewContrib({ S, cabecalho }) {
     // retoma: o TXT guardado + as escolhas
     const comp = String(reg.competencia).slice(0, 7);
     const bytes = await S.store.lerArquivo(emp.id, 'contrib', comp).catch(() => null);
-    if (!bytes) { toast('O arquivo desta competência não está guardado. Importe o TXT de novo; as escolhas serão reaplicadas.'); SESS[emp.id + '|' + comp] = { reg, P: reg.dados?.P }; return desenha(await telaImportar()); }
+    if (!bytes) { toast('O arquivo desta competência não está disponível. Importe o TXT novamente; as escolhas serão reaplicadas.'); SESS[emp.id + '|' + comp] = { reg, P: reg.dados?.P }; return desenha(await telaImportar()); }
     await carregar(bytes, reg.dados?.arquivo || 'efd.txt', { reg, P: reg.dados?.P });
   };
   const demoDe = (reg) => demonstrativo({ emp, comp: String(reg.competencia).slice(0, 7), modulo: 'SPED Contribuições', reg,
@@ -130,8 +130,8 @@ export async function viewContrib({ S, cabecalho }) {
       const dec = await conferenciaPva({ texto: txtG, tipo: 'contrib', emp });
       if (dec === 'cancelar') return;
       if (dec === 'consertar') {
-        F.eventos.push(evento('TXT corrigido gerado (enviado para Consertar erros)', S.perfil?.nome)); await salvarRascunho(F, 'concluida');
-        desenha(await viewConsertar({ S, cabecalho, tipo: 'contrib', voltar: () => { viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); }, inicial: { bytes: codificar(txtG, F.enc), nome: nomeG, aviso: 'Este é o TXT que você acabou de gerar no SPED Contribuições. Junte o PDF de erros do PVA, se tiver, e clique em Analisar os erros.' } }));
+        F.eventos.push(evento('TXT corrigido gerado (encaminhado para Corrigir erros)', S.perfil?.nome)); await salvarRascunho(F, 'concluida');
+        desenha(await viewConsertar({ S, cabecalho, tipo: 'contrib', voltar: () => { viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); }, inicial: { bytes: codificar(txtG, F.enc), nome: nomeG, aviso: 'Este é o TXT gerado agora no SPED Contribuições. Se tiver o relatório de erros do PVA, anexe-o e clique em Analisar erros.' } }));
         return;
       }
       baixar(new Blob([codificar(txtG, F.enc)]), nomeG);

@@ -73,4 +73,4 @@ export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refaz
 export const evento = (texto, quem) => ({ texto, quem: quem || '', quando: new Date().toISOString() });
 export function avisoSalvo() { toast('Salvo automaticamente.'); }
 // cartão "Consertar erros" (SPED Fiscal e Contribuições)
-export const cardConsertar = (abrir) => h('button', { class: 'mcard conserto', type: 'button', id: 'card-consertar', onclick: abrir }, h('span', { class: 'mplus' }, icon('fix', 18)), h('b', null, 'Consertar erros'), h('small', null, 'Importe o TXT e o PDF de erros do PVA: digo como corrijo, você aprova e sai o TXT consertado'));
+export const cardConsertar = (abrir) => h('button', { class: 'mcard conserto', type: 'button', id: 'card-consertar', onclick: abrir }, h('span', { class: 'mplus' }, icon('fix', 18)), h('b', null, 'Consertar erros'), h('small', null, 'Importe o TXT e o relatório de erros do PVA. Revise as correções propostas e gere o TXT corrigido.'));

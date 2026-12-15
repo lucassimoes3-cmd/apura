@@ -1,8 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.9.0';
+export const VERSAO = '1.9.1';
 export const NOVIDADES = [
+  { versao: '1.9.1', data: '2026-12-15', itens: [
+    'Ferramentas rápidas: grupos Declarações e NFS-e que abrem ao clicar; “Feitos sem cadastro” logo abaixo',
+    'Linguagem mais profissional e clara em todo o sistema (Consertar erros: Correção automática, Requer sua decisão, Correção manual necessária)',
+    'Transições mais leves: menus abrem com calma, itens surgem um a um, telas e janelas entram e saem com suavidade',
+  ] },
   { versao: '1.9.0', data: '2026-12-15', itens: [
-    'Consertar erros no SPED Fiscal e no SPED Contribuições: importa o TXT e o PDF de erros do PVA, separa em “corrijo sozinho”, “você escolhe” e “não consigo”, você aprova e sai o TXT consertado com o demonstrativo',
+    'Consertar erros no SPED Fiscal e no SPED Contribuições: importa o TXT e o PDF de erros do PVA, separa em “correção automática”, “requer sua decisão” e “correção manual necessária”, você aprova e gera o TXT corrigido com o demonstrativo',
     'Nota sem C190: pede o XML da nota e monta o resumo por CST, CFOP e alíquota',
     'Conferência do PVA antes de concluir o SPED Fiscal e o SPED Contribuições',
     'Ferramentas rápidas no escritório (sem cadastrar empresa): consertar SPEDs, verificar retenções de NFS-e, auditar SPED e simulador de compra; tudo fica em “Feitos sem cadastro”',

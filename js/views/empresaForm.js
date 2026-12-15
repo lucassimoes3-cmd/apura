@@ -201,13 +201,13 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
         await store.aprender(e.id, copiar.map((x) => ({ chave: x.chave, classe: x.classificacao, descricao: x.descricao, ncm: x.ncm })));
         if (!e.perfil_fiscal.segmento && origem.perfil_fiscal?.segmento && indO === indD) { e.perfil_fiscal.segmento = origem.perfil_fiscal.segmento; e.perfil_fiscal.respostas = { ...(origem.perfil_fiscal.respostas || {}), ...(e.perfil_fiscal.respostas || {}) }; desenhaSegmento(); }
         await store.registrar(e.id, 'geral', 'Regras e produtos copiados do grupo', { texto: `${copiar.length} produto(s) de ${origem.razao}${origem.estabelecimento ? ' · ' + origem.estabelecimento : ''}` });
-        msg.textContent = `${copiar.length} produto${copiar.length === 1 ? '' : 's'} copiado${copiar.length === 1 ? '' : 's'}${pulados ? `; ${pulados} de indústria (insumo/embalagem) não vieram, porque esta empresa não é indústria` : ''}. Os que esta empresa já tinha ficaram como estavam.${indO !== indD ? ' Segmento não copiado: uma é indústria e a outra não.' : ''}`;
+        msg.textContent = `${copiar.length} produto${copiar.length === 1 ? '' : 's'} copiado${copiar.length === 1 ? '' : 's'}${pulados ? `; ${pulados} de indústria (insumo/embalagem) não foram copiados, pois esta empresa não é indústria` : ''}. As classificações já existentes foram mantidas.${indO !== indD ? ' O segmento não foi copiado: apenas uma das empresas é indústria.' : ''}`;
         toast('Cópia concluída.');
       } catch (err) { msg.textContent = err.message; }
       btn.disabled = false;
     } }, 'Copiar');
     copiaBox.replaceChildren(h('div', { class: 'card' }, h('h3', null, 'Copiar regras e produtos do grupo'),
-      h('div', { class: 'small muted', style: { marginBottom: '10px' } }, 'Traz a classificação dos produtos (revenda, uso e consumo, ativo…) e o segmento de outra empresa do grupo. Indústria só passa regra de indústria para indústria; o que esta empresa já tem não muda.'),
+      h('div', { class: 'small muted', style: { marginBottom: '10px' } }, 'Importa a classificação dos produtos (revenda, uso e consumo, ativo etc.) e o segmento de outra empresa do grupo. Regras de indústria são copiadas apenas para indústria; as informações já existentes nesta empresa são mantidas.'),
       h('div', { class: 'cprow' }, sel, btn), msg));
   };
   desenhaCopia();

@@ -201,7 +201,7 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
         a.item ? h('div', { class: 'small muted pn', title: a.item.desc }, /C190/.test(a.item.desc) ? 'Resumo da nota (C190)' : `item ${a.item.n} · ${a.item.desc}`) : null),
       h('td', { class: 'small' }, a.atual), h('td', { class: 'small' }, a.certo),
       h('td', { class: 'r num' }, a.impacto ? fmtMoeda(a.impacto) : ''),
-      h('td', null, h('span', { class: 'tagc ' + a.corrige }, a.corrige === 'sozinho' ? 'Corrige sozinho' : 'Corrigir na origem')));
+      h('td', null, h('span', { class: 'tagc ' + a.corrige }, a.corrige === 'sozinho' ? 'Correção automática' : 'Corrigir na origem')));
     return h('div', null, kp, corr, barra, h('div', { class: 'tcard', style: { maxHeight: 'calc(100vh - 340px)', overflow: 'auto' } }, h('table', { class: 'tbl audtab', 'data-ord': 'aud-' + tipo },
       h('thead', null, h('tr', null, tipo === 'sped' ? h('th', null, '') : null, h('th', null, 'Gravidade'), h('th', null, 'Problema'), h('th', null, 'Nota / item'), h('th', null, 'Como está'), h('th', null, 'Correto'), h('th', { class: 'r' }, 'Impacto'), h('th', null, 'Correção'))),
       h('tbody', null, ...agrupar(vis).slice(0, 500).flatMap((g) => (g.lista.length < 3 ? g.lista.map(linha) : [linhaGrupo(g), ...(F.abertos.has(g.chave) ? g.lista.slice(0, 200).map((a) => { const tr = linha(a); tr.classList.add('filho'); return tr; }) : [])]))))),
@@ -218,7 +218,7 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
         h('td', null, h('div', { class: 'small muted pn' }, notas.length ? `NF ${notas.slice(0, 4).join(', ')}${notas.length > 4 ? ` e mais ${notas.length - 4}` : ''}` : '—'), h('a', { class: 'small' }, ab ? 'Fechar a lista ▴' : 'Ver a lista ▾')),
         h('td', { class: 'small' }, a.atual), h('td', { class: 'small' }, a.certo),
         h('td', { class: 'r num' }, imp ? fmtMoeda(imp) : ''),
-        h('td', null, h('span', { class: 'tagc ' + a.corrige }, a.corrige === 'sozinho' ? 'Corrige sozinho' : 'Corrigir na origem')));
+        h('td', null, h('span', { class: 'tagc ' + a.corrige }, a.corrige === 'sozinho' ? 'Correção automática' : 'Corrigir na origem')));
     }
   }
   const kpi = (t, v, cor = '') => h('div', { class: 'kpi ' + cor }, h('div', { class: 'small muted' }, t), h('div', { class: 'v num', style: { fontSize: '15px' } }, v));
@@ -227,7 +227,7 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
     baixar(gerarXlsx([{ nome: 'Auditoria', titulo: `Auditoria ${tipo === 'sped' ? 'do SPED Fiscal' : 'das notas'} · ${emp.razao} · ${compBarra(S.comp)} · nota ${R.saude}/100`,
       colunas: [{ titulo: 'Gravidade', largura: 10 }, { titulo: 'Tipo', largura: 12 }, { titulo: 'Problema', largura: 42 }, { titulo: 'NF', largura: 10 }, { titulo: 'Participante', largura: 30 }, { titulo: 'Item', largura: 30 },
         { titulo: 'Como está', largura: 28 }, { titulo: 'Correto', largura: 34 }, { titulo: 'Base legal', largura: 30 }, { titulo: 'Impacto', tipo: 'moeda' }, { titulo: 'Correção', largura: 16 }],
-      linhas: R.achados.map((a) => [GRAV[a.sev], a.grupo, a.titulo, a.nota?.numero || '', a.nota?.part || '', a.item ? `${a.item.n} · ${a.item.desc}` : '', a.atual, a.certo, a.base, a.impacto || 0, a.corrige === 'sozinho' ? 'Corrige sozinho' : 'Corrigir na origem']) }], 'apura.'),
+      linhas: R.achados.map((a) => [GRAV[a.sev], a.grupo, a.titulo, a.nota?.numero || '', a.nota?.part || '', a.item ? `${a.item.n} · ${a.item.desc}` : '', a.atual, a.certo, a.base, a.impacto || 0, a.corrige === 'sozinho' ? 'Correção automática' : 'Corrigir na origem']) }], 'apura.'),
     `Auditoria ${tipo === 'sped' ? 'SPED' : 'notas'} ${compBarra(S.comp).replace('/', '-')}.xlsx`);
   }
   function relatorioPdf(R, tipo) {
