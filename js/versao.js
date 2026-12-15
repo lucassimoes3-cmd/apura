@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.13.1';
+export const VERSAO = '1.13.2';
 export const NOVIDADES = [
+  { versao: '1.13.2', data: '2026-12-15', itens: [
+    'Captura de notas: seletor de competência no topo; resultado mostra a resposta exata da SEFAZ (código, motivo e posição na fila) e a “Última resposta da SEFAZ” por empresa',
+    'Captura de notas: nova tentativa automática quando a SEFAZ libera (com a tela aberta)',
+    'Captura de notas: “Buscar pela chave” — NF-e pedidas direto à SEFAZ a partir do SPED Fiscal, das faturas do Fronteira ou de uma lista colada (convive com outro sistema que também baixa as notas)',
+  ] },
   { versao: '1.13.1', data: '2026-12-15', itens: [
     'Captura de notas: botão “Baixar de novo” (volta o controle ao começo, sem duplicar; NF-e e CT-e no máximo uma vez por hora) e pergunta ao descartar',
   ] },

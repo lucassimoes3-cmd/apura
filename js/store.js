@@ -305,6 +305,24 @@ export class SupabaseStore {
   }
   async testarSefazNetlify(empresaId) { if (window.__FAKE_NETLIFY__) return window.__FAKE_NETLIFY__; return this._netlify({ acao: 'testar', empresa_id: empresaId }); }
   async testarConexao(empresaId) { return this._funcao('apura-captura', { acao: 'testar', empresa_id: empresaId }); }
+  // busca pela chave, em partes; as que vierem só com o resumo recebem a Ciência e são buscadas de novo uma vez
+  async buscarPorChave(empresaId, chaves, aoAndar) {
+    const fila = [...chaves]; const tot = { completas: [], resumos: [], fora: [], naoAchou: [], parou: '' }; const rebusca = new Set(); let feitas = 0;
+    for (let i = 0; i < 60 && fila.length; i++) {
+      aoAndar?.(feitas, chaves.length);
+      const lote = fila.splice(0, 40);
+      const r = await this._netlify({ acao: 'chaves', empresa_id: empresaId, chaves: lote });
+      const ok = new Set(r.feitas || []); fila.unshift(...lote.filter((c) => !ok.has(c)));
+      feitas += ok.size; tot.completas.push(...(r.completas || [])); tot.fora.push(...(r.fora || [])); tot.naoAchou.push(...(r.naoAchou || []));
+      for (const c of r.resumos || []) if (!tot.completas.includes(c)) tot.resumos.push(c);
+      for (const c of r.rebuscar || []) if (!rebusca.has(c)) { rebusca.add(c); fila.push(c); }
+      if (r.parou) { tot.parou = r.parou; break; }
+      if (!ok.size) break;
+    }
+    tot.resumos = [...new Set(tot.resumos)].filter((c) => !tot.completas.includes(c));
+    tot.completas = [...new Set(tot.completas)];
+    return { ...tot, restantes: fila };
+  }
   async manifestarNota(empresaId, chave, tpEvento, just) { return this._netlify({ acao: 'manifestar', empresa_id: empresaId, chave, tpEvento, just }); }
   async capturadas(empresaIds, { competencia } = {}) {
     let q = this.sb.from('notas_capturadas').select('id,empresa_id,tipo,chave,numero,emit_cnpj,emit_nome,emit_uf,dest_cnpj,emissao,competencia,valor,situacao,manifestada,nao_reconhecida,origem,criado_em,expira_em').in('empresa_id', [].concat(empresaIds)).order('emissao', { ascending: true }).limit(5000);
@@ -489,6 +507,7 @@ export class DemoStore {
   async marcarNaoReconhecida(nid, v) { const n = (this.db.capturadas || []).find((x) => x.id === nid); if (n) n.nao_reconhecida = v; }
   async importarSaidas(id, notas) { const l = (this.db.capturadas ||= []); for (const n of notas) { const { xml, ...m } = n; void xml; if (!l.some((x) => x.empresa_id === id && x.tipo === 'saida' && x.chave === m.chave)) l.push({ ...m, id: 'ds-' + Math.random().toString(36).slice(2), empresa_id: id, tipo: 'saida', origem: 'zip', manifestada: false, nao_reconhecida: false, criado_em: new Date().toISOString(), expira_em: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10) }); } return notas.length; }
   async reiniciarCaptura() { return { reiniciados: ['nfe', 'cte', 'nfse'], aguardar: {} }; }
+  async buscarPorChave(id, chaves) { return { completas: [], resumos: [], fora: [], naoAchou: chaves.map((c) => ({ chave: c, motivo: 'modo demonstração' })), parou: '', restantes: [] }; }
   async capturaEstado() { return []; }
   async capturaConfig(ids) { const l = [].concat(ids); return (this.db.capcfg ||= []).filter((c) => l.includes(c.empresa_id)); }
   async salvarCapturaConfig(id, auto) { const l = (this.db.capcfg ||= []); const c = l.find((x) => x.empresa_id === id); if (c) c.auto = auto; else l.push({ empresa_id: id, auto }); }

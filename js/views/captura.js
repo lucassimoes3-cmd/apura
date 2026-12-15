@@ -43,7 +43,7 @@ export function botaoCapturadas({ S, emp, comp, tipos, receber, rotulo = 'Usar n
   return b;
 }
 
-export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
+export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
   const store = S.store;
   const emps = S.empresas;
   const ids = emps.map((e) => e.id);
@@ -110,15 +110,71 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
         const r = await store.capturar(e.id, servicos, (i) => { if (i > 1) { ST.atual = `${nomeEmp(e)} · parte ${i}`; desenha(); } });
         const c = r.conta || {}; const partes = [c.nfe ? `${c.nfe} NF-e` : '', c.cte ? `${c.cte} CT-e` : '', c.nfse_prest || c.nfse_tom ? `${(c.nfse_prest || 0) + (c.nfse_tom || 0)} NFS-e` : '', c.canceladas ? `${c.canceladas} cancelada(s)` : ''].filter(Boolean);
         const falhas = r.falhas || []; const todas = falhas.length && falhas.length >= (r.servicos || servicos).length;
-        ST.log.push({ emp: e, msg: (partes.length ? partes.join(' · ') : todas ? '' : 'Nenhuma nota nova') + ((r.mensagens || []).length ? (partes.length || !todas ? ' · ' : '') + r.mensagens.join(' · ') : ''), cor: todas ? 'red' : falhas.length ? 'amber' : partes.length ? 'green' : 'blue' });
+        ST.log.push({ emp: e, linhas: [partes.length ? partes.join(' · ') : todas ? '' : 'Nenhuma nota nova', ...(r.mensagens || [])].filter(Boolean), cor: todas ? 'red' : falhas.length ? 'amber' : partes.length ? 'green' : 'blue' });
       } catch (err) { ST.log.push({ emp: e, msg: err.message, cor: 'red' }); }
       feitas++;
     }
     ST.rodando = false; ST.atual = ''; ST.prog = 1;
-    await carregar(); desenha();
+    await carregar();
+    agendarNovaTentativa(comCert, servicos);
+    desenha();
     const erros = ST.log.filter((l) => l.cor === 'red').length; const parciais = ST.log.filter((l) => l.cor === 'amber').length; const ok = comCert.length - erros - parciais;
     const pl = (n) => `${n} empresa${n === 1 ? '' : 's'}`;
     toast(erros || parciais ? [ok ? `Captura concluída em ${pl(ok)}` : '', parciais ? `parcial em ${pl(parciais)}` : '', erros ? `com erro em ${pl(erros)}` : ''].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : `Captura concluída em ${pl(comCert.length)}.`);
+  }
+
+  // quando a SEFAZ manda esperar (fila em dia ou limite atingido), tenta de novo sozinho na hora certa, com a tela aberta
+  function agendarNovaTentativa(lista, servicos) {
+    if (ST.retry) { clearTimeout(ST.retry.t); ST.retry = null; }
+    const sv = servicos.filter((x) => x === 'nfe' || x === 'cte'); if (!sv.length) return;
+    const agora = Date.now();
+    const proxs = estados.filter((x) => lista.some((e) => e.id === x.empresa_id) && sv.includes(x.servico) && x.prox && new Date(x.prox).getTime() > agora && new Date(x.prox).getTime() - agora < 3 * 3600e3);
+    if (!proxs.length) return;
+    const quando = Math.max(...proxs.map((x) => new Date(x.prox).getTime())) + 60e3;
+    const ids = [...new Set(proxs.map((x) => x.empresa_id))];
+    const t = setTimeout(() => { if (!raiz.isConnected || ST.rodando) return; ST.retry = null; ST.modo = 'escolher'; ST.sel = new Set(ids); ST.nfe = sv.includes('nfe'); ST.cte = sv.includes('cte'); ST.nfsePrest = false; ST.nfseTom = false; capturarAgora(); }, quando - agora);
+    ST.retry = { t, hora: new Date(quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
+  }
+
+  // ---------------------------------------------------------------- busca pela chave (não depende da fila da SEFAZ)
+  async function buscarChaves(e) {
+    const ja = new Set(notas.filter((n) => n.empresa_id === e.id && n.situacao === 'completa').map((n) => n.chave));
+    const fontes = { sped: [], fronteira: [] };
+    const txt = await store.lerArquivo(e.id, 'sped', S.comp).catch(() => null);
+    if (txt) for (const l of new TextDecoder('latin1').decode(txt).split(/\r?\n/)) { const f = l.split('|'); if (f[1] === 'C100' && f[2] === '0' && f[3] === '1' && f[5] === '55' && /^\d{44}$/.test(f[9] || '')) fontes.sped.push(f[9]); }
+    const fats = await store.faturas(e.id, S.comp + '-01').catch(() => []);
+    for (const a of fats) for (const n of a.dados?.notas || []) if (/^\d{44}$/.test(n.chave || '') && n.chave.slice(20, 22) === '55') fontes.fronteira.push(n.chave);
+    const area = h('textarea', { class: 'input', id: 'chv-lista', rows: 4, placeholder: 'Cole aqui chaves de NF-e (44 dígitos), uma por linha ou separadas por espaço' });
+    const usa = { sped: h('input', { type: 'checkbox', checked: fontes.sped.length > 0, disabled: !fontes.sped.length }), fronteira: h('input', { type: 'checkbox', checked: fontes.fronteira.length > 0, disabled: !fontes.fronteira.length }) };
+    const conta = (l) => { const u = [...new Set(l)]; return { total: u.length, faltam: u.filter((c) => !ja.has(c)).length }; };
+    const linhaF = (k, rot, vazio) => { const c = conta(fontes[k]); return h('label', { class: 'chvf' }, usa[k], h('div', null, h('b', null, rot), h('small', null, fontes[k].length ? `${c.total} chave(s) de NF-e de entrada · ${c.faltam} ainda não capturada(s)` : vazio))); };
+    const prog = h('div', { class: 'small muted', id: 'chv-prog' });
+    const resultado = h('div', { id: 'chv-res' });
+    const ir = h('button', { class: 'btn primary', id: 'chv-buscar', onclick: async () => {
+      const lista = [...new Set([...(usa.sped.checked ? fontes.sped : []), ...(usa.fronteira.checked ? fontes.fronteira : []), ...(area.value.match(/\d{44}/g) || [])])].filter((c) => !ja.has(c));
+      if (!lista.length) { prog.textContent = 'Nenhuma chave nova para buscar: as notas já estão capturadas.'; return; }
+      ir.disabled = true;
+      try {
+        const r = await store.buscarPorChave(e.id, lista, (feitas, total) => { prog.textContent = `Buscando na SEFAZ… ${feitas} de ${total}`; });
+        prog.textContent = '';
+        resultado.replaceChildren(h('div', { class: 'cfks' },
+          h('div', { class: 'cfk ok' }, h('small', null, 'XML completo'), h('b', null, String(r.completas.length))),
+          h('div', { class: 'cfk at' }, h('small', null, 'Aguardando o XML (Ciência enviada)'), h('b', null, String(r.resumos.length))),
+          h('div', { class: 'cfk' }, h('small', null, 'Não encontradas / de outro estabelecimento'), h('b', null, String(r.naoAchou.length + r.fora.length)))),
+          ...(r.parou ? [h('div', { class: 'msg warn slim' }, r.parou + ` Faltaram ${r.restantes.length} chave(s); clique em Buscar de novo depois desse horário.`)] : []),
+          ...(r.naoAchou.length ? [h('details', { class: 'tcdet' }, h('summary', null, 'Ver as não encontradas'), h('ul', null, ...r.naoAchou.slice(0, 60).map((x) => h('li', null, `${x.chave} · ${x.motivo}`))))] : []));
+        await carregar(); desenha();
+      } catch (err) { prog.textContent = err.message; }
+      ir.disabled = false;
+    } }, 'Buscar na SEFAZ');
+    const ov = h('div', { class: 'overlay', onclick: (ev) => { if (ev.target === ov) ov.remove(); } }, h('div', { class: 'modal cfmodal', id: 'cap-chaves' },
+      h('div', { class: 'cf-cab' }, h('div', null, h('h3', null, 'Buscar NF-e pela chave'), h('small', null, nomeEmp(e))), h('span', { class: 'cf-comp' }, compLonga(S.comp))),
+      h('p', { class: 'small muted' }, 'Pede cada nota direto à SEFAZ, sem depender da fila. Serve para as notas que outro sistema já baixou. A SEFAZ guarda as NF-e por cerca de 3 meses. CT-e não tem busca por chave.'),
+      linhaF('sped', 'SPED Fiscal da competência', 'Importe o SPED Fiscal desta competência no módulo SPED Fiscal.'),
+      linhaF('fronteira', 'Faturas do Fronteira da competência', 'Nenhuma fatura do Fronteira nesta competência.'),
+      h('div', { style: { margin: '10px 0' } }, h('b', { class: 'small' }, 'Outras chaves'), area), prog, resultado,
+      h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => ov.remove() }, 'Fechar'), ir)));
+    document.body.appendChild(ov);
   }
 
   // ---------------------------------------------------------------- testar conexão (não grava nada)
@@ -189,9 +245,16 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => baixarZip(e, ns) }, icon('baixar', 14), '.zip') : null,
           ns.some((n) => (n.tipo === 'nfse_tom' || n.tipo === 'nfse_prest') && n.situacao === 'completa') ? h('button', { class: 'btn ghost sm', title: 'Abre o módulo NFS-e já com estas notas e a verificação de retenções', onclick: () => abrirNfse(e) }, 'Importar para o módulo NFS-e') : null,
           h('button', { class: 'btn ghost sm', onclick: () => inpZip.click() }, 'Anexar saídas'), inpZip,
+          certDe(e.id) ? h('button', { class: 'btn ghost sm', title: 'Pede as NF-e direto à SEFAZ pela chave (SPED, Fronteira ou lista)', onclick: () => buscarChaves(e) }, 'Buscar pela chave') : null,
           certDe(e.id) ? h('button', { class: 'btn ghost sm', title: 'Volta o controle do que já foi baixado e busca tudo de novo (sem duplicar)', onclick: () => baixarDeNovo(e) }, '↺ Baixar de novo') : null,
           ns.length ? h('button', { class: 'btn ghost sm perigo', onclick: () => descartar(e) }, 'Descartar agora') : null)),
-      aberta ? tabelaNotas(e, ns) : null);
+      ultimaResposta(e), aberta ? tabelaNotas(e, ns) : null);
+  }
+  function ultimaResposta(e) {
+    const NOME = { nfe: 'NF-e', cte: 'CT-e', nfse: 'NFS-e' };
+    const es = estados.filter((x) => x.empresa_id === e.id && x.resultado);
+    if (!es.length) return null;
+    return h('div', { class: 'capult' }, h('b', null, 'Última resposta da SEFAZ'), ...es.sort((a, b) => String(a.servico).localeCompare(b.servico)).map((x) => h('div', null, h('span', { class: 'muted' }, `${NOME[x.servico] || x.servico} · ${x.ultima ? new Date(x.ultima).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''} · `), String(x.resultado).replace(/^(NF-e|CT-e|NFS-e): /, ''))));
   }
   function tabelaNotas(e, ns) {
     const tipos = Object.keys(TIPOS).filter((t) => ns.some((n) => n.tipo === t));
@@ -346,11 +409,13 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
   // ---------------------------------------------------------------- tela
   function desenha() {
     const btn = h('button', { class: 'btn primary', id: 'cap-capturar', disabled: ST.rodando, onclick: capturarAgora }, icon('baixar', 16), ST.rodando ? ' Capturando…' : ' Capturar agora');
+    const retry = ST.retry && !ST.rodando ? h('div', { class: 'capretry', id: 'cap-retry' }, `Nova tentativa automática às ${ST.retry.hora}, quando a SEFAZ libera. Deixe esta tela aberta (de madrugada, a captura automática também tenta).`, h('button', { class: 'btn ghost sm', onclick: () => { clearTimeout(ST.retry.t); ST.retry = null; desenha(); } }, 'Cancelar')) : null;
+    const linhaLog = (x) => h('div', { class: 'capl' }, h('span', { class: 'pill ' + x.cor }, x.cor === 'red' ? 'Erro' : x.cor === 'amber' ? 'Parcial' : x.cor === 'gray' ? 'Ignorada' : 'OK'), h('b', null, nomeEmp(x.emp)), h('div', { class: 'capll' }, ...(x.linhas || [x.msg]).map((t) => h('div', null, t))));
     const prog = ST.rodando || ST.log.length ? h('div', { class: 'card caplog', id: 'cap-log' },
       ST.rodando ? h('div', null, h('div', { class: 'prog' }, h('i', { style: { width: Math.round((ST.prog || 0) * 100) + '%' } })), h('small', { class: 'muted' }, `Capturando: ${ST.atual}… (a SEFAZ entrega em lotes; pode levar alguns minutos)`)) : null,
-      ...ST.log.map((x) => h('div', { class: 'capl' }, h('span', { class: 'pill ' + x.cor }, x.cor === 'red' ? 'Erro' : x.cor === 'amber' ? 'Parcial' : x.cor === 'gray' ? 'Ignorada' : 'OK'), h('b', null, nomeEmp(x.emp)), h('span', null, x.msg)))) : null;
+      ...ST.log.map(linhaLog), retry) : null;
     raiz.replaceChildren(
-      cabecalho('Captura de notas', 'Download apenas pelo certificado'),
+      cabecalho('Captura de notas', 'Download apenas pelo certificado', [seletorComp ? seletorComp() : null]),
       h('div', { class: 'msg info capav' }, h('b', null, 'A captura traz as notas de entrada do período '), '(NF-e e CT-e tomados) e as NFS-e do padrão nacional. Para as ', h('b', null, 'saídas'), ', baixe o .zip no ATF da SEFAZ-PB ou no emissor e use ', h('b', null, '“Anexar saídas”'), ' na empresa.'),
       h('div', { class: 'msg warn slim capav' }, `Os XMLs ficam disponíveis por ${DIAS_GUARDA} dias. Baixe o .zip da competência para guardar. A guarda legal dos XMLs (5 anos) é da empresa.`),
       cartaoOpcoes(), cartaoEmpresas(),

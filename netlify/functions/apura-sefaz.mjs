@@ -175,6 +175,14 @@ const sha1b64 = async (t) => { const md = forge.md.sha1.create(); md.update(t, '
 const maior = (a, b) => (BigInt(a || 0) >= BigInt(b || 0) ? a : b);
 const hora = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 const espera61 = () => new Date(Date.now() + 61 * 60e3).toISOString();
+// resposta da SEFAZ em português claro (código, motivo e posição na fila)
+function explica(nome, r, ult, prox) {
+  const ate = prox ? ` Próxima consulta às ${hora(new Date(prox))}.` : '';
+  const fila = r.maxNSU && r.maxNSU !== '0' ? ` Fila da SEFAZ até o NSU ${Number(r.maxNSU)}; o apura. está no ${Number(ult)}.` : '';
+  if (r.cStat === '137') return `${nome}: fila em dia (SEFAZ 137 – nenhum documento novo).${fila}${ate}`;
+  if (r.cStat === '656') return `${nome}: SEFAZ 656 – limite de consultas deste CNPJ atingido (outro sistema também consulta). O apura. continua do NSU ${Number(ult)}, sem pular notas.${ate}`;
+  return `${nome}: SEFAZ ${r.cStat} – ${r.xMotivo}.${ate}`;
+}
 function assinador(cert) {
   const certB64 = forge.util.encode64(forge.asn1.toDer(forge.pki.certificateToAsn1(cert.cert)).getBytes());
   const assinarB64 = async (t) => { const md = forge.md.sha1.create(); md.update(t, 'utf8'); return forge.util.encode64(cert.key.sign(md)); };
@@ -204,14 +212,14 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
 
   // NF-e de entrada
   if (servicos.includes('nfe')) try {
-    const st = base.estado?.nfe || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = ''; let mexeu = false;
-    if (prox && new Date(prox) > agora) res = `NF-e: a SEFAZ pede para aguardar até ${hora(new Date(prox))} (não havia notas novas).`;
+    const st = base.estado?.nfe || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = ''; let mexeu = false; let esperando = false; let ultR = null;
+    if (prox && new Date(prox) > agora) { esperando = true; msgs.push(`NF-e: aguardando a liberação da SEFAZ até ${hora(new Date(prox))} (o motivo está em “Última resposta da SEFAZ”).`); }
     else {
       prox = null; let fim = false;
       while (tempo()) {
-        const r = lerRetDist(await soap(cert, SEFAZ.nfeDist, soapDistNFe({ cnpj, uf, ultNSU: ult }), resta)); mexeu = true;
-        if (r.cStat === '137') { prox = espera61(); ult = maior(ult, r.ultNSU); fim = true; break; }
-        if (r.cStat !== '138') { res = `NF-e: ${r.cStat} ${r.xMotivo}`; if (r.cStat === '656') prox = espera61(); fim = true; break; }
+        const r = lerRetDist(await soap(cert, SEFAZ.nfeDist, soapDistNFe({ cnpj, uf, ultNSU: ult }), resta)); mexeu = true; ultR = r;
+        if (r.cStat === '137') { prox = espera61(); ult = maior(ult, r.ultNSU); res = explica('NF-e', r, ult, prox); fim = true; break; }
+        if (r.cStat !== '138') { if (r.cStat === '656') prox = espera61(); res = explica('NF-e', r, ult, prox); fim = true; break; }
         for (const d of r.docs) {
           const x = gunzipB64(d.b64);
           if (d.schema.startsWith('resNFe')) add({ ...lerResNFe(x), nsu: d.nsu });
@@ -219,9 +227,9 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
           else if (/Evento/i.test(d.schema)) { const ev = lerEventoNFe(x); if (ev.cancelamento && ev.chave) { add({ tipo: 'nfe', chave: ev.chave, situacao: 'cancelada' }); conta.canceladas++; } }
         }
         ult = maior(ult, r.ultNSU);
-        if (BigInt(r.ultNSU || 0) >= BigInt(r.maxNSU || 0)) { fim = true; break; }
+        if (BigInt(r.ultNSU || 0) >= BigInt(r.maxNSU || 0)) { fim = true; res = `NF-e: fila lida até o NSU ${Number(ult)} (SEFAZ 138 – documentos recebidos).`; break; }
       }
-      if (!fim) continuar = true;
+      if (!fim) { continuar = true; if (ultR) res = `NF-e: lendo a fila da SEFAZ (NSU ${Number(ult)} de ${Number(ultR.maxNSU || ult)}).`; }
     }
     // Ciência da Operação nas notas que só têm o resumo (libera o XML completo)
     const novasRes = [...notas.values()].filter((n) => n.tipo === 'nfe' && n.situacao === 'resumo' && !n.manifestada).map((n) => n.chave);
@@ -248,7 +256,7 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
       for (const d of r.docs) if (d.schema.startsWith('procNFe')) { const x = gunzipB64(d.b64); const n = lerProcNFe(x); if (n.dest_cnpj === cnpj && ieIgual(n.dest_ie, ie)) { delete n.dest_ie; add({ ...n, manifestada: true, xml_gz: gzipB64(x) }); } else ignorar('nfe', ch); }
     }
     void feitas; void mexeu;
-    estado.nfe = { ult_nsu: ult, prox, resultado: res };
+    if (!esperando) estado.nfe = { ult_nsu: ult, prox, resultado: res }; // na espera, a última resposta guardada continua valendo
     if (res) msgs.push(res);
   } catch (e) { falhou('nfe', 'NF-e', e); }
 
@@ -256,25 +264,25 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
   if (servicos.includes('cte')) {
     if (!tempo()) continuar = true;
     else try {
-      const st = base.estado?.cte || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = '';
-      if (prox && new Date(prox) > agora) res = `CT-e: a SEFAZ pede para aguardar até ${hora(new Date(prox))}.`;
+      const st = base.estado?.cte || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = ''; let esperando = false; let ultR = null;
+      if (prox && new Date(prox) > agora) { esperando = true; msgs.push(`CT-e: aguardando a liberação da SEFAZ até ${hora(new Date(prox))} (o motivo está em “Última resposta da SEFAZ”).`); }
       else {
         prox = null; let fim = false;
         while (tempo()) {
-          const r = lerRetDist(await soap(cert, SEFAZ.cteDist, soapDistCTe({ cnpj, uf, ultNSU: ult }), resta));
-          if (r.cStat === '137') { prox = espera61(); ult = maior(ult, r.ultNSU); fim = true; break; }
-          if (r.cStat !== '138') { res = `CT-e: ${r.cStat} ${r.xMotivo}`; if (r.cStat === '656') prox = espera61(); fim = true; break; }
+          const r = lerRetDist(await soap(cert, SEFAZ.cteDist, soapDistCTe({ cnpj, uf, ultNSU: ult }), resta)); ultR = r;
+          if (r.cStat === '137') { prox = espera61(); ult = maior(ult, r.ultNSU); res = explica('CT-e', r, ult, prox); fim = true; break; }
+          if (r.cStat !== '138') { if (r.cStat === '656') prox = espera61(); res = explica('CT-e', r, ult, prox); fim = true; break; }
           for (const d of r.docs) {
             const x = gunzipB64(d.b64);
             if (/procCTe/i.test(d.schema)) { const n = lerProcCTe(x, cnpj); if (n.tomadora && ieIgual(n.dest_ie, ie)) { delete n.tomadora; delete n.dest_ie; add({ ...n, nsu: d.nsu, xml_gz: gzipB64(x) }); } else ign.cte++; }
             else if (/Evento/i.test(d.schema) && /<tpEvento>110111<\/tpEvento>/.test(x)) { const ch = tag(x, 'chCTe'); if (ch) add({ tipo: 'cte', chave: ch.trim(), situacao: 'cancelada' }); }
           }
           ult = maior(ult, r.ultNSU);
-          if (BigInt(r.ultNSU || 0) >= BigInt(r.maxNSU || 0)) { fim = true; break; }
+          if (BigInt(r.ultNSU || 0) >= BigInt(r.maxNSU || 0)) { fim = true; res = `CT-e: fila lida até o NSU ${Number(ult)} (SEFAZ 138 – documentos recebidos).`; break; }
         }
-        if (!fim) continuar = true;
+        if (!fim) { continuar = true; if (ultR) res = `CT-e: lendo a fila da SEFAZ (NSU ${Number(ult)} de ${Number(ultR.maxNSU || ult)}).`; }
       }
-      estado.cte = { ult_nsu: ult, prox, resultado: res }; if (res) msgs.push(res);
+      if (!esperando) estado.cte = { ult_nsu: ult, prox, resultado: res }; if (res) msgs.push(res);
     } catch (e) { falhou('cte', 'CT-e', e); }
   }
 
@@ -286,6 +294,42 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
   await rpc('apura_cap_gravar', { p_empresa: empresa, p_notas: lista, p_estado: estado, p_segredo: segredo || null }, auth);
   if (falhas.length) continuar = false;
   return { empresa, conta, total: lista.length, chaves: lista.filter((n) => n.situacao !== 'cancelada' && n.situacao !== 'ignorada').map((n) => n.tipo + ':' + n.chave), canceladas: lista.filter((n) => n.situacao === 'cancelada').map((n) => n.tipo + ':' + n.chave), ignoradas: lista.filter((n) => n.situacao === 'ignorada').map((n) => n.tipo + ':' + n.chave), mensagens: msgs, falhas, servicos, continuar };
+}
+
+// busca pela chave (não depende da fila): NF-e que o apura. conhece pelo SPED, pelo Fronteira ou por lista colada
+async function porChave(empresa, chaves, auth, t0) {
+  const resta = () => ORCAMENTO_MS - (Date.now() - t0); const tempo = () => resta() > 1500;
+  const { base, cert } = await abrirEmpresa(empresa, auth, null);
+  const cnpj = String(base.cnpj); const uf = base.uf || 'PB'; const ie = base.ie || '';
+  const feitas = [], completas = [], resumos = [], fora = [], naoAchou = []; const notas = []; let parou = '';
+  for (const ch of chaves) {
+    if (!/^\d{44}$/.test(ch) || ch.slice(20, 22) !== '55') { feitas.push(ch); naoAchou.push({ chave: ch, motivo: 'não é chave de NF-e (modelo 55)' }); continue; }
+    if (!tempo()) break;
+    const r = lerRetDist(await soap(cert, SEFAZ.nfeDist, soapDistNFe({ cnpj, uf, chave: ch }), resta));
+    if (r.cStat === '656') { parou = explica('NF-e', r, '0', espera61()); break; }
+    feitas.push(ch);
+    if (r.cStat !== '138') { naoAchou.push({ chave: ch, motivo: `SEFAZ ${r.cStat} – ${r.xMotivo}` }); continue; }
+    let achou = false;
+    for (const d of r.docs) {
+      const x = gunzipB64(d.b64);
+      if (d.schema.startsWith('procNFe')) { const n = lerProcNFe(x); achou = true; if (n.dest_cnpj === cnpj && ieIgual(n.dest_ie, ie)) { delete n.dest_ie; notas.push({ ...n, manifestada: true, xml_gz: gzipB64(x) }); completas.push(ch); } else fora.push(ch); }
+      else if (d.schema.startsWith('resNFe')) { achou = true; notas.push({ ...lerResNFe(x) }); resumos.push(ch); }
+    }
+    if (!achou) naoAchou.push({ chave: ch, motivo: 'a SEFAZ não devolveu o documento' });
+  }
+  // Ciência nas que vieram só com o resumo: na próxima busca o XML completo já vem
+  let manifestadas = [];
+  if (resumos.length && tempo()) {
+    try {
+      const ass = assinador(cert); const evs = [];
+      for (const ch of resumos.slice(0, 20)) evs.push(await eventoAssinado({ cnpj, chave: ch, tpEvento: 210210 }, ass));
+      const ret = lerRetEvento(await soap(cert, SEFAZ.nfeEvento, soapEvento(evs), resta));
+      manifestadas = ret.eventos.filter((e) => eventoOk(e.cStat)).map((e) => e.chave);
+    } catch { /* tenta na próxima */ }
+  }
+  for (const n of notas) if (manifestadas.includes(n.chave)) n.manifestada = true;
+  if (notas.length) await rpc('apura_cap_gravar', { p_empresa: empresa, p_notas: notas, p_estado: {}, p_segredo: null }, auth);
+  return { ok: true, feitas, completas, resumos, rebuscar: manifestadas, fora, naoAchou, parou };
 }
 
 // manifestação avulsa (ex.: "Operação não Realizada" de uma nota que a empresa não reconhece)
@@ -344,6 +388,7 @@ export default async (req) => {
     if (!/^Bearer\s+\S+/.test(auth)) return resp({ erro: 'Sessão expirada: entre de novo no apura.' }, 401);
     let r;
     if (b.acao === 'testar') r = await testar(b.empresa_id, auth);
+    else if (b.acao === 'chaves') r = await porChave(b.empresa_id, (b.chaves || []).slice(0, 40), auth, t0);
     else if (b.acao === 'manifestar') r = await manifestar(b.empresa_id, b.chave, Number(b.tpEvento), b.just, auth, t0);
     else if (b.acao === 'capturar') r = { ok: true, ...(await capturar(b.empresa_id, (b.servicos || ['nfe', 'cte']).filter((s) => s === 'nfe' || s === 'cte'), auth, null, t0)) };
     else return resp({ erro: 'Ação desconhecida.' }, 400);
