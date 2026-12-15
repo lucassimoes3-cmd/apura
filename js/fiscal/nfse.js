@@ -18,9 +18,10 @@ export function lerXmlNfse(texto, arquivo = '') {
   const valDps = one(dps, 'valores'); const trib = one(valDps, 'trib'); const tribMun = one(trib, 'tribMun'); const tribFed = one(trib, 'tribFed'); const pc = one(tribFed, 'piscofins');
   const ibs = Array.from(inf.children).find((c) => c.localName === 'IBSCBS');
   const cTrib = g(one(dps, 'cServ'), 'cTribNac');
+  // NT SE/CGNFS-e 007/2026: o retido de PIS/COFINS/CSLL vem somado em vRetCSLL ("Contribuições Sociais – Retidas");
+  // vPis/vCofins são o débito da apuração própria do prestador — só informativos, nunca retenção
   const retPC = g(pc, 'tpRetPisCofins');
-  const pis = n(g(pc, 'vPis')), cof = n(g(pc, 'vCofins')), csll = n(g(tribFed, 'vRetCSLL'));
-  const retido = (v) => (retPC && retPC !== '0' && retPC !== '2' ? v : 0);
+  const pisProp = n(g(pc, 'vPis')), cofProp = n(g(pc, 'vCofins')), contribRet = n(g(tribFed, 'vRetCSLL'));
   const tpRet = g(tribMun, 'tpRetISSQN');
   const vServ = n(g(one(valDps, 'vServPrest'), 'vServ'));
   const sn = g(one(prest, 'regTrib'), 'opSimpNac');
@@ -36,7 +37,7 @@ export function lerXmlNfse(texto, arquivo = '') {
     tribISS: { 1: 'Operação tributável', 2: 'Imunidade', 3: 'Exportação', 4: 'Não incidência' }[g(tribMun, 'tribISSQN')] || '',
     vServ, vDesc: n(g(one(valDps, 'vDescCondIncond'), 'vDescIncond')), vBC: n(g(valNFSe, 'vBC')) || vServ, aliq: n(g(tribMun, 'pAliq')) || n(g(valNFSe, 'pAliqAplic')),
     vISS: n(g(valNFSe, 'vISSQN')), issRetido: tpRet === '2' || tpRet === '3',
-    irrf: n(g(tribFed, 'vRetIRRF')), inss: n(g(tribFed, 'vRetCP')), pis: retido(pis), cofins: retido(cof), csll: retido(csll), vLiq: n(g(valNFSe, 'vLiq')),
+    irrf: n(g(tribFed, 'vRetIRRF')), inss: n(g(tribFed, 'vRetCP')), pis: 0, cofins: 0, csll: 0, csrf: contribRet, tpRetPisCofins: retPC, pisProprio: pisProp, cofinsProprio: cofProp, vLiq: n(g(valNFSe, 'vLiq')),
     ibscbs: ibs ? { base: n(g(ibs, 'vBC')), ibs: n(g(ibs, 'vIBSTot')), cbs: n(g(ibs, 'vCBS')) } : null,
   };
 }
@@ -84,6 +85,11 @@ export function lerDanfse(rows, arquivo = '') {
 }
 
 const titulo = (t) => String(t || '').toLowerCase().replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos)\b/g, (w) => w.toLowerCase());
+// notas guardadas antes da 1.14: o retido era a soma de vPis + vCofins + vRetCSLL; agora só vale vRetCSLL
+export function normalizarRetencoes(x) {
+  if (x && x.origem === 'xml' && x.csrf === undefined) { x.pisProprio = x.pis || 0; x.cofinsProprio = x.cofins || 0; x.csrf = x.csll || 0; x.pis = 0; x.cofins = 0; x.csll = 0; }
+  return x;
+}
 export const csrfDe = (x) => r2((x.csrf ?? 0) || (x.pis + x.cofins + x.csll));
 export const totalRet = (x) => r2((x.issRetido ? x.vISS : 0) + x.irrf + x.inss + csrfDe(x));
 

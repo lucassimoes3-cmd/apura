@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.13.3';
+export const VERSAO = '1.14.0';
 export const NOVIDADES = [
+  { versao: '1.14.0', data: '2026-12-15', itens: [
+    'DP: Auditoria de ponto (Secullum RH) — lê os cartões (vários PDFs e funcionários), confere batidas (pares: 4 ou 6), dias sem marcação, folgas (6x1 até 13/12; 5x2 a partir de 14/12), batidas manuais (*), feriados trabalhados (R$ 70) e domingos das funcionárias (R$ 70 a cada 2 em sequência), lê a linha TOTAIS (só positivos) e gera o Excel por empresa; pendências com status, justificativa e histórico; o Excel só sai sem pendência impeditiva',
+    'NFS-e: retenção correta — só IRRF, Contribuição Previdenciária e Contribuições Sociais retidas (PIS/COFINS/CSLL somados, NT 007/2026); PIS e COFINS da apuração própria ficam como informativos',
+    'NFS-e: lista das competências com demonstrativo, painel do mês, tabela sem cortes e tela da nota organizada em blocos, com o número no topo',
+    'Tabelas: nenhuma coluna cortada em telas estreitas',
+  ] },
   { versao: '1.13.3', data: '2026-12-15', itens: [
     'Carteira e Empresas: empresa com filiais aparece com o nome como título e Matriz/Filiais (com CNPJ) embaixo, no mesmo nível; o mesmo na Captura de notas',
     'Troca rápida de estabelecimento: clique no cartão da empresa no menu e escolha a matriz ou a filial, mantendo o módulo e a competência',

@@ -1,0 +1,267 @@
+// apura. — DP · Auditoria de ponto (Secullum RH). Importa os cartões, audita (batidas, folgas, domingos, feriados,
+// linha TOTAIS), mostra as pendências com status e histórico, e só libera o Excel quando as impeditivas estão resolvidas.
+import { h, icon, toast, fmtMoeda, fmtCNPJ, compLonga, compBarra, confirmar } from '../ui.js';
+import { textoDoPdf } from '../fiscal/leitura.js';
+import { lerSecullum, auditar, chaveFunc, fmtHora, paraMin, dataBr, REGRAS } from '../fiscal/ponto.js';
+import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
+import { landingModulo, demonstrativo } from './modulo.js';
+import { abrirModal } from './fronteira.js';
+
+const ESTADOS = {};
+const STATUS = { pendente: ['Pendente', 'amber'], corrigido: ['Corrigido', 'green'], justificado: ['Justificado', 'blue'], liberado: ['Liberado', 'green'] };
+const compDoFim = (fim) => (fim ? fim.slice(0, 7) : '');
+const resolvida = (o) => o.status !== 'pendente';
+
+export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
+  const store = S.store; const emp = S.empresa;
+  const k = `${emp.id}|${S.comp}`;
+  const F = ESTADOS[k] || (ESTADOS[k] = { tela: 'lista', aba: 'pend', filtro: 'abertas', cartoes: [], oc: [], ind: [], outros: [], erros: [] });
+  const quem = S.perfil?.nome || 'Usuário';
+  const raiz = h('div', { class: 'vin' });
+  // cadastro permanente da empresa: quem é funcionária (regra dos domingos)
+  let cad = null;
+  async function carregarCadastro() {
+    if (cad) return cad;
+    const r = (await store.modulosFeitos(emp.id, 'ponto_cadastro').catch(() => []))[0];
+    cad = { id: r?.id, funcionarias: r?.dados?.funcionarias || {} };
+    return cad;
+  }
+  async function salvarCadastro() {
+    const ap = await store.salvarApuracao({ id: cad.id, empresa_id: emp.id, competencia: '2000-01-01', modo: 'manual', status: 'concluida', dados: { modulo: 'ponto_cadastro', funcionarias: cad.funcionarias }, resultado: {} });
+    cad.id = ap.id;
+  }
+  // competência salva
+  if (!F.carregado) {
+    F.carregado = true;
+    const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
+    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
+  }
+  if (S.pontoTrabalho) { F.tela = 'trabalho'; S.pontoTrabalho = false; }
+
+  // ---------------------------------------------------------------- lista de competências
+  async function entrada() {
+    F.tela = 'lista';
+    const el = await landingModulo({ S, modulo: 'ponto', titulo: 'Auditoria de ponto', sub: 'Importe os cartões do Secullum: o apura. confere batidas, folgas, domingos e feriados, lê a linha TOTAIS e gera o Excel para a folha. Fechamento de 21 a 20.',
+      cabecalho, novo: () => { F.tela = 'trabalho'; desenha(); }, abrir: (reg) => abrirDemo(reg), vazio: 'Nenhum fechamento de ponto nesta empresa.' });
+    raiz.replaceChildren(el);
+  }
+  function abrirDemo(reg) {
+    F.tela = 'demo';
+    const comp = String(reg.competencia).slice(0, 7);
+    const continuar = () => { if (comp === S.comp) { F.tela = 'trabalho'; desenha(); } else { S.comp = comp; S.pontoTrabalho = true; abrirEmp?.(emp.id, 'ponto'); } };
+    raiz.replaceChildren(demonstrativo({ emp, comp, modulo: 'Auditoria de ponto', reg, voltar: entrada, continuar,
+      arquivos: reg.status === 'concluida' ? [['Excel para a folha', () => { if (comp === S.comp) excel(); else toast('Abra a competência para baixar o Excel.'); }]] : [] }));
+  }
+
+  // ---------------------------------------------------------------- importar e auditar
+  async function importar(files) {
+    F.erros = []; F.outros = [];
+    const novos = [];
+    for (const f of [...files]) {
+      try {
+        if (!/\.pdf$/i.test(f.name)) { F.erros.push(`${f.name}: envie o PDF do cartão ponto exportado do Secullum.`); continue; }
+        const r = lerSecullum(await textoDoPdf(new Uint8Array(await f.arrayBuffer())), f.name);
+        F.erros.push(...r.erros); novos.push(...r.cartoes);
+      } catch (e) { F.erros.push(`${f.name}: ${e.message}`); }
+    }
+    if (!novos.length) { desenha(); toast(F.erros.length ? 'Nenhum cartão lido.' : 'Nenhum cartão encontrado.'); return; }
+    // empresa: só entra o que for deste CNPJ
+    const daqui = novos.filter((c) => c.cnpj === emp.cnpj);
+    const fora = novos.filter((c) => c.cnpj !== emp.cnpj);
+    const porCnpj = new Map(); for (const c of fora) { const kk = c.cnpj || '?'; if (!porCnpj.has(kk)) porCnpj.set(kk, { cnpj: c.cnpj, empresa: c.empresa, n: 0 }); porCnpj.get(kk).n++; }
+    F.outros = [...porCnpj.values()].map((o) => ({ ...o, cad: (S.todasEmpresas || []).find((e) => e.cnpj === o.cnpj) }));
+    // competência: o fechamento (21 a 20) pertence ao mês do dia 20
+    const comps = [...new Set(daqui.map((c) => compDoFim(c.fim)).filter(Boolean))];
+    const certos = daqui.filter((c) => compDoFim(c.fim) === S.comp);
+    if (daqui.length && !certos.length) { F.compErrada = comps[0]; desenha(); return; }
+    F.compErrada = comps.find((c) => c !== S.comp) || null;
+    // junta aos já importados (mesmo funcionário e mesmo arquivo/página substitui)
+    for (const c of certos) { F.cartoes = F.cartoes.filter((x) => !(chaveFunc(x) === chaveFunc(c) && x.ini === c.ini && x.fim === c.fim)); F.cartoes.push(c); }
+    await reprocessar(true);
+    toast(`${certos.length} cartão(ões) lido(s)${fora.length ? ` · ${fora.length} de outra empresa` : ''}.`);
+  }
+  async function reprocessar(silencioso) {
+    await carregarCadastro();
+    const ant = (await store.faturas(emp.id, prevComp(S.comp) + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
+    const carryAnt = ant?.resultado?.carry || {};
+    const velhasO = new Map(F.oc.map((o) => [`${o.func}|${o.data}|${o.tipo}`, o]));
+    const velhasI = new Map(F.ind.map((o) => [`${o.func}|${o.data}|${o.tipo}`, o]));
+    const oc = []; const ind = []; F.resumos = {};
+    for (const c of F.cartoes) {
+      const fk = chaveFunc(c);
+      const a = auditar(c, { funcionaria: cad.funcionarias[fk], carry: carryAnt[fk] || 0 });
+      for (const o of a.ocorrencias) { const v = velhasO.get(`${o.func}|${o.data}|${o.tipo}`); oc.push(v ? { ...o, id: v.id, status: v.status, just: v.just, hist: v.hist } : o); }
+      for (const o of a.indenizacoes) { const v = velhasI.get(`${o.func}|${o.data}|${o.tipo}`); ind.push(v ? { ...o, id: v.id, status: v.status } : o); }
+      F.resumos[fk] = a.resumo;
+    }
+    F.oc = oc; F.ind = ind;
+    await salvar(F.status === 'concluida' ? 'concluida' : 'rascunho');
+    if (!silencioso) toast('Análise refeita.');
+    desenha();
+  }
+  const prevComp = (c) => { const [a, m] = c.split('-').map(Number); return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`; };
+
+  // ---------------------------------------------------------------- consolidação por funcionário
+  function consolidado() {
+    const m = new Map();
+    for (const c of F.cartoes) {
+      const fk = chaveFunc(c); const r = F.resumos?.[fk] || auditar(c, { funcionaria: cad?.funcionarias?.[fk] }).resumo;
+      const x = m.get(fk) || { fk, nome: c.nome, cargo: c.funcao, cpf: c.cpf, ex100: 0, saldo: 0, not: 0, feriados: 0, indFer: 0, domPares: 0, indDom: 0, carry: 0 };
+      x.ex100 += r.ex100 || 0; x.saldo += r.saldo || 0; x.not += r.not || 0; x.carry = r.carry || 0;
+      m.set(fk, x);
+    }
+    for (const i of F.ind) { const x = m.get(i.func); if (!x) continue; if (i.tipo === 'Feriado trabalhado') { x.feriados++; x.indFer += i.valor; } else { x.domPares++; x.indDom += i.valor; } }
+    return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
+  }
+  const impeditivasAbertas = () => F.oc.filter((o) => o.impeditiva && !resolvida(o));
+
+  // ---------------------------------------------------------------- salvar
+  async function salvar(status) {
+    const lst = consolidado();
+    const carry = Object.fromEntries(lst.map((x) => [x.fk, x.carry]));
+    const totInd = F.ind.reduce((s, x) => s + x.valor, 0);
+    const resultado = { funcionarios: lst.length, impeditivas: impeditivasAbertas().length, conferencias: F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length, indenizacoes: totInd, carry,
+      demo: { titulo: 'Auditoria de ponto', kpis: [{ rotulo: 'Indenizações', valor: Math.round(totInd * 100), destaque: true, sub: 'feriados e domingos' }, { rotulo: 'Funcionários', valor: lst.length, tipo: 'num' },
+        { rotulo: 'HE 100%', valor: fmtHora(lst.reduce((s, x) => s + x.ex100, 0)) || '00:00', tipo: 'txt' }, { rotulo: 'Saldo positivo', valor: fmtHora(lst.reduce((s, x) => s + x.saldo, 0)) || '00:00', tipo: 'txt' }, { rotulo: 'Adicional noturno', valor: fmtHora(lst.reduce((s, x) => s + x.not, 0)) || '00:00', tipo: 'txt' }],
+        grafico: { titulo: 'Indenizações', itens: [{ rotulo: 'Feriados trabalhados', valor: Math.round(F.ind.filter((x) => x.tipo === 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0) * 100) }, { rotulo: 'Domingos consecutivos', valor: Math.round(F.ind.filter((x) => x.tipo !== 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0) * 100) }] },
+        decisoes: F.oc.filter((o) => o.status !== 'pendente').slice(0, 12).map((o) => ({ texto: `${o.nome} · ${o.data ? dataBr(o.data) + ' · ' : ''}${o.tipo}: ${STATUS[o.status][0].toLowerCase()}${o.just ? ' — ' + o.just : ''}`, base: '' })),
+        eventos: [{ texto: `${F.cartoes.length} cartão(ões) auditado(s)`, quando: new Date().toISOString() }] } };
+    const ap = await store.salvarApuracao({ id: F.apId, empresa_id: emp.id, competencia: S.comp + '-01', modo: 'manual', status, dados: { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind }, resultado });
+    F.apId = ap.id; F.status = status; F.resultado = resultado; F.salvoEm = new Date().toISOString();
+    return { ...ap, competencia: S.comp + '-01', status, resultado, atualizado_em: F.salvoEm };
+  }
+
+  // ---------------------------------------------------------------- tela de trabalho
+  async function desenha() {
+    if (F.tela !== 'trabalho') return;
+    await carregarCadastro();
+    const per = F.cartoes[0] ? `${dataBr(F.cartoes[0].ini)} a ${dataBr(F.cartoes[0].fim)}` : '21 a 20';
+    const inp = h('input', { type: 'file', multiple: true, accept: '.pdf', style: { display: 'none' }, onchange: () => importar(inp.files) });
+    const drop = h('div', { class: 'drop slim2', id: 'pt-drop', tabindex: '0', onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
+      ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); importar(e.dataTransfer.files); } },
+      h('b', null, 'Arraste os PDFs dos cartões ponto'), h('div', { class: 'small muted' }, 'Um ou vários arquivos, com um ou vários funcionários. Modelo: Secullum RH.'), inp);
+    const imp = impeditivasAbertas().length; const conf = F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length;
+    const lst = consolidado(); const totInd = F.ind.reduce((s, x) => s + x.valor, 0);
+    const k2 = (cls, rot, val, sub, onclick) => h('div', { class: 'nfk ' + cls + (onclick ? ' clic' : ''), onclick }, h('small', null, rot), h('b', null, val), h('em', null, sub));
+    const painel = F.cartoes.length ? h('div', { class: 'nfks' },
+      k2('', 'Funcionários', String(lst.length), `${F.cartoes.length} cartão(ões)`, () => { F.aba = 'func'; desenha(); }),
+      k2(imp ? 'alerta' : 'ok', 'Pendências impeditivas', imp ? String(imp) : 'Nenhuma', imp ? 'bloqueiam o Excel' : 'Excel liberado', () => { F.aba = 'pend'; F.filtro = 'abertas'; desenha(); }),
+      k2(conf ? 'alerta' : '', 'Para conferir', String(conf), 'batidas manuais, folgas a mais', () => { F.aba = 'pend'; desenha(); }),
+      k2('', 'Indenizações', fmtMoeda(totInd), `${F.ind.length} ocorrência(s)`, () => { F.aba = 'ind'; desenha(); }),
+      k2('', 'HE 100% · Saldo · Noturno', `${fmtHora(lst.reduce((s, x) => s + x.ex100, 0)) || '00:00'}`, `saldo ${fmtHora(lst.reduce((s, x) => s + x.saldo, 0)) || '00:00'} · noturno ${fmtHora(lst.reduce((s, x) => s + x.not, 0)) || '00:00'}`)) : null;
+    const avisos = [
+      ...(F.compErrada ? [h('div', { class: 'msg warn slim' }, h('b', null, 'Competência diferente. '), `Os cartões são do fechamento de ${compLonga(F.compErrada)} (21 a 20); a tela está em ${compLonga(S.comp)}. `, h('a', { onclick: () => { S.comp = F.compErrada; S.pontoTrabalho = true; abrirEmp?.(emp.id, 'ponto'); } }, `Ir para ${compLonga(F.compErrada)}`))] : []),
+      ...(F.outros.length ? [h('div', { class: 'msg info slim', id: 'pt-outros' }, h('b', null, 'Cartões de outras empresas não foram importados aqui. '), 'Cada empresa é apurada no próprio cadastro: ', ...F.outros.flatMap((o, i) => [i ? ' · ' : '', `${o.empresa || 'empresa sem nome'} (${o.cnpj ? fmtCNPJ(o.cnpj) : 'sem CNPJ'}): ${o.n} cartão(ões) `, o.cad ? h('a', { onclick: () => abrirEmp?.(o.cad.id, 'ponto') }, 'abrir') : h('span', { class: 'muted' }, '(cadastre a empresa)')]))] : []),
+      ...(F.erros.length ? [h('details', { class: 'small', style: { margin: '8px 0' } }, h('summary', { style: { color: 'var(--red)', cursor: 'pointer' } }, `${F.erros.length} aviso(s) de leitura`), ...F.erros.map((e) => h('div', { class: 'muted' }, e)))] : [])];
+    const aba = (id, t) => h('button', { class: F.aba === id ? 'on' : '', id: 'pt-' + id, onclick: () => { F.aba = id; desenha(); } }, t);
+    const seg = h('div', { class: 'seg' }, aba('pend', `Pendências (${imp + conf})`), aba('ind', `Indenizações (${F.ind.length})`), aba('func', `Funcionários (${lst.length})`), aba('mulheres', 'Funcionárias'));
+    const corpo = !F.cartoes.length ? h('div', { class: 'card allok', style: { marginTop: '14px' } }, 'Importe os cartões do fechamento para começar a auditoria.')
+      : F.aba === 'ind' ? telaInd() : F.aba === 'func' ? telaFunc(lst) : F.aba === 'mulheres' ? telaMulheres() : telaPend();
+    const liberada = F.status === 'concluida';
+    const barra = F.cartoes.length ? h('div', { class: 'acts-end sticky' },
+      h('button', { class: 'btn ghost', id: 'pt-reproc', onclick: () => reprocessar(false) }, '↻ Reprocessar análise'),
+      h('button', { class: 'btn ghost', id: 'pt-excel', title: imp ? 'Resolva as pendências impeditivas para gerar o Excel' : '', onclick: () => (imp ? toast(`Resolva ou justifique as ${imp} pendência(s) impeditiva(s) para gerar o Excel.`) : excel()) }, icon('baixar', 14), ' Gerar Excel'),
+      h('button', { class: 'btn primary', id: 'pt-liberar', onclick: liberar }, liberada ? 'Atualizar e ver o demonstrativo' : 'Validar e liberar planilha')) : null;
+    raiz.replaceChildren(
+      h('div', { class: 'head' }, h('div', null, h('button', { class: 'btn ghost sm nfvolta', onclick: entrada }, '← Competências'), h('h1', null, 'Auditoria de ponto · ' + compLonga(S.comp)),
+        h('div', { class: 'sub' }, `Fechamento ${per} · modelo Secullum RH`, F.salvoEm ? h('span', { class: 'small', style: { marginLeft: '10px', color: 'var(--mut2)' } }, 'Salvo em ' + new Date(F.salvoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : null)),
+        F.cartoes.length ? seg : null),
+      ...(painel ? [painel] : []), drop, ...avisos, corpo, ...(barra ? [barra] : []));
+  }
+
+  // ---------------------------------------------------------------- pendências
+  function telaPend() {
+    const lst = F.oc.filter((o) => (F.filtro === 'abertas' ? !resolvida(o) : true)).sort((a, b) => Number(b.impeditiva) - Number(a.impeditiva) || a.nome.localeCompare(b.nome) || String(a.data).localeCompare(String(b.data)));
+    const filtro = h('div', { class: 'tabs', style: { margin: '12px 0 8px' } }, ...[['abertas', 'Em aberto'], ['todas', 'Todas']].map(([k3, t]) => h('button', { class: F.filtro === k3 ? 'on' : '', onclick: () => { F.filtro = k3; desenha(); } }, t)));
+    if (!lst.length) return h('div', null, filtro, h('div', { class: 'card allok' }, h('div', { class: 'big' }, '✓'), h('b', { style: { color: 'var(--txt)' } }, F.oc.length ? 'Todas as pendências foram tratadas.' : 'Nenhuma pendência encontrada nos cartões.')));
+    return h('div', null, filtro, h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
+      h('colgroup', null, h('col', { style: { width: '19%' } }), h('col', { style: { width: '86px' } }), h('col', { style: { width: '15%' } }), h('col'), h('col', { style: { width: '150px' } }), h('col', { style: { width: '160px' } })),
+      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Data'), h('th', null, 'Ocorrência'), h('th', null, 'Descrição e ação'), h('th', null, 'No cartão'), h('th', null, 'Status'))),
+      h('tbody', null, ...lst.map((o) => h('tr', null,
+        h('td', null, h('div', { class: 'pn' }, h('b', null, o.nome)), h('div', { class: 'small muted pn' }, o.cargo || '')),
+        h('td', { class: 'num' }, o.data ? dataBr(o.data) : '—'),
+        h('td', null, h('span', { class: 'pill ' + (o.impeditiva ? 'red' : 'amber') }, o.impeditiva ? 'Impeditiva' : 'Conferir'), h('div', { class: 'small', style: { marginTop: '4px' } }, o.tipo)),
+        h('td', null, h('div', { class: 'small' }, o.desc), h('div', { class: 'small muted' }, o.acao), o.just ? h('div', { class: 'small', style: { color: 'var(--b-d)', marginTop: '3px' } }, '“' + o.just + '”') : null),
+        h('td', { class: 'small num' }, o.info || ''),
+        h('td', null, h('span', { class: 'pill ' + STATUS[o.status][1] }, STATUS[o.status][0]), h('div', null, h('button', { class: 'btn ghost sm', onclick: () => tratar(o) }, o.status === 'pendente' ? 'Tratar' : 'Alterar')))))))));
+  }
+  function tratar(o) {
+    let st = o.status === 'pendente' ? (o.impeditiva ? 'justificado' : 'liberado') : o.status;
+    const just = h('textarea', { class: 'input', rows: 3, placeholder: 'Ex.: atestado entregue ao DP; batida corrigida no Secullum em 15/12', value: o.just || '' });
+    const ops = h('div', { class: 'seg', style: { margin: '6px 0 10px' } });
+    const desenhaOps = () => ops.replaceChildren(...['corrigido', 'justificado', 'liberado', 'pendente'].map((s) => h('button', { type: 'button', class: st === s ? 'on' : '', onclick: () => { st = s; desenhaOps(); } }, STATUS[s][0])));
+    desenhaOps();
+    const hist = (o.hist || []).length ? h('div', { class: 'small muted', style: { marginTop: '10px' } }, h('b', null, 'Histórico'), ...o.hist.slice().reverse().map((x) => h('div', null, `${new Date(x.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${x.quem} · ${STATUS[x.status]?.[0] || x.status}${x.just ? ' — ' + x.just : ''}`))) : null;
+    const fechar = abrirModal(`${o.tipo} · ${o.nome}`, [h('p', { class: 'small' }, o.desc), h('p', { class: 'small muted' }, `${o.data ? dataBr(o.data) + ' · ' : ''}No cartão: ${o.info || '—'}`), ops, just, hist], [['Salvar', async () => {
+      if ((st === 'justificado' || st === 'liberado') && o.impeditiva && !just.value.trim()) { toast('Escreva a justificativa.'); return; }
+      o.status = st; o.just = just.value.trim(); o.hist = [...(o.hist || []), { quando: new Date().toISOString(), quem, status: st, just: o.just }];
+      fechar(); await salvar(F.status === 'concluida' ? 'concluida' : 'rascunho'); desenha();
+    }, 'primary']]);
+  }
+  // ---------------------------------------------------------------- indenizações
+  function telaInd() {
+    if (!F.ind.length) return h('div', { class: 'card allok', style: { marginTop: '14px' } }, 'Nenhum feriado trabalhado nem domingos consecutivos neste fechamento.');
+    const tot = (t) => F.ind.filter((x) => x.tipo === t).reduce((s, x) => s + x.valor, 0);
+    return h('div', null,
+      h('div', { class: 'msg info slim', style: { marginTop: '12px' } }, `Feriado trabalhado (Fer com batida): ${fmtMoeda(REGRAS.valorFeriado)}. Domingos (funcionárias): ${fmtMoeda(REGRAS.valorDomingos)} a cada 2 domingos trabalhados em sequência; folga no domingo recomeça a contagem. Ao validar a planilha, as indenizações ficam liberadas.`),
+      h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
+        h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Tipo'), h('th', null, 'Data'), h('th', null, 'Detalhe'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Status'))),
+        h('tbody', null, ...F.ind.slice().sort((a, b) => a.nome.localeCompare(b.nome) || a.data.localeCompare(b.data)).map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', null, x.tipo), h('td', { class: 'num' }, dataBr(x.data)), h('td', { class: 'small' }, x.detalhe), h('td', { class: 'r num' }, fmtMoeda(x.valor)), h('td', null, h('span', { class: 'pill ' + (x.status === 'liberado' ? 'green' : 'amber') }, x.status === 'liberado' ? 'Liberado' : 'A validar'))))),
+        h('tfoot', null, h('tr', null, h('td', { colspan: 4 }, h('b', null, `Feriados ${fmtMoeda(tot('Feriado trabalhado'))} · Domingos ${fmtMoeda(tot('Domingos consecutivos'))}`)), h('td', { class: 'r num' }, h('b', null, fmtMoeda(tot('Feriado trabalhado') + tot('Domingos consecutivos')))), h('td'))))));
+  }
+  // ---------------------------------------------------------------- funcionários (o que vai para a folha)
+  function telaFunc(lst) {
+    const hh = (m) => (m ? fmtHora(m) : '');
+    return h('div', { class: 'tcard nftab', style: { marginTop: '14px' } }, h('table', { class: 'tbl res' },
+      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Cargo'), h('th', { class: 'r' }, 'HE 100%'), h('th', { class: 'r' }, 'Saldo positivo'), h('th', { class: 'r' }, 'Adic. noturno'), h('th', { class: 'r' }, 'Feriados'), h('th', { class: 'r' }, 'Ind. feriados'), h('th', { class: 'r' }, 'Pares de domingos'), h('th', { class: 'r' }, 'Ind. domingos'))),
+      h('tbody', null, ...lst.map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', { class: 'small' }, x.cargo), h('td', { class: 'r num' }, hh(x.ex100)), h('td', { class: 'r num' }, hh(x.saldo)), h('td', { class: 'r num' }, hh(x.not)),
+        h('td', { class: 'r num' }, x.feriados || ''), h('td', { class: 'r num' }, x.indFer ? fmtMoeda(x.indFer) : ''), h('td', { class: 'r num' }, x.domPares || ''), h('td', { class: 'r num' }, x.indDom ? fmtMoeda(x.indDom) : ''))))));
+  }
+  // ---------------------------------------------------------------- funcionárias (regra dos domingos)
+  function telaMulheres() {
+    const pessoas = []; const vistos = new Set();
+    for (const c of F.cartoes) { const fk = chaveFunc(c); if (vistos.has(fk)) continue; vistos.add(fk); pessoas.push({ fk, nome: c.nome, cargo: c.funcao }); }
+    pessoas.sort((a, b) => a.nome.localeCompare(b.nome));
+    const marca = async (fk, v) => { cad.funcionarias[fk] = v; await salvarCadastro(); await reprocessar(true); };
+    return h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', null, 'Funcionárias'), h('p', { class: 'small muted' }, 'A regra dos domingos vale para as funcionárias. Marque uma vez: o apura. lembra nos próximos meses.'),
+      ...pessoas.map((p) => { const v = cad.funcionarias[p.fk]; return h('div', { class: 'ptmul' }, h('div', null, h('b', null, p.nome), h('small', { class: 'muted' }, p.cargo)),
+        h('div', { class: 'seg' }, h('button', { type: 'button', class: v === true ? 'on' : '', onclick: () => marca(p.fk, true) }, 'Funcionária'), h('button', { type: 'button', class: v === false ? 'on' : '', onclick: () => marca(p.fk, false) }, 'Funcionário'))); }));
+  }
+  // ---------------------------------------------------------------- liberar e Excel
+  async function liberar() {
+    const imp = impeditivasAbertas().length;
+    if (imp) { toast(`Ainda há ${imp} pendência(s) impeditiva(s). Trate-as antes de liberar.`); F.aba = 'pend'; F.filtro = 'abertas'; desenha(); return; }
+    if (!(await confirmar({ titulo: 'Validar e liberar a planilha?', texto: 'As indenizações de feriados e domingos ficam validadas e o fechamento é concluído. Você ainda pode reabrir e ajustar depois.', ok: 'Validar e liberar' }))) return;
+    for (const x of F.ind) x.status = 'liberado';
+    for (const o of F.oc) if (!o.impeditiva && o.status === 'pendente') { o.status = 'liberado'; o.hist = [...(o.hist || []), { quando: new Date().toISOString(), quem, status: 'liberado', just: 'liberado na validação da planilha' }]; }
+    const reg = await salvar('concluida');
+    await store.registrar?.(emp.id, 'ponto', 'Ponto validado e liberado', { texto: `${consolidado().length} funcionário(s) · indenizações ${fmtMoeda(F.ind.reduce((s, x) => s + x.valor, 0))}` }).catch(() => {});
+    toast('Planilha liberada.'); abrirDemo(reg);
+  }
+  function excel() {
+    if (impeditivasAbertas().length) { toast('Resolva as pendências impeditivas para gerar o Excel.'); return; }
+    const lst = consolidado(); const H = (m) => (m ? { v: m / 1440, s: 'hora' } : '');
+    const n = lst.length; const totInd = F.ind.reduce((s, x) => s + x.valor, 0);
+    const nomeAba = (emp.estabelecimento && !/matriz/i.test(emp.estabelecimento) ? emp.estabelecimento : emp.razao).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
+    const resumo = { nome: 'Resumo geral', titulo: `Auditoria de ponto · fechamento ${F.cartoes[0] ? dataBr(F.cartoes[0].ini) + ' a ' + dataBr(F.cartoes[0].fim) : compBarra(S.comp)}`,
+      colunas: [{ titulo: 'Empresa', largura: 36 }, { titulo: 'Funcionários', tipo: 'numero', largura: 12 }, { titulo: 'HE 100%', tipo: 'hora', largura: 11 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 },
+        { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Pares de domingos', tipo: 'numero', largura: 12 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Total das indenizações', tipo: 'moeda', largura: 15 }, { titulo: 'Status da auditoria', largura: 18 }],
+      linhas: [[emp.razao + (emp.estabelecimento ? ' · ' + emp.estabelecimento : ''), n, H(lst.reduce((s, x) => s + x.ex100, 0)), H(lst.reduce((s, x) => s + x.saldo, 0)), H(lst.reduce((s, x) => s + x.not, 0)),
+        lst.reduce((s, x) => s + x.feriados, 0), lst.reduce((s, x) => s + x.indFer, 0), lst.reduce((s, x) => s + x.domPares, 0), lst.reduce((s, x) => s + x.indDom, 0), totInd, F.status === 'concluida' ? 'Validada e liberada' : 'Em auditoria']] };
+    const aba = { nome: nomeAba, titulo: `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)}`,
+      colunas: [{ titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 26 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 }, { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Domingos consecutivos (pares)', tipo: 'numero', largura: 14 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }],
+      linhas: [...lst.map((x) => [x.nome, x.cargo, H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '']),
+        ...(n ? [['Total', '', ...['C', 'D', 'E'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'totalhora' })), ...['F', 'G', 'H', 'I'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'total' }))]] : [])] };
+    const det = { nome: 'Detalhamento indenizações', titulo: 'De onde vem cada valor',
+      colunas: [{ titulo: 'Empresa', largura: 30 }, { titulo: 'Funcionário', largura: 32 }, { titulo: 'Tipo', largura: 22 }, { titulo: 'Data', largura: 11 }, { titulo: 'Quantidade', tipo: 'numero', largura: 10 }, { titulo: 'Detalhe', largura: 46 }, { titulo: 'Valor', tipo: 'moeda', largura: 12 }, { titulo: 'Status', largura: 12 }],
+      linhas: F.ind.map((x) => [emp.razao, x.nome, x.tipo, dataBr(x.data), x.qtd, x.detalhe, x.valor, x.status === 'liberado' ? 'Liberado' : 'A validar']) };
+    const pend = { nome: 'Pendências', titulo: 'Inconsistências, justificativas e status',
+      colunas: [{ titulo: 'Empresa', largura: 30 }, { titulo: 'Funcionário', largura: 32 }, { titulo: 'Cargo', largura: 24 }, { titulo: 'Data', largura: 11 }, { titulo: 'Ocorrência', largura: 24 }, { titulo: 'Impeditiva', largura: 10 }, { titulo: 'Descrição', largura: 50 }, { titulo: 'No cartão', largura: 26 }, { titulo: 'Status', largura: 12 }, { titulo: 'Justificativa', largura: 40 }],
+      linhas: F.oc.map((o) => [emp.razao, o.nome, o.cargo || '', o.data ? dataBr(o.data) : '', o.tipo, o.impeditiva ? 'Sim' : 'Não', o.desc, o.info || '', STATUS[o.status][0], o.just || '']) };
+    baixar(gerarXlsx([resumo, aba, det, pend], 'apura.'), `Ponto ${compBarra(S.comp).replace('/', '-')} ${emp.razao.slice(0, 30)}.xlsx`.replace(/[^\p{L}\p{N} ._-]/gu, ''));
+  }
+
+  if (F.tela === 'trabalho') await desenha(); else await entrada();
+  void paraMin;
+  return raiz;
+}

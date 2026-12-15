@@ -10,6 +10,7 @@ import { abrirRelatorio } from './views/relatorio.js';
 import { viewMestre, abrirSuporte } from './views/mestre.js';
 import { viewSped as telaSped } from './views/sped.js';
 import { viewNfse as telaNfse } from './views/nfse.js';
+import { viewPonto as telaPonto } from './views/ponto.js';
 import { viewPreenchimento } from './views/preenchimento.js';
 import { viewAuditoria as telaAuditoria } from './views/auditoria.js';
 import { viewContrib as telaContrib } from './views/contrib.js';
@@ -406,7 +407,7 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
-  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Ajuste de ponto' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
@@ -1112,19 +1113,22 @@ async function desenhaView() {
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
-    if (['fronteira', 'sped', 'contrib', 'auditoria', 'nfse', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
+    if (['fronteira', 'sped', 'contrib', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
 }
 // resumo do CNPJ: valores desta empresa, fechamento, pendências e atividades
-// DP: Ajuste de ponto chega com o prompt do responsável pelo DP
-function viewPonto() {
-  return h('div', null, cabecalho('Ajuste de ponto', 'Importa o relatório do sistema de ponto, aponta os erros e devolve o PDF e o Excel no modelo pedido.'),
-    h('div', { class: 'card emconst' }, h('div', { class: 'eci' }, icon('clock', 22)), h('b', null, 'Em construção'), h('p', { class: 'small muted' }, 'Este módulo está sendo montado conforme o modelo do Departamento Pessoal. Chega numa próxima atualização.')));
-}
+// DP: Auditoria de ponto (Secullum)
+const viewPonto = () => telaPonto({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [seletorComp(desenhaView), ...ac]), abrir: (id, view) => abrirEmpresa(id, view) });
 function viewResumoDp() {
   const e = S.empresa;
-  return h('div', null, cabecalho(e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · CNPJ ${fmtCNPJ(e.cnpj)} · Departamento Pessoal`),
-    h('div', { class: 'card clic', onclick: () => irPara('ponto') }, h('div', { class: 'chead' }, h('div', null, h('h3', null, 'Ajuste de ponto'), h('div', { class: 'small muted' }, 'Em construção')), h('span', { class: 'pill gray' }, 'Em breve'))));
+  const box = h('div', { class: 'card clic', id: 'dp-ponto', onclick: () => irPara('ponto') }, h('div', { class: 'chead' }, h('div', null, h('h3', null, 'Auditoria de ponto'), h('div', { class: 'small muted' }, `Fechamento de ${compLonga(S.comp)} (21 a 20)`)), h('span', { class: 'pill gray' }, 'Carregando…')));
+  S.store.faturas(e.id, S.comp + '-01').then((l) => {
+    const a = l.find((x) => x.dados?.modulo === 'ponto'); const r = a?.resultado || {};
+    const [t, c] = !a ? ['Não iniciado', 'gray'] : a.status === 'concluida' ? ['Liberado', 'green'] : r.impeditivas ? [`${r.impeditivas} impeditiva(s)`, 'red'] : ['Em auditoria', 'amber'];
+    box.querySelector('.pill').replaceWith(h('span', { class: 'pill ' + c }, t));
+    if (a) box.append(h('div', { class: 'small', style: { marginTop: '8px' } }, `${r.funcionarios || 0} funcionário(s) · indenizações ${fmtMoeda(r.indenizacoes || 0)}`));
+  }).catch(() => {});
+  return h('div', null, cabecalho(e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · CNPJ ${fmtCNPJ(e.cnpj)} · Departamento Pessoal`, [seletorComp(desenhaView)]), box);
 }
 async function viewResumo(D) {
   const e = S.empresa;
@@ -1225,7 +1229,7 @@ function cardFechamento(f) {
 
 const viewFronteira = () => telaFronteira({ S, abrir: (id, view) => abrirEmpresa(id, view) });
 const viewSped = () => telaSped({ S, abrir: (id, view) => abrirEmpresa(id, view), cabecalho });
-const viewNfse = () => telaNfse({ S, abrir: (id, view) => abrirEmpresa(id, view) });
+const viewNfse = () => telaNfse({ S, abrir: (id, view) => abrirEmpresa(id, view), cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [seletorComp(desenhaView), ...ac]) });
 const viewAuditoria = () => telaAuditoria({ S, abrir: (id, view) => abrirEmpresa(id, view), cabecalho, seletorComp: () => seletorComp(desenhaView) });
 const viewContrib = () => telaContrib({ S, abrir: (id, view) => abrirEmpresa(id, view), cabecalho });
 

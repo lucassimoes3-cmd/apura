@@ -2,7 +2,8 @@
 import { botaoCapturadas, xmlsCapturados } from './captura.js';
 import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, compSoma, confirmar } from '../ui.js';
 import { textoDoPdf, lerZip } from '../fiscal/leitura.js';
-import { lerXmlNfse, lerDanfse, alertas, resumoGuias, csrfDe, totalRet } from '../fiscal/nfse.js';
+import { lerXmlNfse, lerDanfse, alertas, resumoGuias, csrfDe, totalRet, normalizarRetencoes } from '../fiscal/nfse.js';
+import { landingModulo, demonstrativo } from './modulo.js';
 import { abrirModal } from './fronteira.js';
 import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
@@ -29,7 +30,7 @@ function linhasPdf(paginas) {
   return out;
 }
 
-export async function viewNfse({ S, abrir: abrirEmp }) {
+export async function viewNfse({ S, abrir: abrirEmp, cabecalho }) {
   const store = S.store; const emp = S.empresa;
   const k = `${emp.id}|${S.comp}`;
   const F = ESTADOS[k] || (ESTADOS[k] = { aba: 'tomada', notas: [], erros: [], filtro: 'todas' });
@@ -38,10 +39,26 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
   if (!F.carregado) {
     F.carregado = true;
     const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'nfse' && !a.resultado?.semMovimento);
-    if (salvo) { F.apId = salvo.id; F.salvoEm = salvo.atualizado_em; if (!F.notas.length && salvo.dados.notas?.length) { F.notas = salvo.dados.notas; F.aba = F.notas.some((x) => x.tipo === 'tomada') ? 'tomada' : 'prestada'; } }
+    if (salvo) { F.apId = salvo.id; F.salvoEm = salvo.atualizado_em; if (!F.notas.length && salvo.dados.notas?.length) { F.notas = salvo.dados.notas.map(normalizarRetencoes); F.aba = F.notas.some((x) => x.tipo === 'tomada') ? 'tomada' : 'prestada'; } }
   }
   const raiz = h('div');
-  const redesenha = () => raiz.replaceChildren(...tela().filter(Boolean));
+  // entrada: lista das competências feitas (com demonstrativo); o trabalho abre ao escolher a competência
+  const avulso = !!emp.avulso;
+  if (avulso || S.nfseAuto === emp.id || S.nfseTrabalho || F.notas.length || F.tela === 'trabalho') F.tela = 'trabalho'; else F.tela = F.tela || 'lista';
+  S.nfseTrabalho = false;
+  const redesenha = () => { if (F.tela !== 'trabalho') return; raiz.replaceChildren(...tela().filter(Boolean)); };
+  async function entrada() {
+    F.tela = 'lista';
+    const el = await landingModulo({ S, modulo: 'nfse', titulo: 'NFS-e', sub: 'Notas de serviço do padrão nacional: ISS, retenções federais e EFD-Reinf. Cada competência concluída fica aqui com o demonstrativo.', cabecalho: cabecalho || ((t, sb, ac) => h('div', { class: 'phead' }, h('div', null, h('h1', null, t), h('div', { class: 'sub' }, sb)), h('div', { class: 'pacts' }, ...(ac || [])))),
+      novo: () => { F.tela = 'trabalho'; redesenha(); }, abrir: (reg) => abrirDemo(reg), vazio: 'Nenhuma competência de NFS-e concluída nesta empresa.' });
+    raiz.replaceChildren(el);
+  }
+  function abrirDemo(reg) {
+    F.tela = 'demo';
+    const comp = String(reg.competencia).slice(0, 7);
+    const continuar = () => { if (comp === S.comp) { F.tela = 'trabalho'; redesenha(); } else { S.comp = comp; S.nfseTrabalho = true; abrirEmp?.(emp.id, 'nfse'); } };
+    raiz.replaceChildren(h('div', { class: 'vin' }, demonstrativo({ emp, comp, modulo: 'NFS-e', reg, voltar: entrada, continuar })));
+  }
   const tipoDe = (x) => (x.prest.cnpj === emp.cnpj ? 'prestada' : x.toma.cnpj === emp.cnpj ? 'tomada' : (x.prest.cnpj.slice(0, 8) === emp.cnpj.slice(0, 8) ? 'prestada' : 'tomada'));
   const daAba = () => F.notas.filter((x) => x.tipo === F.aba);
 
@@ -49,12 +66,12 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
     const nT = F.notas.filter((x) => x.tipo === 'tomada').length, nP = F.notas.filter((x) => x.tipo === 'prestada').length;
     const nV = varredura(F.notas).length;
     const aba = (k2, t) => h('button', { class: F.aba === k2 ? 'on' : '', id: 'nf-' + k2, onclick: () => { F.aba = k2; redesenha(); } }, t);
-    const cab = h('div', { class: 'head' }, h('div', null, h('h1', null, 'NFS-e · ' + compLonga(S.comp)), h('div', { class: 'sub' }, 'Notas de serviço do padrão nacional: ISS, retenções federais e IBS/CBS.',
+    const cab = h('div', { class: 'head' }, h('div', null, avulso ? null : h('button', { class: 'btn ghost sm nfvolta', onclick: entrada }, '← Competências'), h('h1', null, 'NFS-e · ' + compLonga(S.comp)), h('div', { class: 'sub' }, 'Notas de serviço do padrão nacional: ISS, retenções federais e IBS/CBS.',
       F.salvoEm ? h('span', { class: 'small', style: { marginLeft: '10px', color: 'var(--mut2)' } }, 'Resumo salvo em ' + new Date(F.salvoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : null)),
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
         F.notas.length && !travada ? h('button', { class: 'btn ghost sm', id: 'nf-recomecar', title: 'Descartar as notas importadas e começar de novo', onclick: recomecar }, '↺ Recomeçar') : null,
         h('div', { class: 'seg' }, aba('tomada', `Tomadas (${nT})`), aba('prestada', `Prestadas (${nP})`), aba('varredura', nV ? `Varredura (${nV})` : 'Varredura'), aba('reinf', 'EFD-Reinf'))));
-    if (F.aba === 'varredura' || F.aba === 'reinf') return [cab, F.aba === 'varredura' ? telaVarredura() : telaReinf()];
+    if (F.aba === 'varredura' || F.aba === 'reinf') return [cab, painel(), F.aba === 'varredura' ? telaVarredura() : telaReinf()];
     const inp = h('input', { type: 'file', multiple: true, accept: '.xml,.pdf,.zip', style: { display: 'none' }, onchange: () => importar(inp.files) });
     const drop = travada ? h('div', { class: 'msg info slim' }, h('b', null, 'Competência fechada. '), 'Para importar notas, destrave no Resumo da empresa.') : h('div', { class: 'drop slim2 so-pc', tabindex: '0', onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
       ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); importar(e.dataTransfer.files); } },
@@ -62,11 +79,11 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
     const lst = daAba();
     const erros = F.erros.length ? h('details', { class: 'small', style: { margin: '8px 0' } }, h('summary', { style: { color: 'var(--red)', cursor: 'pointer' } }, `${F.erros.length} arquivo(s) não lido(s)`), ...F.erros.map((e) => h('div', { class: 'muted' }, e))) : null;
     const usar = !travada ? botaoCapturadas({ S, emp, comp: S.comp, tipos: ['nfse_prest', 'nfse_tom'], receber: (fs) => importar(fs), rotulo: 'Usar NFS-e capturadas' }) : null;
-    if (!lst.length) return [cab, drop, usar, erros, h('div', { class: 'card allok', style: { marginTop: '14px' } }, F.notas.length ? `Nenhuma nota ${F.aba} importada.` : 'Importe as notas para ver ISS, retenções e alertas.')];
-    return [cab, drop, usar, erros, tabela(lst), resumo(lst),
+    if (!lst.length) return [cab, F.notas.length ? painel() : null, drop, usar, erros, h('div', { class: 'card allok', style: { marginTop: '14px' } }, F.notas.length ? `Nenhuma nota ${F.aba} importada.` : 'Importe as notas para ver ISS, retenções e alertas.')];
+    return [cab, painel(), drop, usar, erros, tabela(lst), resumo(lst),
       h('div', { class: 'acts-end sticky' }, h('button', { class: 'btn ghost', onclick: excel }, 'Excel (notas e guias)'),
         F.apId && F.notas.some((x) => x.tipo === 'tomada') ? h('button', { class: 'btn ghost so-pc', id: 'nf-lembrar', title: 'Cadastrar as guias deste mês como atividades recorrentes', onclick: lembrarTodoMes }, 'Lembrar todo mês') : null,
-        travada ? null : h('button', { class: 'btn primary so-pc', id: 'nf-salvar', disabled: !!F.salvando, onclick: salvarResumo }, F.salvando ? 'Salvando…' : F.apId ? 'Atualizar resumo do mês' : 'Salvar resumo do mês'))];
+        travada ? null : h('button', { class: 'btn primary so-pc', id: 'nf-salvar', disabled: !!F.salvando, onclick: salvarResumo }, F.salvando ? 'Salvando…' : F.apId ? 'Atualizar e ver o demonstrativo' : 'Concluir competência'))];
   }
 
   async function importar(files) {
@@ -109,33 +126,57 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
       `Retenções federais: ${fmtMoeda(csrfDe(x) + x.irrf + x.inss)}`, ...(at.length ? at.map((a) => '⚠ ' + a.titulo) : ['Sem alertas'])].join('\n');
     return h('span', { class: 'dot ' + cor, title: resumoTxt });
   }
+  // painel do mês (padrão do Fronteira): o que entrou, o que foi retido e o que falta reter
+  function painel() {
+    const tom = F.notas.filter((x) => x.tipo === 'tomada'), pre = F.notas.filter((x) => x.tipo !== 'tomada');
+    const soma = (l, f) => r2(l.reduce((t, x) => t + (f(x) || 0), 0));
+    const issRet = soma(tom, (x) => (x.issRetido ? x.vISS : 0));
+    const fed = soma(tom, (x) => csrfDe(x) + x.irrf + x.inss);
+    const vr = varredura(F.notas); const falta = r2(vr.reduce((t, r) => t + r.falta.reduce((a, f) => a + f.valor, 0), 0));
+    const card = (cls, rot, val, sub, onclick) => h('div', { class: 'nfk ' + cls + (onclick ? ' clic' : ''), onclick }, h('small', null, rot), h('b', null, val), h('em', null, sub));
+    return h('div', { class: 'nfks' },
+      card('', 'Notas tomadas', fmtMoeda(soma(tom, (x) => x.vServ)), `${tom.length} nota${tom.length === 1 ? '' : 's'}`, () => { F.aba = 'tomada'; redesenha(); }),
+      card('', 'Notas prestadas', fmtMoeda(soma(pre, (x) => x.vServ)), `${pre.length} nota${pre.length === 1 ? '' : 's'}`, () => { F.aba = 'prestada'; redesenha(); }),
+      card('', 'ISS retido a recolher', fmtMoeda(issRet), 'guia do município'),
+      card('', 'Federais retidos', fmtMoeda(fed), 'DARF 5952 · 1708 · INSS na Reinf', () => { F.aba = 'reinf'; redesenha(); }),
+      card(vr.length ? 'alerta' : 'ok', 'Retenção faltando', vr.length ? fmtMoeda(falta) : 'Nenhuma', vr.length ? `${vr.length} nota${vr.length === 1 ? '' : 's'} para conferir` : 'tudo conferido', () => { F.aba = 'varredura'; redesenha(); }));
+  }
   function tabela(lst) {
     const outro = F.aba === 'tomada' ? 'prest' : 'toma';
-    return h('div', { class: 'tcard', style: { marginTop: '14px' } }, h('table', { class: 'tbl res', 'data-ord': 'nfse-notas' },
-      h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Nº'), h('th', null, F.aba === 'tomada' ? 'Prestador' : 'Tomador'), h('th', null, 'Serviço'), h('th', null, 'Compet.'),
-        h('th', { class: 'r' }, 'Valor'), h('th', { class: 'r' }, 'ISS'), h('th', { class: 'r' }, 'Ret. federais'), h('th', { class: 'r' }, 'Líquido'))),
+    return h('div', { class: 'tcard nftab', style: { marginTop: '14px' } }, h('table', { class: 'tbl res', 'data-ord': 'nfse-notas' },
+      h('colgroup', null, h('col', { style: { width: '22px' } }), h('col', { style: { width: '96px' } }), h('col'), h('col', { style: { width: '24%' } }), h('col', { style: { width: '112px' } }), h('col', { style: { width: '100px' } }), h('col', { style: { width: '108px' } }), h('col', { style: { width: '112px' } })),
+      h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Nº'), h('th', null, F.aba === 'tomada' ? 'Prestador' : 'Tomador'), h('th', null, 'Serviço'),
+        h('th', { class: 'r' }, 'Valor'), h('th', { class: 'r' }, 'ISS'), h('th', { class: 'r' }, 'Retido (fed.)'), h('th', { class: 'r' }, 'Líquido'))),
       h('tbody', null, ...lst.sort((a, b) => (a.competencia || '').localeCompare(b.competencia || '') || Number(a.numero) - Number(b.numero)).map((x) => h('tr', { class: 'clic', onclick: () => detalhe(x) },
-        h('td', null, bolinha(x)), h('td', { class: 'num' }, h('b', null, x.numero)),
-        h('td', null, h('div', { class: 'pn' }, x[outro].nome || fmtCNPJ(x[outro].cnpj)), h('div', { class: 'small muted' }, x.prest.sn && F.aba === 'tomada' ? `${x.prest.mun || ''} · ${x.prest.sn}` : '')),
-        h('td', null, h('div', { class: 'pn', style: { maxWidth: '260px' }, title: x.servico || x.descricao || '' }, `${x.subitem} · ${servCurto(x)}`)),
-        h('td', { class: 'num' }, x.competencia ? `${x.competencia.slice(5, 7)}/${x.competencia.slice(0, 4)}` : '—'),
+        h('td', null, bolinha(x)), h('td', { class: 'num nfn' }, h('b', null, x.numero), h('small', null, fmtData(x.emissao || x.competencia))),
+        h('td', null, h('div', { class: 'pn' }, x[outro].nome || fmtCNPJ(x[outro].cnpj)), h('div', { class: 'small muted pn' }, F.aba === 'tomada' ? [x.prest.mun, x.prest.sn].filter(Boolean).join(' · ') : fmtCNPJ(x.toma.cnpj))),
+        h('td', null, h('div', { class: 'pn', title: x.servico || x.descricao || '' }, `${x.subitem} · ${servCurto(x)}`)),
         h('td', { class: 'r num' }, fmtMoeda(x.vServ)), h('td', { class: 'r num' }, fmtMoeda(x.vISS), x.issRetido ? h('div', { class: 'small', style: { color: 'var(--blue)' } }, 'retido') : null),
-        h('td', { class: 'r num' }, fmtMoeda(r2(csrfDe(x) + x.irrf + x.inss))), h('td', { class: 'r num' }, fmtMoeda(x.vLiq || x.vServ - totalRet(x))))))));
+        h('td', { class: 'r num' }, fmtMoeda(r2(csrfDe(x) + x.irrf + x.inss))), h('td', { class: 'r num' }, h('b', null, fmtMoeda(x.vLiq || x.vServ - totalRet(x)))))))));
   }
+  const RET_PC = { 0: 'PIS/COFINS/CSLL não retidos', 1: 'PIS/COFINS retidos', 2: 'PIS/COFINS não retidos', 3: 'PIS/COFINS/CSLL retidos', 4: 'PIS/COFINS retidos, CSLL não retida', 5: 'PIS retido, COFINS/CSLL não retidos', 6: 'COFINS retida, PIS/CSLL não retidos', 7: 'COFINS/CSLL retidos, PIS não retido', 8: 'CSLL retida, PIS/COFINS não retidos', 9: 'PIS/CSLL retidos, COFINS não retida' };
   function detalhe(x) {
     const A = alertasDe(x);
-    const kv = (k2, v) => h('div', { class: 'kv' }, h('span', null, k2), h('b', null, v));
-    abrirModal(`NFS-e ${x.numero} · ${F.aba === 'tomada' ? x.prest.nome : x.toma.nome}`, [
-      ...A.map((a) => h('div', { class: 'msg slim ' + (a.nivel === 'atencao' ? 'warn' : 'info') }, h('b', null, a.titulo + ': '), a.texto, h('div', { class: 'small', style: { marginTop: '3px', opacity: '.8' } }, a.base))),
-      h('div', { class: 'pgrid', style: { marginTop: '6px' } },
-        h('div', null, kv('Prestador', `${x.prest.nome} · ${fmtCNPJ(x.prest.cnpj)}`), kv('Município do prestador', x.prest.mun || '—'), kv('Simples Nacional', x.prest.sn || '—'),
-          kv('Tomador', `${x.toma.nome} · ${fmtCNPJ(x.toma.cnpj)}`), kv('Competência', fmtData(x.competencia)), kv('Emissão', fmtData(x.emissao))),
-        h('div', null, kv('Serviço', `${x.cTribNac} · ${x.servico}`), kv('Local da prestação', x.locPrest.nome || '—'), kv('Incidência do ISS', `${x.locIncid.nome || '—'} · ${x.tribISS}`),
-          kv('Valor / Base', `${fmtMoeda(x.vServ)} / ${fmtMoeda(x.vBC)}`), kv('ISS', `${fmtMoeda(x.vISS)} (${x.aliq || 0}%) · ${x.issRetido ? 'retido' : 'não retido'}`),
-          kv('IRRF · INSS · PIS/COFINS/CSLL', `${fmtMoeda(x.irrf)} · ${fmtMoeda(x.inss)} · ${fmtMoeda(csrfDe(x))}`), kv('Líquido', fmtMoeda(x.vLiq)),
-          x.ibscbs ? kv('IBS / CBS', `${fmtMoeda(x.ibscbs.ibs)} / ${fmtMoeda(x.ibscbs.cbs)}`) : null)),
-      x.descricao ? h('div', { class: 'small muted', style: { marginTop: '10px' } }, x.descricao) : null,
-      h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'Chave: ' + x.chave)], [], true);
+    const tomada = x.tipo === 'tomada';
+    const lin = (k2, v, forte) => { const din = /^R\$/.test(String(v)) ? ' din' : ''; return h('div', { class: 'nfl' }, h('span', null, k2), forte ? h('b', { class: din.trim() }, v) : h('span', { class: 'v' + din }, v)); };
+    const bloco = (titulo, ...linhas) => h('div', { class: 'nfb' }, h('h4', null, titulo), ...linhas.filter(Boolean));
+    const retFed = r2(csrfDe(x) + x.irrf + x.inss);
+    const corpo = [
+      h('div', { class: 'nfhero' },
+        h('div', null, h('small', null, `NFS-e ${tomada ? 'tomada' : 'prestada'} · competência ${x.competencia ? x.competencia.slice(5, 7) + '/' + x.competencia.slice(0, 4) : '—'}`), h('h3', null, `Nº ${x.numero}`), h('div', { class: 'nfquem' }, tomada ? x.prest.nome : x.toma.nome)),
+        h('div', { class: 'nfval' }, h('small', null, 'Valor do serviço'), h('b', null, fmtMoeda(x.vServ)), h('small', null, `Líquido ${fmtMoeda(x.vLiq || x.vServ - totalRet(x))}`))),
+      h('div', { class: 'nfgrid' },
+        bloco('Identificação', lin('Prestador', `${x.prest.nome} · ${fmtCNPJ(x.prest.cnpj)}`), lin('Município do prestador', x.prest.mun || '—'), lin('Simples Nacional', x.prest.sn || '—'), lin('Tomador', `${x.toma.nome} · ${fmtCNPJ(x.toma.cnpj)}`), lin('Emissão', fmtData(x.emissao))),
+        bloco('Serviço', lin('Código', `${x.cTribNac || x.subitem}`), h('div', { class: 'nftxt' }, x.servico || servCurto(x)), lin('Local da prestação', x.locPrest.nome || '—'), lin('Incidência do ISS', `${x.locIncid.nome || '—'}${x.tribISS ? ' · ' + x.tribISS : ''}`)),
+        bloco('Valores', lin('Valor do serviço', fmtMoeda(x.vServ)), x.vDesc ? lin('Desconto', fmtMoeda(x.vDesc)) : null, lin('Base de cálculo do ISS', fmtMoeda(x.vBC)), lin('ISS', `${fmtMoeda(x.vISS)} · ${x.aliq || 0}% · ${x.issRetido ? 'retido pelo tomador' : 'não retido'}`), lin('Valor líquido', fmtMoeda(x.vLiq || x.vServ - totalRet(x)), true)),
+        bloco('Retenções (tributação federal)', lin('IRRF', fmtMoeda(x.irrf)), lin('Contribuição previdenciária retida', fmtMoeda(x.inss)), lin('Contribuições sociais retidas', fmtMoeda(csrfDe(x))),
+          x.tpRetPisCofins !== undefined && x.tpRetPisCofins !== '' ? h('div', { class: 'small muted' }, RET_PC[x.tpRetPisCofins] || '') : null, lin('Total retido (federal)', fmtMoeda(retFed), true)),
+        x.pisProprio || x.cofinsProprio || x.ibscbs ? bloco('Informativos (não são retenção)', x.pisProprio ? lin('PIS – débito da apuração própria', fmtMoeda(x.pisProprio)) : null, x.cofinsProprio ? lin('COFINS – débito da apuração própria', fmtMoeda(x.cofinsProprio)) : null,
+          x.ibscbs ? lin('IBS / CBS destacados', `${fmtMoeda(x.ibscbs.ibs)} / ${fmtMoeda(x.ibscbs.cbs)}`) : null, x.ibscbs ? h('div', { class: 'small muted' }, 'Em 2026 os valores de IBS e CBS são informativos (fase de teste).') : null) : null),
+      ...(A.length ? [h('div', { class: 'nfal' }, h('h4', null, 'Pontos de atenção'), ...A.map((a) => h('div', { class: 'msg slim ' + (a.nivel === 'atencao' ? 'warn' : 'info') }, h('b', null, a.titulo + ': '), a.texto, h('div', { class: 'small', style: { marginTop: '3px', opacity: '.8' } }, a.base))))] : []),
+      x.descricao ? h('div', { class: 'nfdesc' }, h('h4', null, 'Descrição na nota'), h('p', null, x.descricao)) : null,
+      h('div', { class: 'small muted nfch' }, 'Chave de acesso: ' + x.chave)];
+    abrirModal(`NFS-e nº ${x.numero}`, corpo.filter(Boolean), [], true);
   }
   function resumo(lst) {
     const R = resumoGuias(lst, F.aba);
@@ -217,7 +258,7 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
       const issRet = r2(R.iss.reduce((t, i) => t + i.v, 0));
       const prest = F.notas.filter((x) => x.tipo !== 'tomada');
       const resultado = { valorPrestadas: r2(prest.reduce((t, x) => t + (x.vServ || 0), 0)), valorTomadas: r2(tom.reduce((t, x) => t + (x.vServ || 0), 0)), tomadas: tom.length, prestadas: F.notas.length - tom.length, issRetido: issRet, csrf: R.csrf, irrf: R.irrf, inss: R.inss, varredura: varredura(F.notas).length };
-      resultado.demo = { titulo: 'NFS-e', kpis: [{ rotulo: 'Serviços prestados', valor: Math.round(resultado.valorPrestadas * 100), destaque: true }, { rotulo: 'Serviços tomados', valor: Math.round(resultado.valorTomadas * 100) }, { rotulo: 'ISS retido', valor: Math.round(issRet * 100) }, { rotulo: 'Notas', valor: F.notas.length, tipo: 'num' }], grafico: { titulo: 'Retenções', itens: [{ rotulo: 'ISS retido', valor: Math.round(issRet * 100) }, { rotulo: 'CSRF', valor: Math.round((R.csrf?.reduce ? R.csrf.reduce((t, i) => t + (i.v || 0), 0) : 0) * 100) }, { rotulo: 'IRRF', valor: Math.round((R.irrf?.reduce ? R.irrf.reduce((t, i) => t + (i.v || 0), 0) : 0) * 100) }] }, eventos: [{ texto: `${F.notas.length} nota(s) conferida(s); ${varredura(F.notas).length} alerta(s) de retenção`, quando: new Date().toISOString() }] };
+      resultado.demo = { titulo: 'NFS-e', kpis: [{ rotulo: 'Serviços tomados', valor: Math.round(resultado.valorTomadas * 100), destaque: true, sub: `${tom.length} nota(s)` }, { rotulo: 'Serviços prestados', valor: Math.round(resultado.valorPrestadas * 100), sub: `${prest.length} nota(s)` }, { rotulo: 'ISS retido a recolher', valor: Math.round(issRet * 100) }, { rotulo: 'Federais retidos', valor: Math.round(r2(R.csrf + R.irrf + R.inss) * 100), sub: 'DARF 5952 · 1708 · INSS' }, { rotulo: 'Retenção faltando', valor: varredura(F.notas).length, tipo: 'num', sub: 'notas para conferir' }], decisoes: guiasDoMes(R).map((q) => ({ texto: `${q.receita_descricao}: ${fmtMoeda(q.valor)}`, base: q.venc ? 'vence ' + fmtData(q.venc) : '' })), grafico: { titulo: 'Retenções do mês', itens: [{ rotulo: 'ISS retido', valor: Math.round(issRet * 100) }, { rotulo: 'PIS/COFINS/CSLL', valor: Math.round((R.csrf || 0) * 100) }, { rotulo: 'IRRF', valor: Math.round((R.irrf || 0) * 100) }, { rotulo: 'INSS', valor: Math.round((R.inss || 0) * 100) }] }, eventos: [{ texto: `${F.notas.length} nota(s) conferida(s); ${varredura(F.notas).length} alerta(s) de retenção`, quando: new Date().toISOString() }] };
       const ap = await store.salvarApuracao({ id: F.apId, empresa_id: emp.id, competencia: S.comp + '-01', modo: 'manual', status: 'concluida', dados: { modulo: 'nfse', notas: F.notas }, resultado });
       F.apId = ap.id; F.salvoEm = new Date().toISOString();
       // guias a pagar (DARF 5952, DARF 1708 e ISS retido por município): uma por código na competência
@@ -227,8 +268,9 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
       for (const q of quero) { const g = atuais.find((x) => x.receita === q.receita);
         await store.salvarGuia({ id: g?.id, empresa_id: emp.id, modulo: 'nfse', receita: q.receita, receita_descricao: q.receita_descricao, competencia: S.comp + '-01', numero: '', vencimento: q.venc, valor_cobrado: 0, valor_calculado: q.valor, valor_contestavel: 0, status: g?.status === 'concluida' && Math.abs(Number(g.valor_calculado) - q.valor) < 0.01 ? 'concluida' : 'aberta', apuracao_id: ap.id }); }
       await store.registrar(emp.id, 'nfse', 'Resumo da NFS-e salvo', { texto: `${tom.length} tomada(s) · ISS retido ${fmtMoeda(issRet)} · federais ${fmtMoeda(r2(R.csrf + R.irrf))}` });
-      toast(quero.length ? `Resumo salvo · ${quero.length} guia(s) nas Pendências.` : 'Resumo salvo.');
+      toast(quero.length ? `Competência concluída · ${quero.length} guia(s) nas Pendências.` : 'Competência concluída.');
       F.salvando = false; redesenha();
+      abrirDemo({ ...ap, competencia: S.comp + '-01', status: 'concluida', resultado, atualizado_em: new Date().toISOString() });
       // atividades ligadas a estas guias: marcam feitas no mês; as que ainda não existem, pergunta se cadastra como recorrentes
       if (quero.length) {
         await marcarVinculadas({ store, S, emp, modulo: 'nfse', receitas: quero.map((q) => q.receita) });
@@ -262,5 +304,6 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
       if (varredura(F.notas).length) { F.aba = 'varredura'; redesenha(); toast('Notas importadas. Confira as retenções na Varredura.'); }
     }, 50);
   } else if (S.nfseAuto === emp.id) { S.nfseAuto = null; toast('Competência fechada: destrave no Resumo da empresa para importar.'); }
+  if (F.tela === 'lista') await entrada();
   return raiz;
 }
