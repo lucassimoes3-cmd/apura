@@ -437,6 +437,41 @@ export function catalogo({ regs, tipo, emp, lembrar, doPva, add: addBase }) {
       oque: `${plural(ruins.length, 'produto', 'produtos')} com NCM fora do formato de 8 dígitos ou sem NCM.`, como: 'Correção manual necessária.',
       porque: 'O NCM correto está no XML da nota de compra ou na classificação fiscal do produto; não pode ser deduzido do TXT.', base: 'Guia Prático, registro 0200, campo 08' });
   }
+  // ---- 0200: CEST zerado/fora do formato; CEST que o PVA não encontra na tabela; código do gênero × NCM
+  {
+    const zer = [], gen = [];
+    regs.forEach((r, i) => {
+      if (r[1] !== '0200') return; const ce = (r[13] || '').trim();
+      if (ce && (!/^\d{7}$/.test(ce) || /^0+$/.test(ce))) zer.push(i);
+      const ncm = (r[8] || '').trim(); const g = (r[10] || '').trim();
+      if (/^\d{8}$/.test(ncm) && g && g !== ncm.slice(0, 2)) gen.push([i, ncm.slice(0, 2)]);
+    });
+    const pz = doPva((e) => e.reg === '0200' && (e.campo === 'CEST' || e.pos === 13 || /CEST/.test(e.msg || '')) && (/^0+$/.test((e.conteudoCampo || '').trim()) || !/^\d{7}$/.test((e.conteudoCampo || '').trim()) || zer.includes(e.linha - 1)));
+    if (zer.length || pz.length) add({ id: 'cest', faixa: 'auto', titulo: 'CEST zerado ou inválido no cadastro de produtos (0200)', pva: pz.length, _p: pz,
+      itens: cortar(zer.map((i) => ({ idx: i, texto: `${regs[i][2]} · ${regs[i][3]} · CEST "${regs[i][13]}"` }))),
+      oque: `${plural(zer.length, 'produto', 'produtos')} com o CEST preenchido com zeros ou fora do formato de 7 dígitos.`,
+      como: 'O campo CEST fica em branco, que é o correto quando o produto não tem CEST.',
+      porque: 'O campo só aceita um código que exista na tabela do CEST (Convênio ICMS 142/2018). Zeros não são código: sem CEST, o campo fica vazio.' + (pz.length && pz.length < zer.length ? ` O PVA apontou ${pz.length}; todos os ${zer.length} são corrigidos para o erro não se repetir.` : ''),
+      base: 'Guia Prático, registro 0200, campo 13; Convênio ICMS 142/2018', fix: (op) => { for (const i of zer) op.set(i, 13, ''); } });
+    const pn = doPva((e) => e.reg === '0200' && (e.campo === 'CEST' || e.pos === 13 || /CEST/.test(e.msg || '')));
+    if (pn.length) {
+      const idxs = [...new Set(pn.map((e) => e.linha - 1).filter((i) => regs[i]?.[1] === '0200'))];
+      add({ id: 'cestpva', faixa: 'escolha', titulo: 'CEST que não existe na tabela (0200)', pva: pn.length, _p: pn,
+        itens: cortar(idxs.map((i) => ({ idx: i, texto: `${regs[i][2]} · ${regs[i][3]} · NCM ${regs[i][8]} · CEST "${regs[i][13]}"` }))),
+        oque: `${plural(idxs.length, 'produto', 'produtos')} com CEST de 7 dígitos que o PVA não encontrou na tabela.`,
+        como: 'Escolha deixar o CEST em branco ou manter para corrigir o código no cadastro do produto.',
+        porque: 'Se o produto está na substituição tributária, o CEST certo depende da classificação dele no Convênio ICMS 142/2018; se não está, o campo fica em branco.',
+        base: 'Guia Prático, registro 0200, campo 13; Convênio ICMS 142/2018',
+        opcoes: [{ id: 'branco', rotulo: 'Deixar o CEST em branco', desc: 'Indicado quando o produto não é da substituição tributária.' }, { id: 'manter', rotulo: 'Manter e corrigir no cadastro', desc: 'Indicado quando o produto é da substituição tributária.' }],
+        padrao: lembrar.cestpva || 'branco', fix: (op, esc) => { if (esc === 'branco') for (const i of idxs) op.set(i, 13, ''); } });
+    }
+    const pg = doPva(pvaCampo('0200', 'COD_GEN'));
+    // só quando o PVA aponta: em vários estados o gênero diferente do NCM não gera erro
+    if (pg.length) add({ id: 'codgen', faixa: 'auto', titulo: 'Código do gênero diferente do NCM (0200)', pva: pg.length, _p: pg,
+      itens: cortar(gen.map(([i, g]) => ({ idx: i, texto: `${regs[i][2]} · NCM ${regs[i][8]} · gênero "${regs[i][10]}" → "${g}"` }))),
+      oque: `${plural(gen.length, 'produto', 'produtos')} com o código do gênero que não corresponde ao NCM.`, como: 'O COD_GEN recebe os 2 primeiros dígitos do NCM (o capítulo).',
+      porque: 'O gênero do item é o capítulo do NCM; o PVA confere os dois.', base: 'Guia Prático, registro 0200, campo 10; Tabela 4.2.1', fix: (op) => { for (const [i, g] of gen) op.set(i, 10, g); } });
+  }
   // ---- formato: valores com ponto de milhar
   {
     const its = []; regs.forEach((r, i) => { for (let k = 2; k < r.length - 1; k++) if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(r[k])) its.push([i, k]); });

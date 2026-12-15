@@ -246,14 +246,15 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
 
   // ---------------------------------------------------------------- confronto
   async function confronto(e, ns) {
-    const blocos = [];
-    const ok = (t) => h('div', { class: 'cfok' }, '✓ ', t);
-    const lista = (titulo, itens, cor = 'amber', dica = '') => h('div', { class: 'cfb ' + cor }, h('b', null, `${titulo} (${itens.length})`), dica ? h('small', null, dica) : null,
-      h('ul', null, ...itens.slice(0, 30).map((n) => h('li', null, `${CURTO[n.tipo] || ''} ${n.numero || ''} · ${n.emit_nome || n.emit || ''} · ${fmtMoeda(Number(n.valor || n.vDoc || 0))}${n.emissao ? ' · ' + fmtData(n.emissao) : ''}`)), itens.length > 30 ? h('li', { class: 'muted' }, `+ ${itens.length - 30}`) : null));
+    // cada conferência vira uma linha: { titulo, desc, st: 'ok'|'atencao'|'falta'|'erro', selo, itens, colunas, oque, acao }
+    const secs = [];
     const ativas = ns.filter((n) => n.situacao !== 'cancelada');
+    const ir = (mod) => () => { ov.remove(); abrirEmpresa(e.id, mod); };
+    const col = { num: ['Nota', (n) => `${CURTO[n.tipo] || ''} ${n.numero || ''}`.trim()], emit: ['Emitente', (n) => n.emit_nome || n.emit || ''], data: ['Data', (n) => (n.emissao ? fmtData(n.emissao) : '')], valor: ['Valor', (n) => fmtMoeda(Number(n.valor || 0)), 'r'] };
+    const padrao = [col.num, col.emit, col.data, col.valor];
     // SEFAZ × SPED Fiscal
     const txt = await store.lerArquivo(e.id, 'sped', S.comp).catch(() => null);
-    if (!txt) blocos.push(h('div', { class: 'cfb gray' }, h('b', null, 'SEFAZ × SPED Fiscal'), h('small', null, 'Importe o SPED Fiscal desta competência no módulo SPED Fiscal para confrontar.')));
+    if (!txt) secs.push({ titulo: 'SEFAZ × SPED Fiscal', desc: 'Confere se toda nota capturada foi escriturada no SPED', st: 'falta', selo: 'Falta o SPED', acao: ['Importar SPED', ir('sped')] });
     else {
       const linhas = new TextDecoder('latin1').decode(txt).split(/\r?\n/);
       const c100 = new Map(); const d100 = new Set();
@@ -261,35 +262,58 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
       const foraSped = ativas.filter((n) => n.tipo === 'nfe' && !c100.has(n.chave));
       const cancNoSped = ns.filter((n) => n.situacao === 'cancelada' && c100.has(n.chave) && !['02', '03'].includes(c100.get(n.chave)[6]));
       const cteFora = ativas.filter((n) => n.tipo === 'cte' && !d100.has(n.chave));
-      blocos.push(h('div', { class: 'cfh' }, 'SEFAZ × SPED Fiscal'));
-      blocos.push(foraSped.length ? lista('NF-e de entrada na SEFAZ e fora do SPED', foraSped, 'red', 'Possível omissão de entrada: confira e escriture.') : ok('Todas as NF-e de entrada capturadas estão no SPED.'));
-      blocos.push(cancNoSped.length ? lista('No SPED, mas cancelada na SEFAZ', cancNoSped, 'red', 'Escriture como cancelada (COD_SIT 02) ou exclua do SPED.') : ok('Nenhuma nota cancelada escriturada como normal.'));
-      blocos.push(cteFora.length ? lista('CT-e tomado fora do SPED (D100)', cteFora, 'amber', 'Frete contratado pela empresa e não escriturado: pode haver crédito.') : ok('Todos os CT-e tomados estão no SPED.'));
+      secs.push(foraSped.length ? { titulo: 'NF-e de entrada fora do SPED', desc: 'A nota existe na SEFAZ para a empresa, mas não está escriturada', st: 'erro', selo: `${foraSped.length} fora do SPED`, itens: foraSped, colunas: padrao, oque: 'Confira a entrada e escriture a nota. Nota não escriturada pode ser vista como omissão de entrada.', acao: ['Abrir o SPED Fiscal', ir('sped')] }
+        : { titulo: 'NF-e de entrada × SPED Fiscal', desc: 'Todas as NF-e de entrada capturadas estão escrituradas', st: 'ok' });
+      if (cancNoSped.length) secs.push({ titulo: 'Nota cancelada escriturada como normal', desc: 'A SEFAZ informa o cancelamento, mas no SPED a nota está como regular', st: 'erro', selo: `${cancNoSped.length} para corrigir`, itens: cancNoSped, colunas: padrao, oque: 'Escriture como cancelada (COD_SIT 02) ou retire a nota do SPED.', acao: ['Abrir o SPED Fiscal', ir('sped')] });
+      else secs.push({ titulo: 'Canceladas × SPED Fiscal', desc: 'Nenhuma nota cancelada escriturada como normal', st: 'ok' });
+      secs.push(cteFora.length ? { titulo: 'CT-e tomado fora do SPED', desc: 'Frete contratado pela empresa e não escriturado no D100', st: 'atencao', selo: `${cteFora.length} para conferir`, itens: cteFora, colunas: padrao, oque: 'Escriture o CT-e. Se o frete for tributado, pode haver crédito de ICMS.', acao: ['Abrir o SPED Fiscal', ir('sped')] }
+        : { titulo: 'CT-e tomados × SPED Fiscal', desc: 'Todos os CT-e tomados estão escriturados', st: 'ok' });
     }
     // SEFAZ × Fronteira
     const fats = await store.faturas(e.id, S.comp + '-01').catch(() => []);
     const notasFat = fats.flatMap((a) => Object.values(a.dados?.concluidos || {}).flatMap((c) => c.notas || []));
-    blocos.push(h('div', { class: 'cfh' }, 'SEFAZ × Fronteira'));
-    if (!fats.length) blocos.push(h('div', { class: 'cfb gray' }, h('small', null, 'Nenhuma fatura do Fronteira nesta competência.')));
+    if (!fats.length) secs.push({ titulo: 'SEFAZ × Fronteira', desc: 'Confere as interestaduais capturadas com a fatura da SEFAZ-PB', st: 'falta', selo: 'Sem fatura no mês', acao: ['Abrir o Fronteira', ir('fronteira')] });
     else {
       const naFat = (n) => notasFat.some((x) => String(x.numero) === String(Number(n.numero)) && (!x.cnpj || x.cnpj === n.emit_cnpj));
       const inter = ativas.filter((n) => n.tipo === 'nfe' && n.emit_uf && n.emit_uf !== (e.uf || 'PB') && !naFat(n));
       const cancFat = ns.filter((n) => n.situacao === 'cancelada' && naFat(n));
-      blocos.push(inter.length ? lista('Interestaduais capturadas e fora da fatura', inter, 'amber', 'Podem ter Fronteira a recolher fora da cobrança ou ainda não cobrada.') : ok('Todas as interestaduais capturadas estão na fatura.'));
-      blocos.push(cancFat.length ? lista('Na fatura, mas cancelada na SEFAZ', cancFat, 'red', 'Peça a revisão: nota cancelada não deve ser cobrada.') : ok('Nenhuma nota cancelada cobrada na fatura.'));
+      if (!inter.length && !cancFat.length) secs.push({ titulo: 'SEFAZ × Fronteira', desc: 'Todas as interestaduais estão na fatura e nenhuma cancelada foi cobrada', st: 'ok' });
+      if (inter.length) secs.push({ titulo: 'Interestaduais fora da fatura', desc: 'Notas de outro estado capturadas que não aparecem na cobrança da Fronteira', st: 'atencao', selo: `${inter.length} para conferir`, itens: inter, colunas: [col.num, col.emit, ['UF', (n) => n.emit_uf || ''], col.data, col.valor], oque: 'Podem ter Fronteira ainda não cobrada. Confira na próxima fatura ou no ATF.', acao: ['Abrir o Fronteira', ir('fronteira')] });
+      if (cancFat.length) secs.push({ titulo: 'Nota cancelada cobrada na fatura', desc: 'A SEFAZ informa o cancelamento, mas a nota está na cobrança', st: 'erro', selo: `${cancFat.length} para revisão`, itens: cancFat, colunas: padrao, oque: 'Peça a revisão da fatura: nota cancelada não deve ser cobrada.', acao: ['Abrir o Fronteira', ir('fronteira')] });
     }
     // NFS-e tomadas × retenções
-    const toms = ativas.filter((n) => n.tipo === 'nfse_tom').slice(0, 40);
+    const toms = ativas.filter((n) => n.tipo === 'nfse_tom').slice(0, 60);
     if (toms.length) {
       const semRet = [];
-      for (const n of toms) { const x = await store.xmlCapturado(n.id).catch(() => null); if (!x) continue; try { const nf = lerXmlNfse(x, n.chave); const v = varrerNota(nf, { emp: e }); if (v.length) semRet.push({ ...n, emit_nome: `${n.emit_nome} — sem ${v.map((r) => r.trib).join(', ')}` }); } catch { /* segue */ } }
-      blocos.push(h('div', { class: 'cfh' }, 'NFS-e tomadas × retenções'));
-      blocos.push(semRet.length ? lista('Notas que deveriam ter retenção', semRet, 'amber', 'Confira no módulo NFS-e; o que for retido vai para a EFD-Reinf.') : ok('Nenhuma NFS-e tomada sem a retenção esperada.'));
+      for (const n of toms) { const x = await store.xmlCapturado(n.id).catch(() => null); if (!x) continue; try { const nf = lerXmlNfse(x, n.chave); const v = varrerNota(nf, { emp: e }); if (v.length) semRet.push({ ...n, falta: v }); } catch { /* segue */ } }
+      secs.push(semRet.length ? { titulo: 'NFS-e tomadas sem retenção', desc: 'Serviços que costumam ter retenção na fonte, mas a nota veio sem', st: 'atencao', selo: `${semRet.length} para conferir`, itens: semRet,
+        colunas: [col.num, ['Prestador', (n) => n.emit_nome || ''], col.data, col.valor, ['Retenção esperada', (n) => n.falta.map((r) => `${r.trib} ${fmtMoeda(r.valor)}`).join(' · '), 'r']],
+        oque: 'Confirme com o prestador. O que for retido vai para a EFD-Reinf. Os valores são referência (ex.: PIS/COFINS/CSLL 4,65%, IRRF conforme o serviço).', acao: ['Abrir o módulo NFS-e', ir('nfse')] }
+        : { titulo: 'NFS-e tomadas × retenções', desc: 'Nenhuma NFS-e tomada sem a retenção esperada', st: 'ok' });
     }
     // não reconhecidas
     const nr = ns.filter((n) => n.nao_reconhecida);
-    if (nr.length) { blocos.push(h('div', { class: 'cfh' }, 'Notas não reconhecidas')); blocos.push(lista('Marcadas como não reconhecidas', nr, 'red')); }
-    const ov = h('div', { class: 'overlay', onclick: (ev) => { if (ev.target === ov) ov.remove(); } }, h('div', { class: 'modal cfmodal', id: 'cap-confronto' }, h('h3', null, `Confronto · ${nomeEmp(e)} · ${compLonga(S.comp)}`), ...blocos,
+    if (nr.length) secs.push({ titulo: 'Notas não reconhecidas', desc: 'Marcadas como "Não reconheço" (evento de operação não realizada)', st: 'erro', selo: `${nr.length}`, itens: nr, colunas: padrao, oque: 'Acompanhe: se a nota não for cancelada pelo emitente, guarde a comprovação.' });
+
+    // ---- tela
+    const tot = { ok: secs.filter((x) => x.st === 'ok').length, atencao: secs.filter((x) => x.st === 'atencao' || x.st === 'erro').reduce((t, x) => t + (x.itens?.length || 0), 0), falta: secs.filter((x) => x.st === 'falta').length };
+    const ICO = { ok: 'check', atencao: 'alerta', erro: 'alerta', falta: 'upload' };
+    const kpi = (cls, rot, val) => h('div', { class: 'cfk ' + cls }, h('small', null, rot), h('b', null, val));
+    const linha = (x) => h('div', { class: 'cfs cfs-' + x.st },
+      h('div', { class: 'cfs-top' }, h('span', { class: 'cfs-ic' }, x.st === 'ok' ? '✓' : x.st === 'falta' ? '○' : '!'),
+        h('div', { class: 'cfs-tx' }, h('b', null, x.titulo), h('small', null, x.desc)),
+        x.st === 'ok' ? h('span', { class: 'pill green' }, 'Tudo certo') : x.st === 'falta' ? (x.acao ? h('button', { class: 'btn sm', onclick: x.acao[1] }, x.acao[0]) : h('span', { class: 'pill gray' }, x.selo)) : h('span', { class: 'pill ' + (x.st === 'erro' ? 'red' : 'amber') }, x.selo)),
+      ...(x.itens?.length ? [h('div', { class: 'cfs-tab' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ...x.colunas.map((c) => h('th', { class: c[2] || '' }, c[0])))),
+        h('tbody', null, ...x.itens.slice(0, 50).map((n) => h('tr', null, ...x.colunas.map((c) => h('td', { class: c[2] || '' }, c[1](n)))))),
+        ...(x.itens.length > 50 ? [h('caption', null, `+ ${x.itens.length - 50} nota(s); baixe o .zip para ver todas`)] : []))),
+        h('div', { class: 'cfs-pe' }, h('small', null, h('b', null, 'O que fazer: '), x.oque), x.acao ? h('button', { class: 'btn sm', onclick: x.acao[1] }, x.acao[0]) : null)] : []));
+    void ICO;
+    const ordem = { erro: 0, atencao: 1, falta: 2, ok: 3 };
+    const ov = h('div', { class: 'overlay', onclick: (ev) => { if (ev.target === ov) ov.remove(); } }, h('div', { class: 'modal cfmodal', id: 'cap-confronto' },
+      h('div', { class: 'cf-cab' }, h('div', null, h('h3', null, 'Confronto das notas capturadas'), h('small', null, nomeEmp(e))), h('span', { class: 'cf-comp' }, compLonga(S.comp))),
+      h('div', { class: 'cfks' }, kpi('ok', 'Tudo certo', String(tot.ok)), kpi('at', 'Para conferir', `${tot.atencao} nota${tot.atencao === 1 ? '' : 's'}`), kpi('fa', 'Falta arquivo', String(tot.falta))),
+      ...secs.sort((a, b) => ordem[a.st] - ordem[b.st]).map(linha),
       h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: () => ov.remove() }, 'Fechar'))));
     document.body.appendChild(ov);
   }
