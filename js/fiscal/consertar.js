@@ -3,6 +3,8 @@
 // agrupa os erros em três faixas (corrijo sozinho / você escolhe / não consigo) e gera o TXT consertado.
 // Nada é alterado sem a escolha do usuário: aplicar() só executa os grupos marcados.
 
+import { catalogo, posCampo } from './consertar_catalogo.js';
+
 const L = (...c) => '|' + c.join('|') + '|';
 const c2 = (s) => { const t = String(s ?? '').trim(); if (!t) return 0; return Math.round(Number(t.replace(/\./g, '').replace(',', '.')) * 100) || 0; };
 const v2 = (n) => (n / 100).toFixed(2).replace('.', ',');
@@ -100,8 +102,10 @@ export function lerPva(paginas) {
       const conteudoCampo = pega((i) => P(i).c >= b3 && P(i).c < b4 && !i.s.startsWith('|'));
       const reg = pega((i) => P(i).c >= b4 && P(i).c < b5 && !i.s.startsWith('|'));
       const mc = campoTxt.match(/^(\d+)\s*-\s*([A-Z0-9_]+)/);
-      out.erros.push({ msg: sg.msg, adv: sg.sec === 'adv', linha: /^\d+$/.test(linhaTxt) ? Number(linhaTxt) : null, pos: mc ? Number(mc[1]) : null, campo: mc ? mc[2] : '',
-        esperado, conteudoCampo, reg: (reg.match(/[0-9A-Z]\d{3}/) || [''])[0], conteudo });
+      const regTxt = (reg.match(/[0-9A-Z]\d{3}/) || [])[0] || (conteudo.match(/^\|([0-9A-Z]\d{3})\|/) || [])[1] || '';
+      const soNome = !mc && /^[A-Z][A-Z0-9_]+$/.test(campoTxt) ? campoTxt : '';
+      out.erros.push({ msg: sg.msg, adv: sg.sec === 'adv', linha: /^\d+$/.test(linhaTxt) ? Number(linhaTxt) : null, pos: mc ? Number(mc[1]) : (soNome ? posCampo(regTxt, soNome) : null), campo: mc ? mc[2] : soNome,
+        esperado, conteudoCampo, reg: regTxt, conteudo });
     }
   });
   return out;
@@ -122,7 +126,7 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
   const linhas = texto.split(/\r?\n/).filter((l) => l.startsWith('|'));
   const { regs } = indice(linhas);
   const grupos = []; const usados = new Set(); // erros do PVA já explicados
-  const doPva = (f) => (pva?.erros || []).filter((e, k) => { if (f(e)) { usados.add(k); return true; } return false; });
+  const doPva = (f) => (pva?.erros || []).filter((e, k) => { if (usados.has(k)) return false; if (f(e)) { usados.add(k); return true; } return false; }); // cada erro do PVA é explicado por um grupo só
   const add = (g) => { if (g.itens.length || g.pva) grupos.push(g); };
 
   // 1) código de barras inválido (0200) — "SEM GTIN", letras, dígito errado
@@ -167,14 +171,17 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
       add({ id: 'c190', faixa: 'escolha', precisaXml: true, titulo: 'Nota sem o resumo por CST/CFOP (C190)', pva: p.length,
         itens: faltam.map((i) => { const r = regs[i]; return { idx: i, chave: r[9], texto: `${r[5] === '65' ? 'NFC-e' : 'NF-e'} ${r[8]} · ${r[10] ? r[10].slice(0, 2) + '/' + r[10].slice(2, 4) + '/' + r[10].slice(4) : ''} · R$ ${r[12]} · linha ${i + 1}`, linha: i + 1 }; }),
         oque: `${faltam.length} nota${faltam.length === 1 ? '' : 's'} escriturada${faltam.length === 1 ? '' : 's'} como normal, mas sem o C190 (resumo por CST, CFOP e alíquota).`,
-        como: 'Com o XML da nota, o C190 é gerado por CST, CFOP e alíquota, somando os valores dos itens.',
+        como: 'Com o XML da nota, o C190 é gerado por CST, CFOP e alíquota, somando os valores dos itens; os totais do C100 (base, ICMS, ST e IPI) acompanham o C190 gerado.',
         porque: 'O TXT não informa qual produto foi vendido nessa nota, então o resumo só fica certo com o XML. Notas canceladas e denegadas não precisam de C190.',
         base: 'Guia Prático da EFD ICMS/IPI, registro C190 (obrigatório para documento regular)',
         opcoes: [{ id: 'xml', rotulo: 'Gerar pelo XML da nota', desc: 'Importe o XML no campo abaixo.' }], padrao: 'xml',
         fix: (op, esc, ctx) => {
           for (const i of faltam) {
             const n = (ctx.xmls || []).find((x) => x.chave === regs[i][9]); if (!n) continue;
-            op.after(ultimoFilho(regs, i), ...c190DoXml(n));
+            const novos = c190DoXml(n); op.after(ultimoFilho(regs, i), ...novos);
+            // os totais do C100 passam a bater com o C190 gerado (base, ICMS, base ST, ST e IPI)
+            const soma = (k) => novos.reduce((t, l) => t + c2(l.split('|')[k]), 0);
+            for (const [campo, k] of [[21, 6], [22, 7], [23, 8], [24, 9], [25, 11]]) if (c2(regs[i][campo]) !== soma(k)) op.set(i, campo, v2(soma(k)));
           }
         } });
     }
@@ -215,6 +222,9 @@ export function conferir(texto, tipo, { pva = null, emp = null, lembrar = {} } =
       porque: 'O 0150 exige nome, CNPJ/CPF, município e endereço do participante, dados que não constam no TXT. Corrija o cadastro no sistema de origem (Domínio) e gere o arquivo novamente.',
       base: 'Guia Prático, registro 0150' });
   }
+  // 6b) catálogo de erros (EFD ICMS/IPI e EFD-Contribuições)
+  catalogo({ regs, tipo, emp, lembrar, doPva, add });
+
   // 7) erros do PVA com o valor esperado informado: troco pelo valor que o PVA espera
   if (pva) {
     const porMsg = new Map();

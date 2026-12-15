@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.11.0';
+export const VERSAO = '1.12.0';
 export const NOVIDADES = [
+  { versao: '1.12.0', data: '2026-12-15', itens: [
+    'Consertar erros: catálogo ampliado no SPED Fiscal (E116 código de receita da PB, mês de referência, soma × E110; E110 × E111; E111; C100 chave, duplicidade, totais × C190, CFOP × operação e × UF, data fora do período; H005 × H010; 1010)',
+    'Consertar erros: catálogo ampliado no SPED Contribuições (PIS/COFINS × base e alíquota em C170, C175, C181, C185, A170, F100 e F550; CST sem incidência; M100/M500; M210/M610; M200/M600; F600; 0500)',
+    'Nos dois: cadastros sem uso ou repetidos, CNPJ/CPF/município do 0150, NCM, ponto de milhar e quantidade de campos; erro do PVA sem correção conhecida aparece sempre como correção manual',
+    'C190 gerado pelo XML também acerta os totais do C100',
+  ] },
   { versao: '1.11.0', data: '2026-12-15', itens: [
     'Captura de NF-e de entrada, Ciência da Operação, “Não reconheço” e CT-e tomados pela função do Netlify (a SEFAZ aceita esse caminho); NFS-e continua pelo Supabase',
     'Identidade dos servidores da SEFAZ conferida com a cadeia oficial ICP-Brasil antes de apresentar o certificado',
