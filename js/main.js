@@ -488,7 +488,7 @@ function casca(modo) {
     icon(S.depto === 'dp' ? 'users' : S.depto === 'compras' ? 'cart' : 'decl', 16), h('span', { class: 'txt' }, DEPTOS[S.depto].curto), h('span', { class: 'ch txt' }, '⇅'));
   const side = h('aside', { class: 'side' }, logo, dep, ...topo, h('div', { class: 'sscroll' }, ...navs), h('div', { class: 'sbottom' }, me));
   const busca = h('button', { class: 'srch', onclick: abrirBusca, title: 'Buscar (Ctrl+K)' }, icon('search', 15), h('span', null, 'Buscar no apura.'), h('kbd', null, 'Ctrl K'));
-  const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })));
+  const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })), h('div', { class: 'verrod', id: 'versao-rodape' }, 'apura. ' + VERSAO));
   root.replaceChildren(h('div', { id: 'app' }, side, main));
 }
 function crumb(...partes) { const c = document.getElementById('crumb'); if (c) c.replaceChildren(h('b', null, nomeEscritorio()), ...partes.flatMap((p, i) => [h('span', { class: 'sep' }, '/'), i === partes.length - 1 ? h('span', { class: 'at' }, p) : p])); }

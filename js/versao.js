@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.10.2';
+export const VERSAO = '1.10.3';
 export const NOVIDADES = [
+  { versao: '1.10.3', data: '2026-12-15', itens: [
+    'Correção: chamadas ao servidor de São Paulo liberadas (certificado e captura)',
+    'Versão do sistema discreta no rodapé',
+  ] },
   { versao: '1.10.2', data: '2026-12-15', itens: [
     'Captura de notas: a função roda no servidor de São Paulo',
     'NF-e, CT-e e NFS-e capturadas de forma independente: erro em uma não interrompe as outras (resultado “Parcial”)',

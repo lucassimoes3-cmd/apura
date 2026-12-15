@@ -257,7 +257,9 @@ export class SupabaseStore {
   async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).order('competencia', { ascending: false }).limit(60)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
   // ---- 1.10.0: certificado digital por empresa e Captura de notas (Edge Functions no servidor)
   async _funcao(nome, body) {
-    const { data, error } = await this.sb.functions.invoke(nome, { body, region: 'sa-east-1' }); // roda em São Paulo (a SEFAZ recusa conexões de fora)
+    // roda em São Paulo (a SEFAZ recusa conexões de fora); se essa chamada não sair, tenta pelo caminho normal
+    let { data, error } = await this.sb.functions.invoke(nome, { body, region: 'sa-east-1' });
+    if (error && /Failed to send|FunctionsFetchError/i.test(error.message || error.name || '')) ({ data, error } = await this.sb.functions.invoke(nome, { body }));
     if (error) {
       let m = error.message || 'Falha na função do servidor';
       try { const j = await error.context?.json?.(); if (j?.erro) m = j.erro; } catch { /* sem corpo */ }

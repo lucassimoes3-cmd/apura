@@ -3,7 +3,7 @@
 import forge from 'npm:node-forge@1.3.1';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // ---- comum às funções do apura. (CORS, resposta, cofre do certificado, leitura do .pfx)
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-apura-cron', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-apura-cron, x-region', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const resp = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const URL_SB = Deno.env.get('SUPABASE_URL');
 const CHAVE_PUB = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || 'sb_publishable_4SAkaYM0xdq62QVo8ygfZA_BWSyC4Un';

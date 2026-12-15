@@ -1336,3 +1336,7 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .tctab { width: 100%; margin-bottom: 12px; } .tctab td, .tctab th { padding: 7px 8px; font-size: 13px; text-align: left; }
 .tcdet { margin-top: 10px; font-size: 12px; } .tcdet ul { margin: 6px 0 0 18px; } .tcdet li { margin: 4px 0; word-break: break-word; }
 .tcbody .prog { margin: 10px 0 6px; }
+
+/* 1.10.3: versão discreta no rodapé */
+#app .verrod { flex: none; text-align: center; font-size: 9.5px; letter-spacing: .02em; color: var(--mut); opacity: .4; padding: 2px 0 4px; pointer-events: none; user-select: none; }
+@media print { #app .verrod { display: none; } }
