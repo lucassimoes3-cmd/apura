@@ -19,6 +19,7 @@ import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './
 import { viewBiblioteca } from './views/biblioteca.js';
 import { obrigacoesDe, REGRAS, ehFilial } from './fiscal/biblioteca.js';
 import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
+import { viewCaptura, cartaoCapturaEmpresa } from './views/captura.js';
 import { agruparPrecos } from './fiscal/compras.js';
 import { cardCruzamentos, pacoteFechamento } from './views/integracao.js';
 import { DEPTOS, deptoValido, empresaNoDepto, atividadeNoDepto, aplicarTema, telaDepartamentos } from './departamentos.js';
@@ -311,9 +312,10 @@ async function carregarEmpresas() {
 async function carregarDados() {
   const emps = S.empresas; const ids = emps.map((e) => e.id);
   const comps = [-3, -2, -1, 0, 1, 2].map((n) => compSoma(S.comp, n));
-  const [guias0, atv, feitas, resTodos, transf] = await Promise.all([
+  const [guias0, atv, feitas, resTodos, transf, certs, caps] = await Promise.all([
     S.store.guiasDe(ids).catch(() => []), S.store.atividades().catch(() => []), S.store.feitas(comps[0] + '-01', comps[5] + '-01').catch(() => []),
-    S.store.resumos(ids, comps[0] + '-01', comps[5] + '-01').catch(() => []), Promise.all(emps.map((e) => S.store.transferidas(e.id).catch(() => []))).then((l) => l.flat())]);
+    S.store.resumos(ids, comps[0] + '-01', comps[5] + '-01').catch(() => []), Promise.all(emps.map((e) => S.store.transferidas(e.id).catch(() => []))).then((l) => l.flat()),
+    S.depto === 'fiscal' ? S.store.certificados(ids).catch(() => []) : [], S.depto === 'fiscal' ? S.store.capturadas(ids).catch(() => []) : []]);
   // guias do Fronteira repetidas (versões antigas): ficam só as mais recentes
   const rep = guiasRepetidas(guias0);
   if (rep.length && !S.limpouGuias) { S.limpouGuias = true; for (const g of rep) await S.store.excluirGuia(g.id).catch(() => {}); }
@@ -330,11 +332,28 @@ async function carregarDados() {
   const ocs = ocorrencias(atividades, emps, comps, feitas);
   const fiscal = S.depto === 'fiscal';
   const obrig = fiscal ? itensDeObrigacoes(emps, comps, atividades) : [];
-  const todos = ordenar([...(fiscal ? itensDeGuias(guias, emps) : []), ...itensDeAtividades(ocs), ...obrig, ...(fiscal ? itensDeTransferidas(transf, emps) : [])]);
+  const todos = ordenar([...(fiscal ? itensDeGuias(guias, emps) : []), ...itensDeAtividades(ocs), ...obrig, ...(fiscal ? itensDeTransferidas(transf, emps) : []), ...(fiscal ? itensDeCertificados(certs, emps, caps) : [])]);
   const doMes = todos.filter((it) => it.comp === S.comp);
   // de outros meses: o que não foi feito e está atrasado ou vence em até 7 dias (nunca some ao trocar a competência)
   const outros = todos.filter((it) => it.comp !== S.comp && pendente(it) && !it.aguardando && it.venc && it.u.k !== 'prox' && !(it.u.k === 'atrasada' && it.tipo === 'guia' && it.g.modulo === 'fronteira'));
-  return { emps, guias, atividades, ocs, feitas, res, todos, doMes, outros, pend: ordenar([...doMes.filter(pendente), ...outros]) };
+  return { emps, guias, atividades, ocs, feitas, res, todos, doMes, outros, certs, pend: ordenar([...doMes.filter(pendente), ...outros]) };
+}
+// certificado digital vencendo (30 dias antes) e XMLs capturados que serão apagados em até 5 dias
+function itensDeCertificados(certs, emps, caps) {
+  const out = [];
+  for (const c of certs || []) {
+    const e = emps.find((x) => x.id === c.empresa_id); if (!e || !c.validade) continue;
+    const d = Math.ceil((new Date(c.validade + 'T23:59:59') - new Date()) / 864e5); if (d > 30) continue;
+    out.push({ tipo: 'certificado', id: 'c|' + e.id, a: { titulo: 'Certificado digital' }, emp: e, comp: S.comp, venc: c.validade, titulo: d < 0 ? 'Certificado digital vencido' : 'Certificado digital vence', sub2: 'Renove e envie o novo em Cadastro › Perfil da empresa', acao: 'certificado' });
+  }
+  const grupos = new Map();
+  for (const n of caps || []) { const k = n.empresa_id + '|' + n.competencia; const g = grupos.get(k); if (!g || n.expira_em < g.expira_em) grupos.set(k, n); }
+  for (const n of grupos.values()) {
+    const e = emps.find((x) => x.id === n.empresa_id); if (!e) continue;
+    const d = Math.ceil((new Date(n.expira_em + 'T23:59:59') - new Date()) / 864e5); if (d > 5) continue;
+    out.push({ tipo: 'captura', id: 'x|' + e.id + '|' + n.competencia, a: { titulo: 'XMLs capturados' }, emp: e, comp: S.comp, venc: n.expira_em, titulo: `XMLs de ${compLabel(n.competencia)} serão apagados`, sub2: 'Baixe o .zip na Captura de notas para guardar', acao: 'captura' });
+  }
+  return out;
 }
 // obrigações do calendário (pelo regime e segmento de cada empresa); some se já houver atividade com o mesmo nome
 const normT = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
@@ -364,6 +383,13 @@ function fechamentoDe(emp, resumos, D) {
   if (ocs.length) itens.push({ mod: 'atividades', nome: 'Atividades', ok: ocs.every((o) => o.feita), extra: `${ocs.filter((o) => o.feita).length}/${ocs.length}` });
   return { itens, completo: itens.every((x) => x.ok), travada: (emp.travas || []).includes(S.comp) };
 }
+// validade do certificado digital na carteira
+function certPill(e, D) {
+  const c = (D.certs || []).find((x) => x.empresa_id === e.id);
+  if (!c) return h('span', { class: 'certp none', title: 'Sem certificado digital cadastrado' }, icon('cert', 13));
+  const d = Math.ceil((new Date(c.validade + 'T23:59:59') - new Date()) / 864e5);
+  return h('span', { class: 'certp ' + (d < 0 ? 'red' : d <= 30 ? 'amber' : 'ok'), title: `Certificado digital ${d < 0 ? 'vencido em' : 'válido até'} ${fmtData(c.validade)}` }, icon('cert', 13), d < 0 ? 'vencido' : fmtData(c.validade).slice(0, 5) + '/' + c.validade.slice(2, 4));
+}
 function situacaoEmpresa(emp, D) {
   const its = D.pend.filter((it) => it.emp?.id === emp.id);
   const atr = its.filter((it) => it.u.k === 'atrasada' && it.u.cor === 'red').length;
@@ -376,15 +402,19 @@ function situacaoEmpresa(emp, D) {
 }
 
 // ============================== CASCA (menu lateral + topo) ==============================
-const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, atividades: { ic: 'tarefa', nome: 'Atividades' }, calendario: { ic: 'pend', nome: 'Calendário' }, pendencias: { ic: 'alerta', nome: 'Pendências' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações' },
+const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, agenda: { ic: 'pend', nome: 'Agenda' }, captura: { ic: 'baixar', nome: 'Captura de notas', fiscal: true }, atividades: { ic: 'tarefa', nome: 'Atividades', sub: 'agenda' }, calendario: { ic: 'pend', nome: 'Calendário', sub: 'agenda' }, pendencias: { ic: 'alerta', nome: 'Pendências', sub: 'agenda' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações', oculto: true },
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Ajuste de ponto' },
-  simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
+  cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
-const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && (S.depto === 'fiscal' || !['preench', 'biblioteca'].includes(k))));
+const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k)))));
+// item do menu que fica aceso (Agenda agrupa Pendências, Calendário e Atividades; Cadastro agrupa Perfil, Regime e Histórico)
+const navAtivoEsc = () => NAV_ESC[S.viewEsc]?.sub || S.viewEsc;
+const CAD = ['config', 'regime', 'historico'];
+const navAtivoEmp = () => (CAD.includes(S.view) ? 'cadastro' : S.view);
 // Ferramentas rápidas (sem cadastrar empresa): seção separada no pé do menu do escritório
 const navRapidas = () => Object.entries(NAV_ESC).filter(([k, d]) => d.rapida && k !== 'avulsos' && d.rapida === S.depto);
 function avisoBloqueio() { confirmar({ titulo: 'Módulo não usado', texto: 'Empresa apenas de Serviços, não utiliza esses módulos.', ok: 'Entendi', cancelar: 'Fechar' }); }
@@ -433,7 +463,7 @@ function casca(modo) {
       h('div', { class: 'emono' }, iniciais(nomeEscritorio())), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
     topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
     const rap = navRapidas();
-    navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k)))),
+    navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, navAtivoEsc() === k, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k)))),
       ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Utilizar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastro da empresa')),
         h('nav', { class: 'nav rapidas' }, ...(S.depto === 'fiscal'
           ? [...grupoNav('rdecl', 'decl', 'Declarações', ['av_sped', 'av_contrib', 'av_auditoria'], item), ...grupoNav('rnfse', 'nfse', 'NFS-e', ['av_nfse'], item)]
@@ -446,12 +476,12 @@ function casca(modo) {
       h('div', { class: 'txt' }, h('b', null, e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao), h('small', null, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · ${fmtCNPJ(e.cnpj)}`), e.compartilhada ? h('small', { class: 'shr' }, '⇄ compartilhada') : null));
     topo = [volta, card];
     navs = S.depto === 'compras'
-      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'config', 'historico'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos de Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k))))]
       : S.depto === 'dp'
-      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'config', 'historico'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')))]
-      : [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'config', 'regime', 'historico'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+      : [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos'), h('nav', { class: 'nav' }, ...navModulos(item)), h('nav', { class: 'nav afastado' }, item('auditoria', VIEWS.auditoria, S.view === 'auditoria', () => irPara('auditoria')))];
   }
   const dep = h('div', { class: 'depsel', 'data-menu': '1', id: 'depsel', title: 'Trocar de departamento', onclick: (e) => { e.stopPropagation(); menuDepto(dep); } },
@@ -506,6 +536,7 @@ function menuEscritorio(ancora) {
   const dd = h('div', { class: 'dropdown', role: 'menu', onclick: (e) => e.stopPropagation() },
     h('div', { class: 'small muted', style: { padding: '8px 12px 4px' } }, 'Escritórios'),
     op(null, 'Geral'), ...S.escritorios.map((x) => op(x.id, x.nome)), h('div', { class: 'sep' }),
+    S.depto === 'fiscal' ? h('div', { class: 'di', id: 'esc-preench', onclick: () => { fecharMenus(); irEsc('preench'); } }, 'Preenchimento para geração de declarações') : null, S.depto === 'fiscal' ? h('div', { class: 'sep' }) : null,
     h('div', { class: 'di so-pc', id: 'esc-novo', onclick: () => { fecharMenus(); editarEscritorio(null); } }, '+ Novo escritório'),
     S.escritorio ? h('div', { class: 'di so-pc', onclick: () => { fecharMenus(); editarEscritorio(S.escritorios.find((x) => x.id === S.escritorio)); } }, 'Renomear ou excluir este escritório') : null);
   const r = ancora.getBoundingClientRect(); dd.style.position = 'fixed'; dd.style.left = r.left + 'px'; dd.style.top = (r.bottom + 6) + 'px'; dd.style.right = 'auto'; dd.style.width = Math.max(240, r.width) + 'px';
@@ -530,23 +561,27 @@ async function abrirEscritorio(view = 'painel') {
   casca('escritorio');
   await desenhaEsc();
 }
-function irEsc(k) { S.viewEsc = k; document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + k)); desenhaEsc(); }
+function irEsc(k) { if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaEsc(); }
 async function desenhaEsc() {
   const c = document.getElementById('content'); if (!c) return;
-  crumb(NAV_ESC[S.viewEsc].nome);
+  crumb(...(NAV_ESC[S.viewEsc].sub ? [NAV_ESC[NAV_ESC[S.viewEsc].sub].nome, NAV_ESC[S.viewEsc].nome] : [NAV_ESC[S.viewEsc].nome]));
   const chave = 'esc:' + S.depto + ':' + S.viewEsc + ':' + S.comp; preparar(c, chave);
   try {
     const D = await carregarDados(); S.D = D;
     const atrAtv = D.pend.filter((it) => it.tipo === 'atividade' && it.u.k === 'atrasada').length;
     const urg = D.pend.filter((it) => ['atrasada', 'hoje', 'breve'].includes(it.u.k) && it.u.cor === 'red').length;
-    badge('atividades', atrAtv, 'red'); badge('pendencias', urg, 'amber');
+    badge('agenda', urg + atrAtv, urg ? 'amber' : 'red');
     const v = { painel: viewPainel, empresas: viewEmpresas, atividades: viewAtividades, calendario: viewCalendario, pendencias: viewPendEsc, preench: () => viewPreenchimento({ S, cabecalho }), biblioteca: () => viewBiblioteca({ S, cabecalho }),
       av_sped: () => viewConsertar({ S, cabecalho, tipo: 'fiscal', avulso: true, voltar: () => irEsc('avulsos') }), av_contrib: () => viewConsertar({ S, cabecalho, tipo: 'contrib', avulso: true, voltar: () => irEsc('avulsos') }),
       av_nfse: () => viewFerramenta({ S, cabecalho, ferramenta: 'nfse', irEsc }), av_auditoria: () => viewFerramenta({ S, cabecalho, ferramenta: 'auditoria', irEsc }), av_simulador: () => viewFerramenta({ S, cabecalho, ferramenta: 'simulador', irEsc }),
-      avulsos: () => viewAvulsos({ S, cabecalho, irEsc }) }[S.viewEsc];
-    mostrar(c, chave, await v(D));
+      avulsos: () => viewAvulsos({ S, cabecalho, irEsc }), captura: () => viewCaptura({ S, cabecalho, abrirEmpresa }) }[S.viewEsc];
+    let el = await v(D);
+    if (NAV_ESC[S.viewEsc]?.sub === 'agenda') el = h('div', null, abas([['pendencias', 'Pendências'], ['calendario', 'Calendário'], ['atividades', 'Atividades']], S.viewEsc, (k) => irEsc(k)), el);
+    mostrar(c, chave, el);
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
 }
+// abas no topo das telas agrupadas (Agenda e Cadastro)
+function abas(lista, atual, ir) { return h('div', { class: 'abas' }, ...lista.map(([k, t]) => h('button', { type: 'button', id: 'tab-' + k, class: atual === k ? 'on' : '', onclick: () => { if (k !== atual) ir(k); } }, t))); }
 function badge(id, n, cor) { const b = document.getElementById('badge-' + id); if (!b) return; b.textContent = n; b.className = 'badge ' + (cor || '') + (n ? '' : ' hide'); }
 
 // abrir o lugar certo a partir de um item da agenda
@@ -556,6 +591,8 @@ async function irItem(it) {
   if (it.acao === 'fatura') { S.abrirFatura = it.g?.apuracao_id || null; S.comp = it.comp; await abrirEmpresa(it.emp.id, 'fronteira'); return; }
   if (it.acao === 'sped') { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'sped'); return; }
   if (it.acao === 'pagar') { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'resumo'); return; }
+  if (it.acao === 'certificado') { await abrirEmpresa(it.emp.id, 'config'); return; }
+  if (it.acao === 'captura') { abrirEscritorio('captura'); return; }
   await abrirEmpresa(it.emp.id, 'resumo');
 }
 // comentário obrigatório ao concluir (ou marcar "não se aplica"); as respostas que você mais usa vêm primeiro
@@ -617,7 +654,7 @@ function botaoItem(it, primario) {
   if (it.tipo === 'atividade' || it.tipo === 'obrigacao') return h('button', { class: 'btn sm so-pc ' + (it.feita ? 'ghost' : primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, it.feita ? 'Reabrir' : '✓ Concluir');
   if (it.acao === 'orfa') return h('button', { class: 'btn ghost sm', onclick: (e) => { e.stopPropagation(); resolverOrfa(it); } }, 'Resolver');
   if (it.acao === 'pagar' && !it.feita) return h('button', { class: 'btn ghost sm so-pc', onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, 'Marcar paga');
-  return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : 'Abrir');
+  return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : it.acao === 'certificado' ? 'Renovar' : it.acao === 'captura' ? 'Baixar .zip' : 'Abrir');
 }
 // guia que ficou sem a fatura (fatura excluída): refazer ou excluir a guia
 function resolverOrfa(it) {
@@ -719,6 +756,7 @@ function carteira(D, { limite, completa } = {}) {
           h('small', { class: 'pn' }, [filial ? 'Filial' : (e.estabelecimento || (ehMatriz(e) ? 'Matriz' : 'Filial')), fmtCNPJ(e.cnpj), filhos ? `${filhos} filia${filhos === 1 ? 'l' : 'is'}` : ''].filter(Boolean).join(' · '))),
         completa ? h('span', { class: 'ci small muted pn' }, [e.uf, rotulosTipo(e.tipos).join(', '), e.regime].filter(Boolean).join(' · ')) : null,
         completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, x.nome[0]))) : null,
+        completa && S.depto === 'fiscal' ? certPill(e, D) : null,
         h('span', { class: 'pill ' + cor }, sit));
     };
     // com filtro ou busca: só os CNPJs que passam; a matriz aparece apagada quando entra só para mostrar a filial
@@ -1010,16 +1048,17 @@ function mostrar(c, chave, el) {
   clear(c).appendChild(el); ultimaTela = chave;
   if (nova) { c.scrollTop = 0; entrada(c, chave); } else c.scrollTop = top;
 }
-function irPara(k) { if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + k)); desenhaView(); }
+function irPara(k) { if (k === 'cadastro') k = S.ultCad || 'config'; if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; if (CAD.includes(k)) S.ultCad = k; const at = navAtivoEmp(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaView(); }
 async function desenhaView() {
   const c = document.getElementById('content'); if (!c) return;
-  crumb(h('a', { onclick: () => abrirEscritorio('empresas') }, 'Empresas'), nomeCurto(S.empresa), VIEWS[S.view].nome);
+  crumb(h('a', { onclick: () => abrirEscritorio('empresas') }, 'Empresas'), nomeCurto(S.empresa), ...(CAD.includes(S.view) ? ['Cadastro'] : []), VIEWS[S.view].nome);
   const chave = 'emp:' + S.depto + ':' + S.empresa.id + ':' + S.view + ':' + S.comp; preparar(c, chave);
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
     const v = { ponto: viewPonto, simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
-    const el = await v();
+    let el = await v();
+    if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
     if (['fronteira', 'sped', 'contrib', 'auditoria', 'nfse', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
@@ -1060,6 +1099,7 @@ async function viewResumo(D) {
       val('Vencidos', venc.length ? String(venc.length) : '—', venc.length ? venc.map((x) => x.titulo).slice(0, 2).join(' · ') : 'Nada vencido', venc.length ? 'red' : '')),
     cardFechamento(fechamentoDe(e, D.res, D)),
     await cardCruzamentos({ S, emp: e, comp: S.comp, abrir: irPara }),
+    cartaoCapturaEmpresa({ S, emp: e, irEsc: abrirEscritorio }),
     h('div', { class: 'two r' },
       h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Pendências')), ...(meus.length ? meus.map((it) => listaItem(it, false)) : [h('div', { class: 'allok', style: { padding: '24px' } }, h('div', { class: 'big' }, '✓'), 'Nada pendente para este CNPJ.')])),
       h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Atividades'), h('a', { class: 'so-pc', onclick: () => editarAtividade(null, e.id) }, '+ Adicionar')),

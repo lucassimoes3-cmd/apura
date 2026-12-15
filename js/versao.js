@@ -1,6 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.9.1';
+export const VERSAO = '1.10.0';
 export const NOVIDADES = [
+  { versao: '1.10.0', data: '2026-12-15', itens: [
+    'Captura de notas (download apenas pelo certificado): NF-e de entrada, CT-e tomados e NFS-e do padrão nacional; saídas por .zip anexado; XMLs guardados por 40 dias, com contagem e “Descartar agora”',
+    'Captura automática de madrugada por empresa, PDF no padrão oficial (DANFE, DACTE, DANFSe) e confronto com SPED, Fronteira e retenções; “Operação não realizada” para nota não reconhecida',
+    'Certificado digital A1 por empresa, guardado criptografado no servidor, com validade na carteira e aviso 30 dias antes do vencimento',
+    'Fronteira: resultado da revisão nota a nota (todas deferidas por padrão; indeferida integralmente ou valor alterado), com parecer do auditor anexado',
+    'Menu mais limpo: Agenda (Pendências, Calendário e Atividades) e Cadastro (Perfil, Regime especial e Histórico) em abas; Preenchimento no menu do escritório',
+  ] },
   { versao: '1.9.1', data: '2026-12-15', itens: [
     'Ferramentas rápidas: grupos Declarações e NFS-e que abrem ao clicar; “Feitos sem cadastro” logo abaixo',
     'Linguagem mais profissional e clara em todo o sistema (Consertar erros: Correção automática, Requer sua decisão, Correção manual necessária)',

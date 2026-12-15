@@ -255,6 +255,41 @@ export class SupabaseStore {
     const { data, error } = await q; if (error) return []; return data;
   }
   async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).order('competencia', { ascending: false }).limit(60)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
+  // ---- 1.10.0: certificado digital por empresa e Captura de notas (Edge Functions no servidor)
+  async _funcao(nome, body) {
+    const { data, error } = await this.sb.functions.invoke(nome, { body });
+    if (error) {
+      let m = error.message || 'Falha na função do servidor';
+      try { const j = await error.context?.json?.(); if (j?.erro) m = j.erro; } catch { /* sem corpo */ }
+      if (/Failed to send|NOT_FOUND|not found|404|FunctionsFetchError/i.test(m)) m = 'A função do servidor ainda não foi publicada no Supabase (veja o passo a passo da versão 1.10.0).';
+      throw new Error(m);
+    }
+    if (data?.erro) throw new Error(data.erro);
+    return data;
+  }
+  async certificados(empresaIds) { const { data, error } = await this.sb.from('certificados').select('empresa_id,titular,cnpj,validade,enviado_em').in('empresa_id', [].concat(empresaIds)); if (error) return []; return data; }
+  async enviarCertificado(empresaId, bytes, senha) { let s2 = ''; for (let i = 0; i < bytes.length; i += 8192) s2 += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return this._funcao('apura-certificado', { empresa_id: empresaId, pfx_b64: btoa(s2), senha }); }
+  async removerCertificado(empresaId) { return this._funcao('apura-certificado', { acao: 'remover', empresa_id: empresaId }); }
+  async capturar(empresaId, servicos) { return this._funcao('apura-captura', { empresa_id: empresaId, servicos }); }
+  async manifestarNota(empresaId, chave, tpEvento, just) { return this._funcao('apura-captura', { acao: 'manifestar', empresa_id: empresaId, chave, tpEvento, just }); }
+  async capturadas(empresaIds, { competencia } = {}) {
+    let q = this.sb.from('notas_capturadas').select('id,empresa_id,tipo,chave,numero,emit_cnpj,emit_nome,emit_uf,dest_cnpj,emissao,competencia,valor,situacao,manifestada,nao_reconhecida,origem,criado_em,expira_em').in('empresa_id', [].concat(empresaIds)).order('emissao', { ascending: true }).limit(5000);
+    if (competencia) q = q.eq('competencia', competencia);
+    const { data, error } = await q; if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data;
+  }
+  async xmlCapturado(id) { const { data, error } = await this.sb.from('notas_capturadas').select('xml_gz').eq('id', id).single(); if (error || !data?.xml_gz) return null; return new TextDecoder().decode(await gunzip(Uint8Array.from(atob(data.xml_gz), (c) => c.charCodeAt(0)))); }
+  async descartarCapturadas(empresaId, competencia) { ok(await this.sb.from('notas_capturadas').delete().eq('empresa_id', empresaId).eq('competencia', competencia)); }
+  async marcarNaoReconhecida(id, v) { ok(await this.sb.from('notas_capturadas').update({ nao_reconhecida: v }).eq('id', id)); }
+  async importarSaidas(empresaId, notas) {
+    const linhas = [];
+    for (const n of notas) { const gz = await gzip(new TextEncoder().encode(n.xml)); let s2 = ''; for (let i = 0; i < gz.length; i += 8192) s2 += String.fromCharCode.apply(null, gz.subarray(i, i + 8192)); const { xml, ...m } = n; void xml; linhas.push({ ...m, empresa_id: empresaId, tipo: 'saida', origem: 'zip', xml_gz: btoa(s2) }); }
+    for (let i = 0; i < linhas.length; i += 200) { const { error } = await this.sb.from('notas_capturadas').upsert(linhas.slice(i, i + 200), { onConflict: 'empresa_id,tipo,chave' }); if (error) throw new Error(semTabela(error) ? 'Execute o SQL da versão 1.10.0 (schema_v12.sql).' : erroAmigavel(error)); }
+    return linhas.length;
+  }
+  async capturaEstado(empresaIds) { const { data, error } = await this.sb.from('captura_estado').select('*').in('empresa_id', [].concat(empresaIds)); return error ? [] : data; }
+  async capturaConfig(empresaIds) { const { data, error } = await this.sb.from('captura_config').select('*').in('empresa_id', [].concat(empresaIds)); return error ? [] : data; }
+  async salvarCapturaConfig(empresaId, auto) { const { error } = await this.sb.from('captura_config').upsert({ empresa_id: empresaId, auto }, { onConflict: 'empresa_id' }); if (error) throw new Error(semTabela(error) ? 'Execute o SQL da versão 1.10.0 (schema_v12.sql).' : erroAmigavel(error)); }
+  async usoCaptura() { const { data, error } = await this.sb.rpc('apura_uso_captura'); return error ? null : data; }
   // ---- 1.9.0: Ferramentas rápidas (trabalhos avulsos, sem empresa cadastrada) ----
   async avulsos() { const { data, error } = await this.sb.from('avulsos').select('*').order('criado_em', { ascending: false }).limit(300); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
   async salvarAvulso(a) {
@@ -396,6 +431,29 @@ export class DemoStore {
   async lerArquivo(eid, mod, comp) { return this.db.txts?.[`${eid}/${mod}`]?.[comp] || null; }
   async salvarPrecos(lista) { const l = (this.db.precos ||= []); for (const p of lista) if (!l.some((x) => x.empresa_id === p.empresa_id && x.chave_nota === p.chave_nota && x.chave_prod === p.chave_prod)) l.push({ ...p, id: 'pr-' + Math.random().toString(36).slice(2) }); }
   async precos(ids, { de } = {}) { const l = [].concat(ids); return (this.db.precos ||= []).filter((p) => l.includes(p.empresa_id) && (!de || p.competencia >= de)).sort((a, b) => String(a.data).localeCompare(String(b.data))); }
+  async certificados(ids) { const l = [].concat(ids); return (this.db.certificados ||= []).filter((c) => l.includes(c.empresa_id)); }
+  async enviarCertificado(id, bytes, senha) { void bytes; if (!senha) throw new Error('Informe a senha do certificado.'); const e = this.db.empresas.find((x) => x.id === id); const m = { empresa_id: id, titular: e.razao, cnpj: e.cnpj, validade: new Date(Date.now() + 300 * 864e5).toISOString().slice(0, 10), enviado_em: new Date().toISOString() }; this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id).concat(m); return m; }
+  async removerCertificado(id) { this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id); }
+  async capturar(id, servicos) {
+    if (!(this.db.certificados || []).some((c) => c.empresa_id === id)) throw new Error('Cadastre o certificado digital desta empresa (modo demonstração: qualquer arquivo serve).');
+    const e = this.db.empresas.find((x) => x.id === id); const l = (this.db.capturadas ||= []); const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 };
+    const comp = new Date().toISOString().slice(0, 7); const hoje = new Date().toISOString().slice(0, 10);
+    const novo = (tipo, i, v, nome, uf) => { const ch = `25${comp.slice(2, 4)}${comp.slice(5, 7)}${String(11222333000181 + i).padStart(14, '0')}55001${String(1000 + i).padStart(9, '0')}1${String(i).padStart(8, '0')}${i % 10}`; if (l.some((x) => x.empresa_id === id && x.chave === ch && x.tipo === tipo)) return; l.push({ id: 'dc-' + Math.random().toString(36).slice(2), empresa_id: id, tipo, chave: ch, numero: String(1000 + i), emit_cnpj: String(11222333000181 + i), emit_nome: nome, emit_uf: uf, dest_cnpj: e.cnpj, emissao: hoje, competencia: comp, valor: v, situacao: 'completa', manifestada: true, nao_reconhecida: false, origem: 'sefaz', criado_em: new Date().toISOString(), expira_em: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10) }); conta[tipo]++; };
+    if (servicos.includes('nfe')) { novo('nfe', 1, 1850.4, 'DISTRIBUIDORA EXEMPLO LTDA', 'PE'); novo('nfe', 2, 920, 'INDUSTRIA FICTICIA SA', 'SP'); novo('nfe', 3, 315.9, 'ATACADO MODELO LTDA', 'PB'); }
+    if (servicos.includes('cte')) novo('cte', 4, 210, 'TRANSPORTADORA EXEMPLO', 'PE');
+    if (servicos.includes('nfse')) { novo('nfse_tom', 5, 1200, 'CONSULTORIA EXEMPLO LTDA', 'PB'); }
+    return { ok: true, conta, total: Object.values(conta).reduce((a, b) => a + b, 0), mensagens: ['Modo demonstração: notas fictícias.'] };
+  }
+  async manifestarNota() { return { ok: true, cStat: '135', xMotivo: 'Evento registrado (demonstração)' }; }
+  async capturadas(ids, { competencia } = {}) { const l = [].concat(ids); return (this.db.capturadas || []).filter((n) => l.includes(n.empresa_id) && (!competencia || n.competencia === competencia)); }
+  async xmlCapturado() { return null; }
+  async descartarCapturadas(id, comp) { this.db.capturadas = (this.db.capturadas || []).filter((n) => !(n.empresa_id === id && n.competencia === comp)); }
+  async marcarNaoReconhecida(nid, v) { const n = (this.db.capturadas || []).find((x) => x.id === nid); if (n) n.nao_reconhecida = v; }
+  async importarSaidas(id, notas) { const l = (this.db.capturadas ||= []); for (const n of notas) { const { xml, ...m } = n; void xml; if (!l.some((x) => x.empresa_id === id && x.tipo === 'saida' && x.chave === m.chave)) l.push({ ...m, id: 'ds-' + Math.random().toString(36).slice(2), empresa_id: id, tipo: 'saida', origem: 'zip', manifestada: false, nao_reconhecida: false, criado_em: new Date().toISOString(), expira_em: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10) }); } return notas.length; }
+  async capturaEstado() { return []; }
+  async capturaConfig(ids) { const l = [].concat(ids); return (this.db.capcfg ||= []).filter((c) => l.includes(c.empresa_id)); }
+  async salvarCapturaConfig(id, auto) { const l = (this.db.capcfg ||= []); const c = l.find((x) => x.empresa_id === id); if (c) c.auto = auto; else l.push({ empresa_id: id, auto }); }
+  async usoCaptura() { return { notas: (this.db.capturadas || []).length, bytes: 0, banco: 0 }; }
   async avulsos() { return [...(this.db.avulsos || [])].sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))); }
   async salvarAvulso(a) { const l = (this.db.avulsos ||= []); if (a.id) { const i = l.findIndex((x) => x.id === a.id); l[i] = { ...l[i], ...a }; return { id: a.id }; } const r = { ...a, id: 'av-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; l.push(r); return { id: r.id }; }
   async excluirAvulso(id) { this.db.avulsos = (this.db.avulsos || []).filter((x) => x.id !== id); }

@@ -4,6 +4,7 @@ import { nomeLimpo } from '../fiscal/produto.js';
 import { demonstrativo, contar, barras } from './modulo.js';
 import { demoFronteira } from './integracao.js';
 import { precosDeNotas } from '../fiscal/compras.js';
+import { botaoCapturadas } from './captura.js';
 import { h, icon, toast, fmtMoeda, fmtCNPJ, fmtData, diasAte, compBarra, compLonga, compSoma, confirmar, tabelaOrdenavel, ordemSalva, compararTexto } from '../ui.js';
 import { lerArquivos } from '../fiscal/leitura.js';
 import { CLASSES, PARAM_PADRAO, calcularNota, conferir, acharST, sugerirClasse, chavesProduto, chaveDesc, limparDescricao, regraNCM, regraForn, regrasDaNota, ehIndustria, ehSimples, ehAlimentos, classesDoTipo, familiasAprendidas, r2 } from '../fiscal/calculo.js';
@@ -325,7 +326,7 @@ export async function viewFronteira(ctx) {
     const lista = resumoImportacao();
     const demo = store.demo && !F.notas.length ? h('button', { class: 'btn ghost sm', onclick: carregarExemplo }, 'Usar arquivos de exemplo (fictícios)') : null;
     return h('div', { class: 'gridimp' },
-      h('div', null, travada ? h('div', { class: 'card allok' }, 'Competência fechada.') : drop, h('div', { id: 'fr-prog', class: 'small muted', style: { marginTop: '8px', minHeight: '16px' } }), demo),
+      h('div', null, travada ? h('div', { class: 'card allok' }, 'Competência fechada.') : drop, !travada && !store.demo ? botaoCapturadas({ S, emp, comp: S.comp, tipos: ['nfe'], receber: (fs) => importar(fs), rotulo: 'Usar NF-e capturadas' }) : null, h('div', { id: 'fr-prog', class: 'small muted', style: { marginTop: '8px', minHeight: '16px' } }), demo),
       h('div', { class: 'card' }, receitaBox, lista,
         h('div', { class: 'acts-end' },
           F.notas.length && !travada ? h('button', { class: 'btn ghost so-pc', onclick: limpar }, F.rascunhoId ? 'Excluir fatura' : 'Limpar') : null,
@@ -890,7 +891,7 @@ export async function viewFronteira(ctx) {
     [['Pedido formalizado', () => {
       if (!F.concluidos?.[guia.receita]) { toast('Conclua a fatura primeiro. Depois marque o pedido aqui ou em “Marcar revisão enviada”.'); return; }
       if (F.concluidos[guia.receita].revisao) { toast('Esta revisão já está marcada como enviada.'); return; }
-      fecharRot(); modalRevisao(guia.receita, r2(lst.filter((x) => x.on).reduce((t, x) => t + x.l.dif, 0)));
+      fecharRot(); modalRevisao(guia.receita, r2(lst.filter((x) => x.on).reduce((t, x) => t + x.l.dif, 0)), lst.filter((x) => x.on).map((x) => ({ numero: x.l.numero, cnpj: x.l.nota?.emit.cnpj || x.l.cnpj || '', emit: x.l.emit, cobrado: x.l.cobrado ?? null, devido: x.l.devido, dif: x.l.dif })));
     }], ['Gerar PDF', () => {
       const ps = pedidos(); const on = ps.flat();
       imprimir(h('div', { class: 'doc' },
@@ -1110,16 +1111,18 @@ export async function viewFronteira(ctx) {
     await store.registrar(emp.id, 'fronteira', rv.status === 'enviada' ? 'Revisão enviada à SEFAZ' : 'Resposta da revisão registrada', { texto: `Receita ${receita} · ${ROT_REV[rv.status][0]}${rv.valor_final != null ? ' · ' + fmtMoeda(rv.valor_final) : ` · pedido ${fmtMoeda(rv.valor)}`}` });
     redesenha(); toast('Acompanhamento salvo.');
   }
-  function modalRevisao(receita, valorPedido) {
+  function modalRevisao(receita, valorPedido, notasPedido) {
     const c = F.concluidos[receita]; const rv = c.revisao;
     const hoje = new Date().toISOString().slice(0, 10);
     if (!rv) {
       const data = h('input', { class: 'input', type: 'date', value: hoje }); const val = h('input', { class: 'input num', value: semR(valorPedido ?? c.contestavel) }); const prot = h('input', { class: 'input', placeholder: 'opcional' });
       const fechar = abrirModal('Marcar revisão como enviada', [h('p', { class: 'small muted' }, 'Registre o pedido enviado à SEFAZ. Depois, quando sair a resposta, registre o resultado aqui.'),
         h('div', { class: 'grid3' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Enviada em'), data), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Valor pedido'), val), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Protocolo'), prot))],
-      [['Salvar', async () => { fechar(); await gravarRevisao(receita, { status: 'enviada', enviada_em: data.value, valor: numBR(val.value), protocolo: prot.value.trim() }); }, 'primary']]);
+      [['Salvar', async () => { fechar(); await gravarRevisao(receita, { status: 'enviada', enviada_em: data.value, valor: numBR(val.value), protocolo: prot.value.trim(), notas: notasPedido || null }); }, 'primary']]);
       return;
     }
+    const notasRev = (rv.notas || (c.notas || []).filter((n) => (n.dif || 0) > 0.05));
+    if (notasRev.length) { respostaPorNota(receita, c, rv, notasRev); return; }
     let st = 'deferida';
     const val = h('input', { class: 'input num', value: semR(rv.valor) }); const data = h('input', { class: 'input', type: 'date', value: hoje });
     const seg = h('div', { class: 'seg' }); const campoVal = h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Valor reconhecido pela SEFAZ'), val);
@@ -1128,6 +1131,50 @@ export async function viewFronteira(ctx) {
     const fechar = abrirModal('Resposta da revisão', [h('p', { class: 'small muted' }, `Enviada em ${fmtData(rv.enviada_em)} · pedido de ${fmtMoeda(rv.valor)}${rv.protocolo ? ' · protocolo ' + rv.protocolo : ''}.`),
       h('div', { class: 'field' }, seg), h('div', { class: 'grid2' }, campoVal, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data da resposta'), data))],
     [['Desfazer envio', async () => { fechar(); await gravarRevisao(receita, null); }], ['Salvar resposta', async () => { fechar(); await gravarRevisao(receita, { ...rv, status: st, respondida_em: data.value, valor_final: numBR(val.value) }); }, 'primary']]);
+  }
+  // resposta da revisão nota a nota: todas começam deferidas; marcar só as que não passaram
+  function respostaPorNota(receita, c, rv, notasRev) {
+    const ant = new Map((rv.porNota || []).map((x) => [String(x.numero) + '|' + (x.cnpj || ''), x]));
+    const L = notasRev.map((n) => { const a = ant.get(String(n.numero) + '|' + (n.cnpj || '')); return { ...n, pedido: r2(n.dif || 0), resultado: a?.resultado || 'deferida', valorAuditor: a?.valorAuditor ?? null }; });
+    const reconhecido = (x) => (x.resultado === 'deferida' ? x.pedido : x.resultado === 'indeferida' ? 0 : r2(Math.max(0, Math.min(x.pedido, (x.cobrado ?? (x.devido + x.pedido)) - (x.valorAuditor ?? 0)))));
+    const data = h('input', { class: 'input', type: 'date', value: (rv.respondida_em || new Date().toISOString().slice(0, 10)) });
+    let parecer = null; const arq = h('input', { type: 'file', accept: '.pdf', class: 'input', onchange: async () => { const f = arq.files[0]; if (f) parecer = { nome: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }; } });
+    const tot = h('div', { class: 'rvtot' }); const corpo = h('div', { class: 'rvlista' });
+    const situacao = () => (L.every((x) => x.resultado === 'deferida') ? 'deferida' : L.every((x) => x.resultado === 'indeferida') ? 'indeferida' : 'parcial');
+    const atualiza = () => {
+      const ped = r2(L.reduce((t, x) => t + x.pedido, 0)); const rec = r2(L.reduce((t, x) => t + reconhecido(x), 0)); const st = situacao();
+      tot.replaceChildren(h('div', null, h('small', null, 'Pedido'), h('b', null, fmtMoeda(ped))), h('div', null, h('small', null, 'Reconhecido'), h('b', null, fmtMoeda(rec))),
+        h('div', null, h('small', null, 'Nova guia a pagar'), h('b', null, fmtMoeda(r2((c.cobrado || 0) - rec)))), h('div', null, h('small', null, 'Situação'), h('span', { class: 'pill ' + ROT_REV[st][1] }, ROT_REV[st][0])));
+    };
+    const desenhaL = () => corpo.replaceChildren(...L.map((x, i) => {
+      const inp = h('input', { class: 'input num', placeholder: 'ICMS devido', value: x.valorAuditor != null ? semR(x.valorAuditor) : '', oninput: (ev) => { x.valorAuditor = numBR(ev.target.value); atualiza(); } });
+      return h('div', { class: 'rvn ' + x.resultado, id: 'rvn-' + i },
+        h('div', { class: 'rvi' }, h('b', null, 'NF ' + x.numero), h('small', null, `${x.emit || ''} · pedido ${fmtMoeda(x.pedido)}`)),
+        h('div', { class: 'seg' }, ...[['deferida', 'Deferida'], ['indeferida', 'Indeferida integralmente'], ['alterado', 'Valor alterado']].map(([k, t]) => h('button', { type: 'button', class: x.resultado === k ? 'on' : '', onclick: () => { x.resultado = k; desenhaL(); atualiza(); } }, t))),
+        x.resultado === 'alterado' ? h('label', { class: 'rvv' }, h('small', null, 'ICMS que o auditor considerou devido'), inp) : h('span', { class: 'rvr num' }, fmtMoeda(reconhecido(x))));
+    }));
+    desenhaL(); atualiza();
+    const fechar = abrirModal('Resultado da revisão', [
+      h('p', { class: 'small muted' }, `Enviada em ${fmtData(rv.enviada_em)}${rv.protocolo ? ' · protocolo ' + rv.protocolo : ''}. Todas as notas começam como deferidas: marque apenas as que não passaram.`),
+      tot, corpo, h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data da resposta'), data), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Parecer do auditor (PDF, opcional)'), arq))],
+    [['Desfazer envio', async () => { fechar(); await gravarRevisao(receita, null); }], ['Salvar resultado', async () => {
+      if (L.some((x) => x.resultado === 'alterado' && (x.valorAuditor == null || isNaN(x.valorAuditor)))) { toast('Informe o ICMS devido nas notas com valor alterado.'); return; }
+      fechar();
+      if (parecer) await store.guardarArquivo(emp.id, 'fronteira_parecer_' + receita, S.comp, parecer.bytes).catch((e) => toast(e.message));
+      const porNota = L.map((x) => ({ numero: x.numero, cnpj: x.cnpj, emit: x.emit, pedido: x.pedido, resultado: x.resultado, valorAuditor: x.resultado === 'alterado' ? x.valorAuditor : null, reconhecido: reconhecido(x) }));
+      await gravarRevisao(receita, { ...rv, notas: notasRev, status: situacao(), respondida_em: data.value, valor_final: r2(porNota.reduce((t, x) => t + x.reconhecido, 0)), porNota, parecer: parecer?.nome || rv.parecer || null });
+    }, 'primary']], { largo: true });
+  }
+  // detalhe da revisão por nota (no cartão da fatura)
+  function detalheRevisao(receita, rv) {
+    if (!rv?.porNota?.length) return null;
+    const exc = rv.porNota.filter((x) => x.resultado !== 'deferida');
+    return h('details', { class: 'rvdet' }, h('summary', null, `Revisão: ${rv.porNota.length - exc.length} deferida(s)${exc.length ? ` · ${exc.filter((x) => x.resultado === 'indeferida').length} indeferida(s) · ${exc.filter((x) => x.resultado === 'alterado').length} com valor alterado` : ''} · reconhecido ${fmtMoeda(rv.valor_final || 0)}`),
+      h('table', { class: 'tbl mini' }, h('thead', null, h('tr', null, h('th', null, 'Nota'), h('th', null, 'Emitente'), h('th', { class: 'r' }, 'Pedido'), h('th', null, 'Resultado'), h('th', { class: 'r' }, 'Reconhecido'))),
+        h('tbody', null, ...rv.porNota.map((x) => h('tr', null, h('td', null, x.numero), h('td', null, x.emit || ''), h('td', { class: 'r num' }, fmtMoeda(x.pedido)),
+          h('td', null, h('span', { class: 'pill ' + (x.resultado === 'deferida' ? 'green' : x.resultado === 'indeferida' ? 'red' : 'amber') }, x.resultado === 'deferida' ? 'Deferida' : x.resultado === 'indeferida' ? 'Indeferida' : `Alterada · devido ${fmtMoeda(x.valorAuditor || 0)}`)),
+          h('td', { class: 'r num' }, fmtMoeda(x.reconhecido)))))),
+      rv.parecer ? h('button', { class: 'btn ghost sm', onclick: async () => { const b = await store.lerArquivo(emp.id, 'fronteira_parecer_' + receita, S.comp); if (b) baixar(new Blob([b], { type: 'application/pdf' }), rv.parecer); else toast('O parecer desta competência não está mais disponível.'); } }, 'Parecer do auditor (PDF)') : null);
   }
   // fatura concluída, recolhida em um cartão (clicar abre o resultado de novo)
   function quandoTxt(q) { return new Date(q).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às'); }
@@ -1143,6 +1190,7 @@ export async function viewFronteira(ctx) {
           h('div', null, h('span', { class: 'small muted' }, 'A pagar '), h('b', { class: 'num' }, fmtMoeda(aPagarGuia({ modulo: 'fronteira', valor_cobrado: c.cobrado, valor_contestavel: c.contestavel, valor_calculado: c.devido, dados: { revisao: c.revisao } }))))]
           : h('div', null, h('span', { class: 'small muted' }, 'A recolher '), h('b', { class: 'num' }, fmtMoeda(c.devido)))),
         h('span', { class: 'cc-abrir' }, 'Abrir →')),
+      detalheRevisao(receita, c.revisao),
       h('div', { class: 'acts-end', style: { marginTop: '12px' } },
         h('button', { class: 'btn ghost sm', onclick: () => relacao(receita, linhasDe(receita), c.guia) }, 'Emitir relação'),
         c.guia && c.contestavel > 0.05 ? h('button', { class: 'btn ghost sm', onclick: () => relacaoRetirados(receita, linhasDe(receita), c.guia, c.revisao) }, 'Relação de retirados') : null,

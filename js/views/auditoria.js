@@ -1,4 +1,5 @@
 // apura. — Auditoria: notas fiscais (XML/PDF), SPED Fiscal e SPED Contribuições. Só aponta; o TXT corrigido sai só com o que você marcar.
+import { botaoCapturadas } from './captura.js';
 import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, confirmar } from '../ui.js';
 import { lerArquivos } from '../fiscal/leitura.js';
 import { lerSpedEfd, bytesParaTexto, textoParaBytes } from '../fiscal/sped.js';
@@ -86,10 +87,11 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
     const n = { entrada: F.notas.entrada.length, saida: F.notas.saida.length };
     const abas = h('div', { class: 'seg', style: { marginBottom: '12px' } }, ...[['entrada', `Entradas (${n.entrada})`], ['saida', `Saídas (${n.saida})`]].map(([kk, t]) => h('button', { class: F.aba === kk ? 'on' : '', onclick: () => { F.aba = kk; redesenha(); } }, t)));
     const z = zona('aud-drop-' + F.aba, F.aba === 'entrada' ? 'Notas de entrada (XML, PDF ou ZIP)' : 'Notas de saída (XML, PDF ou ZIP)', '.xml,.pdf,.zip', importarNotas);
+    const usarCap = !emp.avulso ? botaoCapturadas({ S, emp, comp: S.comp, tipos: F.aba === 'entrada' ? ['nfe'] : ['saida'], receber: (fs) => importarNotas(fs), rotulo: F.aba === 'entrada' ? 'Usar NF-e capturadas' : 'Usar saídas anexadas' }) : null;
     const acoes = n.entrada + n.saida ? h('div', { class: 'acts-end', style: { marginTop: '10px' } },
       h('button', { class: 'btn ghost sm', id: 'aud-limpar', onclick: async () => { if (await confirmar({ titulo: 'Recomeçar a análise das notas?', texto: 'As notas importadas nesta tela serão descartadas.', ok: 'Recomeçar', cancelar: 'Cancelar' })) { F.notas = { entrada: [], saida: [] }; F.resN = null; redesenha(); } } }, '↺ Recomeçar')) : null;
     const R = F.resN; const daAba = R ? { ...R, achados: R.achados.filter((a) => a.nota?.dir === F.aba) } : null;
-    return h('div', null, abas, z, acoes, daAba ? resultado(daAba, 'notas') : null);
+    return h('div', null, abas, z, usarCap, acoes, daAba ? resultado(daAba, 'notas') : null);
   }
 
   // ---------------------------------------------------------------- SPED Fiscal

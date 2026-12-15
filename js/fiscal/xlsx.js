@@ -71,3 +71,5 @@ export function baixar(blob, nome) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
+// .zip simples (sem compressão) para baixar vários XMLs de uma vez
+export function zipArquivos(arquivos) { return new Blob([zip(arquivos)], { type: 'application/zip' }); }

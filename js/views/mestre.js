@@ -27,7 +27,15 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
       k('Usuários', r.usuarios, '', 'usuarios'), k('Ativos nos últimos 30 dias', r.usuarios_ativos_30d), k('Bloqueados', r.bloqueados, r.bloqueados ? 'amber' : ''),
       k('Empresas cadastradas', r.empresas), k('Apurações neste mês', r.apuracoes_mes),
       k('Chamados abertos', r.chamados_abertos, r.chamados_abertos ? 'amber' : 'green', 'chamados'), k('Itens do Anexo 05 a conferir', r.st_conferir, r.st_conferir ? 'amber' : 'green', 'tabelas')),
-    h('div', { class: 'msg info slim' }, 'Para convidar alguém: Supabase → Authentication → Users → Invite user. O código do site continua sendo atualizado pelo Netlify.'));
+    await (async () => {
+      const u = await store.usoCaptura?.().catch(() => null); if (!u) return null;
+      const mb = (b) => (b / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
+      const pct = u.banco ? Math.round(u.banco / (500 * 1048576) * 100) : 0;
+      return h('div', { class: 'card', style: { marginBottom: '14px' } }, h('h3', null, 'Espaço da Captura de notas'),
+        h('div', { class: 'small' }, `${(u.notas || 0).toLocaleString('pt-BR')} XMLs guardados · ${mb(u.bytes || 0)} · banco inteiro ${mb(u.banco || 0)} de 500 MB do plano gratuito (${pct}%)`),
+        pct >= 70 ? h('div', { class: 'msg warn slim', style: { marginTop: '8px' } }, 'O banco passou de 70% do plano gratuito. Reduza o tempo de guarda dos XMLs ou considere o plano pago do Supabase.') : null);
+    })(),
+    h('div', { class: 'msg info slim' }, 'Para convidar alguém: Supabase → Authentication → Users → Invite user. O código do site é atualizado pelo GitHub.'));
   }
 
   async function chamados() {

@@ -182,6 +182,30 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
   desenhaEstab();
   const cnpjMudou = () => { if (!estabManual && String(e.cnpj).length === 14) { e.perfil_fiscal.estab = e.cnpj.slice(8, 12) === '0001' ? 'matriz' : 'filial'; sugerirMatriz(); desenhaEstab(); } };
 
+  // ---- 1.10.0: certificado digital da empresa (vai direto para o servidor, criptografado)
+  const certBox = h('div');
+  const desenhaCert = async () => {
+    if (novo) { certBox.replaceChildren(); return; }
+    const c = (await store.certificados([e.id]).catch(() => []))[0];
+    const arq = h('input', { type: 'file', accept: '.pfx,.p12', id: 'cert-arquivo', class: 'input' });
+    const senha = h('input', { type: 'password', class: 'input', id: 'cert-senha', placeholder: 'Senha do certificado', autocomplete: 'new-password', onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); env.click(); } } });
+    const msg = h('div', { class: 'small muted' });
+    const env = h('button', { type: 'button', class: 'btn primary sm', id: 'cert-enviar', onclick: async () => {
+      const f = arq.files[0]; if (!f) { msg.textContent = 'Escolha o arquivo .pfx do certificado A1.'; return; }
+      if (!senha.value) { msg.textContent = 'Informe a senha do certificado.'; return; }
+      env.disabled = true; msg.textContent = 'Enviando e conferindo no servidor…';
+      try { const r = await store.enviarCertificado(e.id, new Uint8Array(await f.arrayBuffer()), senha.value); senha.value = ''; toast(`Certificado de ${r.titular || 'empresa'} guardado. Válido até ${String(r.validade).split('-').reverse().join('/')}.`); await store.registrar(e.id, 'geral', 'Certificado digital enviado', { texto: `válido até ${String(r.validade).split('-').reverse().join('/')}` }).catch(() => {}); desenhaCert(); }
+      catch (err) { msg.textContent = err.message; env.disabled = false; }
+    } }, c ? 'Trocar certificado' : 'Enviar certificado');
+    const dias = c ? Math.ceil((new Date(c.validade + 'T23:59:59') - new Date()) / 864e5) : null;
+    certBox.replaceChildren(h('div', { class: 'card', id: 'card-certificado' }, h('h3', null, 'Certificado digital'),
+      h('div', { class: 'small muted', style: { marginBottom: '10px' } }, 'Certificado A1 (.pfx) da empresa. É enviado uma única vez direto para o servidor e guardado criptografado; o navegador não o guarda. Usado para a Captura de notas.'),
+      c ? h('div', { class: 'certst' }, h('span', { class: 'pill ' + (dias < 0 ? 'red' : dias <= 30 ? 'amber' : 'green') }, dias < 0 ? 'Vencido' : dias <= 30 ? `Vence em ${dias} dia${dias === 1 ? '' : 's'}` : 'Válido'),
+        h('b', null, c.titular || '—'), h('span', { class: 'muted' }, `CNPJ ${fmtCNPJ(c.cnpj)} · válido até ${String(c.validade).split('-').reverse().join('/')} · enviado em ${new Date(c.enviado_em).toLocaleDateString('pt-BR')}`),
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: async () => { if (!(await confirmar({ titulo: 'Remover o certificado?', texto: 'A Captura de notas desta empresa para de funcionar até um novo certificado ser enviado.', ok: 'Remover', perigo: true }))) return; try { await store.removerCertificado(e.id); toast('Certificado removido.'); desenhaCert(); } catch (err) { toast(err.message); } } }, 'Remover')) : null,
+      h('div', { class: 'certup' }, arq, senha, env), msg));
+  };
+  desenhaCert();
   // ---- 1.9.0: copiar produtos aprendidos e o segmento de outra empresa do grupo
   const grupo = () => outras.filter((x) => String(x.cnpj).slice(0, 8) === raiz8() || x.id === e.perfil_fiscal.matriz_id || x.perfil_fiscal?.matriz_id === e.id || (e.perfil_fiscal.matriz_id && x.perfil_fiscal?.matriz_id === e.perfil_fiscal.matriz_id));
   const copiaBox = h('div');
@@ -273,6 +297,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
     h('div', { class: 'card' }, h('h3', null, 'Segmento e manual fiscal'), segBox),
     h('div', { class: 'card' }, h('h3', null, 'Departamentos'), h('div', { class: 'small muted', style: { marginBottom: '10px' } }, novo ? 'Onde esta empresa vai aparecer.' : 'Em quais departamentos esta empresa aparece.'), depBox),
     h('div', { class: 'card pfcard' }, pfCab, pfWrap),
+    certBox,
     copiaBox,
     h('div', { class: 'card' }, h('h3', null, 'Parâmetros'),
       h('div', { class: 'grid3' },

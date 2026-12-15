@@ -1,4 +1,5 @@
 // apura. — módulo NFS-e (padrão nacional): prestadas e tomadas, alertas, resumo para guias e base para a EFD-Reinf
+import { botaoCapturadas } from './captura.js';
 import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, compSoma, confirmar } from '../ui.js';
 import { textoDoPdf, lerZip } from '../fiscal/leitura.js';
 import { lerXmlNfse, lerDanfse, alertas, resumoGuias, csrfDe, totalRet } from '../fiscal/nfse.js';
@@ -60,8 +61,9 @@ export async function viewNfse({ S, abrir: abrirEmp }) {
     h('b', null, 'Arraste os XMLs (ou PDFs da DANFSe) das notas de serviço'), h('div', { class: 'small muted' }, 'Prestadas e tomadas juntas: o sistema separa pelo CNPJ. ZIP também vale.'), inp);
     const lst = daAba();
     const erros = F.erros.length ? h('details', { class: 'small', style: { margin: '8px 0' } }, h('summary', { style: { color: 'var(--red)', cursor: 'pointer' } }, `${F.erros.length} arquivo(s) não lido(s)`), ...F.erros.map((e) => h('div', { class: 'muted' }, e))) : null;
-    if (!lst.length) return [cab, drop, erros, h('div', { class: 'card allok', style: { marginTop: '14px' } }, F.notas.length ? `Nenhuma nota ${F.aba} importada.` : 'Importe as notas para ver ISS, retenções e alertas.')];
-    return [cab, drop, erros, tabela(lst), resumo(lst),
+    const usar = !travada ? botaoCapturadas({ S, emp, comp: S.comp, tipos: ['nfse_prest', 'nfse_tom'], receber: (fs) => importar(fs), rotulo: 'Usar NFS-e capturadas' }) : null;
+    if (!lst.length) return [cab, drop, usar, erros, h('div', { class: 'card allok', style: { marginTop: '14px' } }, F.notas.length ? `Nenhuma nota ${F.aba} importada.` : 'Importe as notas para ver ISS, retenções e alertas.')];
+    return [cab, drop, usar, erros, tabela(lst), resumo(lst),
       h('div', { class: 'acts-end sticky' }, h('button', { class: 'btn ghost', onclick: excel }, 'Excel (notas e guias)'),
         F.apId && F.notas.some((x) => x.tipo === 'tomada') ? h('button', { class: 'btn ghost so-pc', id: 'nf-lembrar', title: 'Cadastrar as guias deste mês como atividades recorrentes', onclick: lembrarTodoMes }, 'Lembrar todo mês') : null,
         travada ? null : h('button', { class: 'btn primary so-pc', id: 'nf-salvar', disabled: !!F.salvando, onclick: salvarResumo }, F.salvando ? 'Salvando…' : F.apId ? 'Atualizar resumo do mês' : 'Salvar resumo do mês'))];
