@@ -5,7 +5,8 @@ import { lerArquivos } from '../fiscal/leitura.js';
 import { decodificar, codificar, lerContrib, base, baseDeXmls, analisar, calcular, opcoesPadrao, gerar, resumoDe, brl } from '../fiscal/contrib.js';
 import { REGRAS, NCM_PC, segmento } from '../fiscal/biblioteca.js';
 import { baixar } from '../fiscal/xlsx.js';
-import { landingModulo, demonstrativo, contar, evento } from './modulo.js';
+import { landingModulo, demonstrativo, contar, evento, cardConsertar } from './modulo.js';
+import { viewConsertar, conferenciaPva } from './consertar.js';
 
 const SESS = {}; // trabalho aberto por empresa+competência (some ao recarregar; o rascunho fica no banco)
 const regra = (id) => REGRAS.find((r) => r.id === id);
@@ -124,7 +125,16 @@ export async function viewContrib({ S, cabecalho }) {
     const lc = h('label', { class: 'card cxlc' }, h('input', { type: 'checkbox', checked: !!F.P.lc224, onchange: (e) => { F.P.lc224 = e.target.checked; atualizar(true); } }), h('div', null, h('b', null, 'Redução linear da LC 224/2025'), h('small', null, 'Cobra 10% das alíquotas cheias sobre o que tem alíquota zero ou monofásico (M220/M620). Conferir se o seu incentivo está sujeito.')), ...(porque('comercio.lc224') || []));
     const btnGerar = h('button', { class: 'btn primary', id: 'cx-gerar', onclick: async () => {
       const g = gerar(sp, b, F.P, seg);
-      baixar(new Blob([codificar(g.linhas.join('\r\n') + '\r\n', F.enc)]), 'EFD-Contribuicoes-corrigida-' + compBarra(F.comp).replace('/', '-') + '.txt');
+      const txtG = g.linhas.join('\r\n') + '\r\n'; const nomeG = 'EFD-Contribuicoes-corrigida-' + compBarra(F.comp).replace('/', '-') + '.txt';
+      // 1.9.0: conferência do PVA antes de concluir
+      const dec = await conferenciaPva({ texto: txtG, tipo: 'contrib', emp });
+      if (dec === 'cancelar') return;
+      if (dec === 'consertar') {
+        F.eventos.push(evento('TXT corrigido gerado (enviado para Consertar erros)', S.perfil?.nome)); await salvarRascunho(F, 'concluida');
+        desenha(await viewConsertar({ S, cabecalho, tipo: 'contrib', voltar: () => { viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); }, inicial: { bytes: codificar(txtG, F.enc), nome: nomeG, aviso: 'Este é o TXT que você acabou de gerar no SPED Contribuições. Junte o PDF de erros do PVA, se tiver, e clique em Analisar os erros.' } }));
+        return;
+      }
+      baixar(new Blob([codificar(txtG, F.enc)]), nomeG);
       F.eventos.push(evento('TXT corrigido gerado', S.perfil?.nome));
       await salvarRascunho(F, 'concluida');
       S.store.registrar(emp.id, 'contrib', 'EFD-Contribuições corrigida', { texto: `PIS+COFINS ${brl(b.pisDecl + b.cofDecl)} → ${brl(g.calc.total)}` }).catch(() => {});
@@ -142,6 +152,7 @@ export async function viewContrib({ S, cabecalho }) {
   const aberto = SESS[k]?.sp && SESS[k].status !== 'concluida' ? SESS[k] : null;
   if (aberto) desenha(trabalho(aberto));
   else desenha(await landingModulo({ S, modulo: 'contrib', titulo: 'SPED Contribuições', sub: 'PIS e COFINS conferidos e corrigidos, com o porquê de cada ajuste', cabecalho,
-    novo: async () => desenha(await telaImportar()), abrir: (reg, o) => abrirReg(reg, o), vazio: 'Nenhuma EFD-Contribuições conferida ainda.' }));
+    novo: async () => desenha(await telaImportar()), abrir: (reg, o) => abrirReg(reg, o), vazio: 'Nenhuma EFD-Contribuições conferida ainda.',
+    cardsExtra: [cardConsertar(async () => desenha(await viewConsertar({ S, cabecalho, tipo: 'contrib', voltar: () => { viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); } })))] }));
   return raiz;
 }

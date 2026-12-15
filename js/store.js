@@ -255,6 +255,22 @@ export class SupabaseStore {
     const { data, error } = await q; if (error) return []; return data;
   }
   async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).order('competencia', { ascending: false }).limit(60)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
+  // ---- 1.9.0: Ferramentas rápidas (trabalhos avulsos, sem empresa cadastrada) ----
+  async avulsos() { const { data, error } = await this.sb.from('avulsos').select('*').order('criado_em', { ascending: false }).limit(300); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
+  async salvarAvulso(a) {
+    const { id, ...resto } = a;
+    const q = id ? this.sb.from('avulsos').update(resto).eq('id', id) : this.sb.from('avulsos').insert(resto);
+    const { data, error } = await q.select('id').single();
+    if (error) throw new Error(semTabela(error) ? 'Rode o SQL da versão 1.9.0 (schema_v11.sql) para guardar os trabalhos avulsos.' : erroAmigavel(error));
+    return data;
+  }
+  async excluirAvulso(id) { const uid = await this.eu(); const { data } = await this.sb.storage.from('arquivos').list(`av_${uid}/${id}`, { limit: 50 }); if (data?.length) await this.sb.storage.from('arquivos').remove(data.map((x) => `av_${uid}/${id}/${x.name}`)); ok(await this.sb.from('avulsos').delete().eq('id', id)); }
+  async guardarAvulso(id, nome, bytes) {
+    const uid = await this.eu(); const gz = await gzip(bytes);
+    const { error } = await this.sb.storage.from('arquivos').upload(`av_${uid}/${id}/${nome}.gz`, new Blob([gz]), { contentType: 'application/gzip', upsert: true });
+    if (error) throw new Error(erroAmigavel(error));
+  }
+  async lerAvulso(id, nome) { const uid = await this.eu(); const { data, error } = await this.sb.storage.from('arquivos').download(`av_${uid}/${id}/${nome}.gz`); if (error || !data) return null; return gunzip(new Uint8Array(await data.arrayBuffer())); }
   // ---- suporte ----
   async meusChamados() { const { data, error } = await this.sb.from('chamados').select('*').order('criado_em', { ascending: false }); return error ? [] : data; }
   async abrirChamado(c) { ok(await this.sb.from('chamados').insert(c)); }
@@ -380,6 +396,11 @@ export class DemoStore {
   async lerArquivo(eid, mod, comp) { return this.db.txts?.[`${eid}/${mod}`]?.[comp] || null; }
   async salvarPrecos(lista) { const l = (this.db.precos ||= []); for (const p of lista) if (!l.some((x) => x.empresa_id === p.empresa_id && x.chave_nota === p.chave_nota && x.chave_prod === p.chave_prod)) l.push({ ...p, id: 'pr-' + Math.random().toString(36).slice(2) }); }
   async precos(ids, { de } = {}) { const l = [].concat(ids); return (this.db.precos ||= []).filter((p) => l.includes(p.empresa_id) && (!de || p.competencia >= de)).sort((a, b) => String(a.data).localeCompare(String(b.data))); }
+  async avulsos() { return [...(this.db.avulsos || [])].sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))); }
+  async salvarAvulso(a) { const l = (this.db.avulsos ||= []); if (a.id) { const i = l.findIndex((x) => x.id === a.id); l[i] = { ...l[i], ...a }; return { id: a.id }; } const r = { ...a, id: 'av-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; l.push(r); return { id: r.id }; }
+  async excluirAvulso(id) { this.db.avulsos = (this.db.avulsos || []).filter((x) => x.id !== id); }
+  async guardarAvulso(id, nome, bytes) { ((this.db.avfiles ||= {})[id] ||= {})[nome] = bytes; }
+  async lerAvulso(id, nome) { return this.db.avfiles?.[id]?.[nome] || null; }
   async modulosFeitos(eid, mod) { return this.db.apuracoes.filter((a) => a.empresa_id === eid && (a.dados?.modulo || a.modulo) === mod).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia))); }
   async meusChamados() { return this.db.chamados; }
   async abrirChamado(c) { this.db.chamados.unshift({ ...c, id: 'c-' + Date.now(), owner: 'demo', email: 'demo@apura.exemplo', status: 'aberto', resposta: '', criado_em: new Date().toISOString() }); }

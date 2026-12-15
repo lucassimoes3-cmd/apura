@@ -1,6 +1,14 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.8.0';
+export const VERSAO = '1.9.0';
 export const NOVIDADES = [
+  { versao: '1.9.0', data: '2026-12-15', itens: [
+    'Consertar erros no SPED Fiscal e no SPED Contribuições: importa o TXT e o PDF de erros do PVA, separa em “corrijo sozinho”, “você escolhe” e “não consigo”, você aprova e sai o TXT consertado com o demonstrativo',
+    'Nota sem C190: pede o XML da nota e monta o resumo por CST, CFOP e alíquota',
+    'Conferência do PVA antes de concluir o SPED Fiscal e o SPED Contribuições',
+    'Ferramentas rápidas no escritório (sem cadastrar empresa): consertar SPEDs, verificar retenções de NFS-e, auditar SPED e simulador de compra; tudo fica em “Feitos sem cadastro”',
+    'Matriz e filial no cadastro: vínculo com a matriz (ou “não faço a matriz”) e obrigações centralizadas (EFD-Contribuições, DCTFWeb, Reinf, PIS/COFINS, IRPJ/CSLL, ECD, ECF) só na matriz',
+    'Copiar regras e produtos entre empresas do grupo, respeitando indústria e loja; as escolhas do Consertar erros ficam lembradas por estabelecimento',
+  ] },
   { versao: '1.8.0', data: '2026-12-14', itens: [
     'Biblioteca fiscal: os 12 manuais por segmento viram regras com base legal, vigência e nível (automático, condicional, bloqueio); o Mestre aprova as condicionais',
     'Cadastro: segmento da empresa com as perguntas do manual (ex.: carga de 2,4% no restaurante, RET na construção, FAIN/TARE) e as obrigações do calendário',

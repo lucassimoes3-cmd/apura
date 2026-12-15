@@ -45,7 +45,15 @@ export function viewSimulador({ S, cabecalho }) {
     st.ofertas.length > 1 ? h('button', { class: 'x', title: 'Tirar esta oferta', onclick: () => { st.ofertas.splice(i, 1); redesenha(); } }, '×') : null);
   const raiz = h('div');
   const redesenha = () => {
-    raiz.replaceChildren(h('div', { class: 'vin' }, cabecalho('Simulador de compra', regimeTxt(emp)),
+    const guardar = S.guardarSimulacao ? [h('button', { class: 'btn primary sm', id: 'sim-guardar', onclick: () => {
+      const rs = st.ofertas.map((o) => ({ o, r: custoReal({ ...o, st: st.st, mva: st.mva, finalidade: st.finalidade, monofasico: st.monofasico }, emp) })).filter((x) => x.o.preco > 0);
+      if (!rs.length) { toast('Informe o preço de pelo menos uma oferta.'); return; }
+      const melhor = rs.reduce((b, x) => (!b || x.r.total < b.r.total ? x : b), null);
+      S.guardarSimulacao({ dados: JSON.parse(JSON.stringify(st)), demo: { titulo: 'Simulador de compra', kpis: [{ rotulo: 'Melhor compra', valor: `${melhor.o.nome} (${melhor.o.uf})`, tipo: 'txt', destaque: true }, { rotulo: 'Custo real por unidade', valor: Math.round(melhor.r.total * 100) }, { rotulo: 'Produto', valor: st.produto || '—', tipo: 'txt' }],
+        grafico: { titulo: 'Custo real por unidade', itens: rs.map((x) => ({ rotulo: `${x.o.nome} (${x.o.uf})`, valor: Math.round(x.r.total * 100) })) },
+        decisoes: [{ texto: `Finalidade: ${st.finalidade}${st.st ? ` · com ICMS-ST (MVA ${st.mva}%)` : ''}${st.monofasico ? ' · PIS/COFINS monofásico' : ''}`, base: regimeTxt(emp) }] } });
+    } }, 'Guardar simulação')] : [];
+    raiz.replaceChildren(h('div', { class: 'vin' }, cabecalho('Simulador de compra', regimeTxt(emp), guardar),
       h('div', { class: 'card simtop' },
         campo('Produto', h('input', { class: 'input', placeholder: 'Ex.: Óleo de soja 900 ml', value: st.produto, oninput: (e) => { st.produto = e.target.value; } })),
         campo('Finalidade', h('select', { class: 'input', onchange: (e) => { st.finalidade = e.target.value; calcular(); } }, ...[['revenda', 'Revenda'], ['insumo', 'Insumo / matéria-prima'], ['uso', 'Uso e consumo'], ['ativo', 'Ativo imobilizado']].map(([v, t]) => h('option', { value: v, selected: st.finalidade === v }, t)))),

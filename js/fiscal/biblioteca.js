@@ -211,21 +211,23 @@ export function apuracaoEsperada(seg, resp = {}, e110 = {}, extra = {}) {
 // dia: número do dia; 'ultimo_util'; 'util:N' (N-ésimo dia útil). mesAdd: meses depois da competência.
 // confirmado=false: aparece com "a confirmar" até você validar no Mestre.
 export const PRAZOS = [
-  { id: 'das', nome: 'DAS / PGDAS-D', regimes: ['simples'], dia: 20, mesAdd: 1, ajuste: 'prorroga', base: 'LC 123/2006; Res. CGSN 140/2018', confirmado: true },
-  { id: 'dctfweb', nome: 'DCTFWeb', regimes: ['simples', 'presumido', 'real'], dia: 'ultimo_util', mesAdd: 1, base: 'IN RFB 2.248/2025', confirmado: true },
-  { id: 'reinf', nome: 'EFD-Reinf', regimes: ['simples', 'presumido', 'real'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'IN RFB 2.043/2021', confirmado: true },
-  { id: 'pis_cofins', nome: 'PIS/COFINS (DARF)', regimes: ['presumido', 'real'], dia: 25, mesAdd: 1, ajuste: 'antecipa', base: 'Lei 9.718/1998; Lei 11.933/2009', confirmado: true },
-  { id: 'efd_contrib', nome: 'EFD-Contribuições', regimes: ['presumido', 'real'], dia: 'util:10', mesAdd: 2, base: 'IN RFB 1.252/2012', confirmado: true },
-  { id: 'irpj_csll', nome: 'IRPJ/CSLL trimestral', regimes: ['presumido', 'real'], dia: 'ultimo_util', mesAdd: 1, trimestral: true, base: 'Lei 9.430/1996, art. 5º', confirmado: true },
+  { id: 'das', centralizada: true, nome: 'DAS / PGDAS-D', regimes: ['simples'], dia: 20, mesAdd: 1, ajuste: 'prorroga', base: 'LC 123/2006; Res. CGSN 140/2018', confirmado: true },
+  { id: 'dctfweb', centralizada: true, nome: 'DCTFWeb', regimes: ['simples', 'presumido', 'real'], dia: 'ultimo_util', mesAdd: 1, base: 'IN RFB 2.248/2025', confirmado: true },
+  { id: 'reinf', centralizada: true, nome: 'EFD-Reinf', regimes: ['simples', 'presumido', 'real'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'IN RFB 2.043/2021', confirmado: true },
+  { id: 'pis_cofins', centralizada: true, nome: 'PIS/COFINS (DARF)', regimes: ['presumido', 'real'], dia: 25, mesAdd: 1, ajuste: 'antecipa', base: 'Lei 9.718/1998; Lei 11.933/2009', confirmado: true },
+  { id: 'efd_contrib', centralizada: true, nome: 'EFD-Contribuições', regimes: ['presumido', 'real'], dia: 'util:10', mesAdd: 2, base: 'IN RFB 1.252/2012', confirmado: true },
+  { id: 'irpj_csll', centralizada: true, nome: 'IRPJ/CSLL trimestral', regimes: ['presumido', 'real'], dia: 'ultimo_util', mesAdd: 1, trimestral: true, base: 'Lei 9.430/1996, art. 5º', confirmado: true },
   { id: 'efd_icms', nome: 'EFD ICMS/IPI', regimes: ['presumido', 'real', 'simples_icms'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'Decreto PB 30.142/2008 (conferir prazo atual)', confirmado: false },
   { id: 'icms_normal', nome: 'ICMS normal (1101)', regimes: ['presumido', 'real'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'RICMS/PB, art. 85 (conferir prazo atual)', confirmado: false, naoIndustria: true },
   { id: 'icms_industria', nome: 'ICMS normal — indústria (1101)', regimes: ['presumido', 'real'], dia: 10, mesAdd: 2, ajuste: 'prorroga', base: 'RICMS/PB (estabelecimento industrial: 10º dia do 2º mês)', confirmado: false, soIndustria: true },
   { id: 'icms_st', nome: 'ICMS-ST (1106) sem item específico', regimes: ['presumido', 'real', 'simples'], dia: 9, mesAdd: 1, ajuste: 'prorroga', base: 'RICMS/PB, art. 399 (conferir)', confirmado: false, soComercio: true },
   { id: 'iss', nome: 'ISS (prestados e retidos)', regimes: ['presumido', 'real'], dia: 10, mesAdd: 1, ajuste: 'prorroga', base: 'Lei do município (João Pessoa: LC 53/2008)', confirmado: false, soServicos: true },
-  { id: 'defis', nome: 'DEFIS (anual)', regimes: ['simples'], anual: { mes: 3, dia: 31 }, base: 'Res. CGSN 140/2018', confirmado: false },
-  { id: 'ecd', nome: 'ECD (anual)', regimes: ['presumido', 'real'], anual: { mes: 6, dia: 'ultimo_util' }, base: 'IN RFB 2.003/2021 (conferir)', confirmado: false },
-  { id: 'ecf', nome: 'ECF (anual)', regimes: ['presumido', 'real'], anual: { mes: 7, dia: 'ultimo_util' }, base: 'IN RFB 2.004/2021 (conferir)', confirmado: false },
+  { id: 'defis', centralizada: true, nome: 'DEFIS (anual)', regimes: ['simples'], anual: { mes: 3, dia: 31 }, base: 'Res. CGSN 140/2018', confirmado: false },
+  { id: 'ecd', centralizada: true, nome: 'ECD (anual)', regimes: ['presumido', 'real'], anual: { mes: 6, dia: 'ultimo_util' }, base: 'IN RFB 2.003/2021 (conferir)', confirmado: false },
+  { id: 'ecf', centralizada: true, nome: 'ECF (anual)', regimes: ['presumido', 'real'], anual: { mes: 7, dia: 'ultimo_util' }, base: 'IN RFB 2.004/2021 (conferir)', confirmado: false },
 ];
+// filial: marcada no cadastro; sem marcação, pelo CNPJ (0001 = matriz)
+export const ehFilial = (emp) => (emp?.perfil_fiscal?.estab ? emp.perfil_fiscal.estab === 'filial' : !!emp?.cnpj && String(emp.cnpj).slice(8, 12) !== '0001');
 export function regimeDe(emp) {
   const r = String(emp?.regime || '').toLowerCase();
   if (r.includes('simples')) return 'simples';
@@ -251,6 +253,7 @@ export function obrigacoesDe(emp, comp) {
   const out = [];
   for (const p of PRAZOS) {
     if (off.includes(p.id)) continue;
+    if (p.centralizada && ehFilial(emp)) continue; // entregue pela matriz, em nome do grupo
     if (!p.regimes.includes(reg) && !(reg === 'simples' && p.regimes.includes('simples_icms') && tipos.some((t) => t !== 'servicos'))) continue;
     if (p.soIndustria && !tipos.includes('industria')) continue;
     if (p.naoIndustria && tipos.length && tipos.every((t) => t === 'industria')) continue;

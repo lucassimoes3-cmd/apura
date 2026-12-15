@@ -8,7 +8,7 @@ const TIPOS = [['industria', 'Indústria'], ['comercio', 'Comércio'], ['servico
 const REGIMES = ['Lucro Real', 'Lucro Presumido', 'Simples Nacional', 'Outro'];
 const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
 
-export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, regimes, abrirRegime, escritorios = [], escritorioPadrao = null, depto = 'fiscal' }) {
+export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, regimes, abrirRegime, escritorios = [], escritorioPadrao = null, depto = 'fiscal', empresas = [] }) {
   const e = {
     razao: '', estabelecimento: '', cnpj: '', ie: '', uf: 'PB', regime: 'Lucro Real', tipos: [],
     sobre: '', insumos: '', embalagens: '', revenda: '', regime_especial: false, regime_especial_obs: '',
@@ -28,7 +28,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
   // CNPJ com máscara
   const erroCnpj = h('div', { class: 'ferr hide' });
   const cnpjIn = h('input', { class: 'input num', value: fmtCNPJ(e.cnpj), placeholder: '00.000.000/0000-00', inputmode: 'numeric', maxlength: 18,
-    oninput: (ev) => { const d = soDigitos(ev.target.value).slice(0, 14); e.cnpj = d; ev.target.value = fmtCNPJ(d); cnpjIn.classList.remove('err'); erroCnpj.classList.add('hide'); } });
+    oninput: (ev) => { const d = soDigitos(ev.target.value).slice(0, 14); e.cnpj = d; ev.target.value = fmtCNPJ(d); cnpjIn.classList.remove('err'); erroCnpj.classList.add('hide'); if (typeof cnpjMudou === 'function') cnpjMudou(); } });
   const razaoIn = inp('razao', 'Razão social');
   const estIn = inp('estabelecimento', 'Ex.: Matriz, Filial 02');
   const cnaeIn = inp('cnae', '0000-0/00', { maxlength: 9, oninput: (ev) => { const d = soDigitos(ev.target.value).slice(0, 7); e.cnae = d.length > 5 ? `${d.slice(0, 4)}-${d.slice(4, 5)}/${d.slice(5)}` : d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d; ev.target.value = e.cnae; } });
@@ -78,6 +78,8 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
       if (c.razao) { e.razao = c.razao; razaoIn.value = c.razao; }
       e.cnpj = c.cnpj; cnpjIn.value = fmtCNPJ(c.cnpj);
       if (c.estabelecimento && !e.estabelecimento) { e.estabelecimento = c.estabelecimento; estIn.value = c.estabelecimento; }
+      if (/^Matriz/i.test(c.estabelecimento || '')) { e.perfil_fiscal.estab = 'matriz'; delete e.perfil_fiscal.matriz_id; estabManual = true; } else if (/^Filial/i.test(c.estabelecimento || '')) { e.perfil_fiscal.estab = 'filial'; estabManual = true; sugerirMatriz(); }
+      desenhaEstab();
       if (c.cnae) { e.cnae = c.cnae; cnaeIn.value = c.cnae; }
       if (c.uf) { e.uf = c.uf; ufSel.value = c.uf; }
       if (c.tipos.length && !e.tipos.length) { e.tipos = c.tipos; desenhaTipos(); }
@@ -138,6 +140,77 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
   desenhaDep();
   // ---- perfil fiscal para as análises (Auditoria e SPED): abre ao clicar
   const pf = e.perfil_fiscal;
+  // ---- 1.9.0: matriz ou filial (e a matriz vinculada). Obrigações centralizadas só aparecem na matriz.
+  const outras = empresas.filter((x) => x.id !== e.id);
+  const raiz8 = () => String(e.cnpj || '').slice(0, 8);
+  const ehMatrizX = (x) => (x.perfil_fiscal?.estab ? x.perfil_fiscal.estab === 'matriz' : String(x.cnpj).slice(8, 12) === '0001');
+  let estabManual = !!pf0().estab;
+  function pf0() { return e.perfil_fiscal; }
+  if (!e.perfil_fiscal.estab) e.perfil_fiscal.estab = String(e.cnpj || '').length === 14 && e.cnpj.slice(8, 12) !== '0001' ? 'filial' : 'matriz';
+  const sugerirMatriz = () => {
+    const P = e.perfil_fiscal; if (P.estab !== 'filial' || P.matriz_id || P.sem_matriz) return;
+    const cands = outras.filter((x) => ehMatrizX(x) && String(x.cnpj).slice(0, 8) === raiz8());
+    if (cands.length === 1) P.matriz_id = cands[0].id;
+  };
+  sugerirMatriz();
+  const estBox = h('div');
+  let refazSeg = () => {};
+  let buscaMat = '';
+  const desenhaEstab = () => {
+    const P = e.perfil_fiscal;
+    const btns = h('div', { class: 'seg', id: 'emp-estab' }, ...[['matriz', 'Matriz'], ['filial', 'Filial']].map(([v, t]) => h('button', { type: 'button', class: P.estab === v ? 'on' : '', onclick: () => { P.estab = v; estabManual = true; if (v === 'matriz') { delete P.matriz_id; delete P.sem_matriz; } else sugerirMatriz(); desenhaEstab(); } }, t)));
+    const partes = [h('div', { class: 'estrow' }, btns, h('small', { class: 'muted' }, P.estab === 'matriz' ? 'Entrega as obrigações centralizadas do grupo: EFD-Contribuições, DCTFWeb, EFD-Reinf, PIS/COFINS, IRPJ/CSLL, ECD, ECF (e DAS no Simples).' : 'A filial não recebe as obrigações centralizadas: elas ficam na matriz.'))];
+    if (P.estab === 'filial') {
+      const mat = outras.find((x) => x.id === P.matriz_id);
+      if (mat) partes.push(h('div', { class: 'matsel' }, h('span', { class: 'chip on' }, `✓ Matriz: ${mat.razao}${mat.estabelecimento ? ' · ' + mat.estabelecimento : ''} · ${fmtCNPJ(mat.cnpj)}`), h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { delete P.matriz_id; desenhaEstab(); } }, 'Trocar')));
+      else if (P.sem_matriz) partes.push(h('div', { class: 'matsel' }, h('span', { class: 'chip on' }, '✓ Não faço a matriz'), h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { delete P.sem_matriz; desenhaEstab(); } }, 'Vincular uma matriz')));
+      else {
+        const q = buscaMat.trim().toLowerCase(); const qd = q.replace(/\D/g, '');
+        const lista = outras.filter((x) => ehMatrizX(x) || String(x.cnpj).slice(0, 8) === raiz8())
+          .filter((x) => !q || x.razao.toLowerCase().includes(q) || (x.estabelecimento || '').toLowerCase().includes(q) || (qd.length > 2 && String(x.cnpj).includes(qd)))
+          .sort((a, b) => (String(b.cnpj).slice(0, 8) === raiz8()) - (String(a.cnpj).slice(0, 8) === raiz8()) || (ehMatrizX(b) - ehMatrizX(a)) || a.razao.localeCompare(b.razao));
+        const lst = h('div', { class: 'matlist' }, ...lista.slice(0, 8).map((x) => h('button', { type: 'button', class: 'matopt', onclick: () => { P.matriz_id = x.id; delete P.sem_matriz; desenhaEstab(); } },
+          h('b', null, x.razao), h('small', null, [x.estabelecimento || (ehMatrizX(x) ? 'Matriz' : 'Filial'), fmtCNPJ(x.cnpj), String(x.cnpj).slice(0, 8) === raiz8() ? 'mesmo CNPJ raiz' : ''].filter(Boolean).join(' · ')))),
+          lista.length > 8 ? h('small', { class: 'muted' }, `+ ${lista.length - 8}: refine a busca`) : null, !lista.length ? h('small', { class: 'muted' }, 'Nenhuma matriz cadastrada encontrada.') : null);
+        const busca = h('input', { class: 'input', id: 'mat-busca', placeholder: 'Buscar a matriz por nome ou CNPJ', value: buscaMat, oninput: (ev) => { buscaMat = ev.target.value; const pos = ev.target.selectionStart; desenhaEstab(); const n = document.getElementById('mat-busca'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } });
+        partes.push(h('div', { class: 'matbox' }, h('label', { class: 'lbl' }, 'Vincular à matriz'), busca, lst,
+          h('button', { type: 'button', class: 'btn ghost sm', id: 'sem-matriz', onclick: () => { P.sem_matriz = true; delete P.matriz_id; desenhaEstab(); } }, 'Não faço a matriz')));
+      }
+    }
+    estBox.replaceChildren(...partes); refazSeg();
+  };
+  desenhaEstab();
+  const cnpjMudou = () => { if (!estabManual && String(e.cnpj).length === 14) { e.perfil_fiscal.estab = e.cnpj.slice(8, 12) === '0001' ? 'matriz' : 'filial'; sugerirMatriz(); desenhaEstab(); } };
+
+  // ---- 1.9.0: copiar produtos aprendidos e o segmento de outra empresa do grupo
+  const grupo = () => outras.filter((x) => String(x.cnpj).slice(0, 8) === raiz8() || x.id === e.perfil_fiscal.matriz_id || x.perfil_fiscal?.matriz_id === e.id || (e.perfil_fiscal.matriz_id && x.perfil_fiscal?.matriz_id === e.perfil_fiscal.matriz_id));
+  const copiaBox = h('div');
+  const desenhaCopia = () => {
+    const g = grupo(); if (novo || !g.length) { copiaBox.replaceChildren(); return; }
+    let origem = g.find((x) => x.id === e.perfil_fiscal.matriz_id) || g[0];
+    const sel = h('select', { class: 'input', onchange: (ev) => { origem = g.find((x) => x.id === ev.target.value); } }, ...g.map((x) => h('option', { value: x.id, selected: x === origem }, `${x.razao}${x.estabelecimento ? ' · ' + x.estabelecimento : ''} · ${fmtCNPJ(x.cnpj)}${(x.tipos || []).includes('industria') ? ' · indústria' : ' · loja'}`)));
+    const msg = h('div', { class: 'small muted' });
+    const btn = h('button', { type: 'button', class: 'btn ghost sm', id: 'btn-copiar', onclick: async () => {
+      btn.disabled = true;
+      try {
+        const indO = (origem.tipos || []).includes('industria'), indD = (e.tipos || []).includes('industria');
+        const lst = await store.aprendidos([origem.id]); const meus = new Set((await store.aprendidos([e.id])).map((x) => x.chave));
+        // regra de indústria só vai para indústria: insumo e embalagem não existem numa loja
+        const copiar = lst.filter((x) => !meus.has(x.chave) && (indD || !['insumo', 'embalagem'].includes(x.classificacao)));
+        const pulados = lst.filter((x) => !meus.has(x.chave)).length - copiar.length;
+        await store.aprender(e.id, copiar.map((x) => ({ chave: x.chave, classe: x.classificacao, descricao: x.descricao, ncm: x.ncm })));
+        if (!e.perfil_fiscal.segmento && origem.perfil_fiscal?.segmento && indO === indD) { e.perfil_fiscal.segmento = origem.perfil_fiscal.segmento; e.perfil_fiscal.respostas = { ...(origem.perfil_fiscal.respostas || {}), ...(e.perfil_fiscal.respostas || {}) }; desenhaSegmento(); }
+        await store.registrar(e.id, 'geral', 'Regras e produtos copiados do grupo', { texto: `${copiar.length} produto(s) de ${origem.razao}${origem.estabelecimento ? ' · ' + origem.estabelecimento : ''}` });
+        msg.textContent = `${copiar.length} produto${copiar.length === 1 ? '' : 's'} copiado${copiar.length === 1 ? '' : 's'}${pulados ? `; ${pulados} de indústria (insumo/embalagem) não vieram, porque esta empresa não é indústria` : ''}. Os que esta empresa já tinha ficaram como estavam.${indO !== indD ? ' Segmento não copiado: uma é indústria e a outra não.' : ''}`;
+        toast('Cópia concluída.');
+      } catch (err) { msg.textContent = err.message; }
+      btn.disabled = false;
+    } }, 'Copiar');
+    copiaBox.replaceChildren(h('div', { class: 'card' }, h('h3', null, 'Copiar regras e produtos do grupo'),
+      h('div', { class: 'small muted', style: { marginBottom: '10px' } }, 'Traz a classificação dos produtos (revenda, uso e consumo, ativo…) e o segmento de outra empresa do grupo. Indústria só passa regra de indústria para indústria; o que esta empresa já tem não muda.'),
+      h('div', { class: 'cprow' }, sel, btn), msg));
+  };
+  desenhaCopia();
   // ---- 1.8.0: segmento (manuais da Biblioteca fiscal) e as perguntas de cada um
   pf.respostas ||= {};
   const segBox = h('div');
@@ -149,7 +222,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
       : h('select', { class: 'input', onchange: (ev) => { pf.respostas[q.id] = ev.target.value; } }, h('option', { value: '' }, 'Não informado'), ...q.opcoes.map(([v, t]) => h('option', { value: v, selected: pf.respostas[q.id] === v }, t)));
     const reg = regimeDe(e); const offs = new Set(pf.obrig_off || []);
     const tp = e.tipos || [];
-    const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')));
+    const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && !(p2.centralizada && pf.estab === 'filial') && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')));
     segBox.replaceChildren(...[
       h('div', { class: 'grid3' }, campo('Segmento', h('select', { class: 'input', id: 'emp-segmento', onchange: (ev) => { pf.segmento = ev.target.value; desenhaSegmento(); } }, h('option', { value: '' }, 'Escolha o segmento'),
         ...['Comércio', 'Indústria', 'Construção'].map((g) => { const og = document.createElement('optgroup'); og.label = g; SEGMENTOS.filter((x) => x.grupo === g).forEach((x) => og.append(h('option', { value: x.id, selected: pf.segmento === x.id }, x.nome))); return og; }))),
@@ -158,7 +231,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
       h('div', { class: 'obrigs' }, h('small', null, 'Obrigações que entram no calendário (clique para tirar as que não se aplicam):'),
         h('div', { class: 'chips' }, ...obrig.map((o) => h('button', { type: 'button', class: 'chip' + (offs.has(o.id) ? ' off' : ' on'), title: o.base, onclick: () => { if (offs.has(o.id)) offs.delete(o.id); else offs.add(o.id); pf.obrig_off = [...offs]; desenhaSegmento(); } }, (offs.has(o.id) ? '' : '✓ ') + o.nome))))].filter(Boolean));
   };
-  desenhaSegmento();
+  desenhaSegmento(); refazSeg = desenhaSegmento;
   if (!pf.pis_cofins) pf.pis_cofins = /simples/i.test(e.regime) ? 'simples' : /real/i.test(e.regime) ? 'nao_cumulativo' : 'cumulativo';
   const pfIn = (k, ph) => h('input', { class: 'input', value: pf[k] || '', placeholder: ph, oninput: (ev) => { pf[k] = ev.target.value; } });
   const pfSel = (k, ops) => h('select', { class: 'input', onchange: (ev) => { pf[k] = ev.target.value; } }, ...ops.map(([v, t]) => h('option', { value: v, selected: (pf[k] || '') === v }, t)));
@@ -191,6 +264,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
         h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'CNPJ'), cnpjIn, erroCnpj)),
       escritorios.length ? h('div', { class: 'grid3' }, campo('Escritório', (() => { const s = h('select', { class: 'input', onchange: (ev) => { e.escritorio_id = ev.target.value || null; } }, h('option', { value: '' }, 'Geral (sem escritório)'), ...escritorios.map((x) => h('option', { value: x.id }, x.nome))); s.value = e.escritorio_id || ''; return s; })(), true)) : null,
       h('div', { class: 'grid4' }, campo('Inscrição estadual', inp('ie', ''), true), campo('CNAE principal', cnaeIn, true), campo('UF', ufSel), campo('Regime de apuração', regSel))),
+    h('div', { class: 'card' }, h('h3', null, 'Matriz ou filial'), estBox),
     h('div', { class: 'card' }, h('h3', null, 'Perfil de atividade'),
       h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Tipo de atividade'), tiposBox,
         perfilAjuda),
@@ -199,6 +273,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
     h('div', { class: 'card' }, h('h3', null, 'Segmento e manual fiscal'), segBox),
     h('div', { class: 'card' }, h('h3', null, 'Departamentos'), h('div', { class: 'small muted', style: { marginBottom: '10px' } }, novo ? 'Onde esta empresa vai aparecer.' : 'Em quais departamentos esta empresa aparece.'), depBox),
     h('div', { class: 'card pfcard' }, pfCab, pfWrap),
+    copiaBox,
     h('div', { class: 'card' }, h('h3', null, 'Parâmetros'),
       h('div', { class: 'grid3' },
         h('div', { style: { border: '1px solid var(--line)', borderRadius: '10px', padding: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' } },

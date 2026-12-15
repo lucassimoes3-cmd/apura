@@ -1189,3 +1189,47 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .hti { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line2); } .hti:first-of-type { border-top: 0; }
 .htic { width: 30px; height: 30px; border-radius: 9px; background: var(--blue-50); color: var(--blue); display: flex; align-items: center; justify-content: center; }
 .htt b { display: block; font-size: 13px; } .htt small { color: var(--mut); font-size: 12px; } .htq { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; } .htq small { color: var(--mut2); font-size: 11.5px; }
+/* ---------- 1.9.0: Consertar erros ---------- */
+.czchips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; } .czchips .chip { font-size: 12.5px; }
+.czst { font-size: 12.5px; color: var(--mut); min-height: 18px; } .czbar { display: flex; justify-content: flex-end; margin-top: 14px; }
+.cxkpis.cz4 { grid-template-columns: 1.3fr 1fr 1fr 1fr; } .cxkpis.cz4 em { font-style: normal; font-size: 12px; color: var(--mut); } .cxkpis.cz4 .big em { color: rgba(255,255,255,.85); }
+@media (max-width: 900px) { .cxkpis.cz4 { grid-template-columns: 1fr 1fr; } }
+.czsec { margin-bottom: 18px; } .czsh { display: flex; align-items: baseline; gap: 10px; margin: 6px 2px 10px; } .czsh b { font-size: 15px; } .czsh small { color: var(--mut); font-size: 12.5px; }
+.czg { background: #fff; border-radius: 14px; box-shadow: var(--sh); margin-bottom: 10px; border-left: 4px solid transparent; animation: sobe .42s var(--ease) both; overflow: hidden; }
+.czg-auto { border-left-color: var(--green); } .czg-escolha { border-left-color: #E0A12B; } .czg-manual { border-left-color: #D64545; }
+.czgh { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 4px; } .czgt { flex: 1; min-width: 0; } .czgt b { display: block; font-size: 14px; } .czgt small { color: var(--mut); font-size: 12.5px; }
+.czck input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--blue); cursor: pointer; } .czx { width: 18px; color: #D64545; font-weight: 700; text-align: center; }
+.czgb { padding: 4px 16px 14px 46px; } .czcomo { font-size: 13px; margin: 2px 0 8px; } .czcomo b { font-weight: 600; }
+.czops { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 8px; } .czops .op b .pill { margin-left: 8px; font-size: 10.5px; }
+.czitens { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; } .czit code { font-size: 11.5px; background: var(--bg); border-radius: 6px; padding: 3px 8px; color: #3B4150; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.czitens a, .czpq { font-size: 12.5px; color: var(--blue); cursor: pointer; font-weight: 600; } .czpq { display: inline-block; margin-top: 8px; }
+.czxml { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.czxr { display: flex; align-items: center; gap: 12px; border: 2px dashed #E9C878; background: #FFFAEE; border-radius: 12px; padding: 10px 14px; transition: background .3s, border-color .3s; }
+.czxr > span { width: 26px; height: 26px; border-radius: 50%; background: #E0A12B; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; }
+.czxr > div { flex: 1; } .czxr b { display: block; font-size: 13px; } .czxr small { color: var(--mut); font-size: 12px; }
+.czxr.ok { border: 2px solid #BFE3D2; background: var(--green-50); } .czxr.ok > span { background: var(--green); }
+.czfoot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 14px; background: rgba(247,246,243,.92); backdrop-filter: blur(6px); padding: 12px 4px; margin-top: 6px; border-top: 1px solid var(--line); z-index: 5; }
+.czpend li span { font-weight: 600; } .mcard.conserto .mplus, .mcard.avf .mplus { width: 42px; height: 42px; border-radius: 12px; background: var(--blue-50); color: var(--blue); display: flex; align-items: center; justify-content: center; }
+.mcard.conserto { border: 2px solid var(--blue-50); } .mcard.conserto small, .mcard.avf small { color: var(--mut); font-size: 12px; }
+.mcard.avf { min-height: 128px; }
+.czmodal { max-width: 560px; } .czml { list-style: none; padding: 0; margin: 8px 0 14px; display: flex; flex-direction: column; gap: 8px; }
+.czml li { display: flex; gap: 10px; align-items: flex-start; background: var(--bg); border-radius: 10px; padding: 9px 12px; } .czml b { display: block; font-size: 13px; } .czml small { color: var(--mut); font-size: 12px; }
+/* Ferramentas rápidas */
+.navsec.rapidas { margin-top: 14px; border-top: 1px solid rgba(0,0,0,.06); padding-top: 14px; display: flex; flex-direction: column; gap: 1px; }
+.navsec.rapidas small { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 10.5px; color: #9AA0AB; }
+.avform h3 { margin-bottom: 4px; } .avgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
+.cpo { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--mut); }
+.avl { display: flex; flex-direction: column; } .avr { display: grid; grid-template-columns: 34px 1fr auto auto; gap: 12px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--line2); cursor: pointer; animation: sobe .35s var(--ease) both; border-radius: 8px; }
+.avr:first-child { border-top: 0; } .avr:hover { background: var(--bg); } .avr .x { border: 0; background: none; color: var(--mut2); font-size: 18px; cursor: pointer; } .avr .x:hover { color: #D64545; }
+/* Matriz e filial */
+.estrow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; } .estrow small { max-width: 560px; }
+.matsel { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.matbox { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; max-width: 620px; } .matbox > .btn { align-self: flex-start; }
+.matlist { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow: auto; }
+.matopt { text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer; font: inherit; color: var(--txt); transition: border-color .2s, background .2s; }
+.matopt:hover { border-color: var(--blue); background: var(--blue-50); } .matopt b { display: block; font-size: 13px; } .matopt small { color: var(--mut); font-size: 12px; }
+.cprow { display: flex; gap: 10px; align-items: center; max-width: 720px; } .cprow select { flex: 1; }
+.czlote { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; background: var(--blue-50); border: 1px solid #D3DEEE; border-radius: 12px; padding: 12px 14px; }
+.czlote b { display: block; font-size: 13.5px; } .czlote small { color: var(--mut); font-size: 12px; } .czlote.ok { background: var(--green-50); border-color: #BFE3D2; }
+.czbarra { grid-column: 1 / -1; height: 6px; border-radius: 4px; background: rgba(0,0,0,.06); overflow: hidden; } .czbarra i { display: block; height: 100%; background: var(--green); transition: width .5s var(--ease); }
+.nav.rapidas a .txt { white-space: normal; line-height: 1.25; }

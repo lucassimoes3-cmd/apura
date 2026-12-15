@@ -17,7 +17,8 @@ import { VERSAO } from './versao.js';
 import { iniciarMovimento, entrada, esqueleto } from './movimento.js';
 import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './views/compras.js';
 import { viewBiblioteca } from './views/biblioteca.js';
-import { obrigacoesDe, REGRAS } from './fiscal/biblioteca.js';
+import { obrigacoesDe, REGRAS, ehFilial } from './fiscal/biblioteca.js';
+import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
 import { agruparPrecos } from './fiscal/compras.js';
 import { cardCruzamentos, pacoteFechamento } from './views/integracao.js';
 import { DEPTOS, deptoValido, empresaNoDepto, atividadeNoDepto, aplicarTema, telaDepartamentos } from './departamentos.js';
@@ -292,7 +293,7 @@ const soServicos = (e) => (e?.tipos || []).length > 0 && (e.tipos || []).every((
 const modulosDe = (e) => (soServicos(e) ? ['contrib', 'nfse'] : ['fronteira', 'sped', 'contrib', 'nfse']);
 const NOME_MOD = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e' };
 const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 'compras' ? compras : fiscal);
-const ehMatriz = (e) => e.cnpj.slice(8, 12) === '0001';
+const ehMatriz = (e) => !ehFilial(e);
 const nomeCurto = (e) => (e ? `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}` : 'Escritório (sem empresa)');
 
 async function carregarEmpresas() {
@@ -375,14 +376,17 @@ function situacaoEmpresa(emp, D) {
 }
 
 // ============================== CASCA (menu lateral + topo) ==============================
-const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, atividades: { ic: 'tarefa', nome: 'Atividades' }, calendario: { ic: 'pend', nome: 'Calendário' }, pendencias: { ic: 'alerta', nome: 'Pendências' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações' } };
+const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, atividades: { ic: 'tarefa', nome: 'Atividades' }, calendario: { ic: 'pend', nome: 'Calendário' }, pendencias: { ic: 'alerta', nome: 'Pendências' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações' },
+  av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções de NFS-e', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Ajuste de ponto' },
   simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
-const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k]) => S.depto === 'fiscal' || !['preench', 'biblioteca'].includes(k)));
+const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && (S.depto === 'fiscal' || !['preench', 'biblioteca'].includes(k))));
+// Ferramentas rápidas (sem cadastrar empresa): seção separada no pé do menu do escritório
+const navRapidas = () => Object.entries(NAV_ESC).filter(([k, d]) => d.rapida && k !== 'avulsos' && d.rapida === S.depto);
 function avisoBloqueio() { confirmar({ titulo: 'Módulo não usado', texto: 'Empresa apenas de Serviços, não utiliza esses módulos.', ok: 'Entendi', cancelar: 'Fechar' }); }
 const nomeEscritorio = () => S.escritorios?.find((x) => x.id === S.escritorio)?.nome || 'Geral';
 // logo do menu: um desenho só. Recolhido, "pura" some e o ponto desliza até o "a" (o "a" não muda de lugar nem de tamanho)
@@ -417,7 +421,10 @@ function casca(modo) {
     const esc = h('div', { class: 'esc', 'data-menu': '1', id: 'esc-card', onclick: (e) => { e.stopPropagation(); menuEscritorio(esc); } },
       h('div', { class: 'emono' }, iniciais(nomeEscritorio())), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
     topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
-    navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k))))];
+    const rap = navRapidas();
+    navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k)))),
+      ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Usar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastrar empresa')),
+        h('nav', { class: 'nav rapidas' }, ...rap.map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k))), item('avulsos', { ic: 'raio', nome: 'Feitos sem cadastro' }, S.viewEsc === 'avulsos', () => irEsc('avulsos')))] : [])];
   } else {
     const e = S.empresa;
     const volta = h('a', { class: 'volta', onclick: () => abrirEscritorio('painel'), title: 'Voltar ao escritório' }, '← ', h('span', { class: 'txt' }, nomeEscritorio()));
@@ -519,7 +526,10 @@ async function desenhaEsc() {
     const atrAtv = D.pend.filter((it) => it.tipo === 'atividade' && it.u.k === 'atrasada').length;
     const urg = D.pend.filter((it) => ['atrasada', 'hoje', 'breve'].includes(it.u.k) && it.u.cor === 'red').length;
     badge('atividades', atrAtv, 'red'); badge('pendencias', urg, 'amber');
-    const v = { painel: viewPainel, empresas: viewEmpresas, atividades: viewAtividades, calendario: viewCalendario, pendencias: viewPendEsc, preench: () => viewPreenchimento({ S, cabecalho }), biblioteca: () => viewBiblioteca({ S, cabecalho }) }[S.viewEsc];
+    const v = { painel: viewPainel, empresas: viewEmpresas, atividades: viewAtividades, calendario: viewCalendario, pendencias: viewPendEsc, preench: () => viewPreenchimento({ S, cabecalho }), biblioteca: () => viewBiblioteca({ S, cabecalho }),
+      av_sped: () => viewConsertar({ S, cabecalho, tipo: 'fiscal', avulso: true, voltar: () => irEsc('avulsos') }), av_contrib: () => viewConsertar({ S, cabecalho, tipo: 'contrib', avulso: true, voltar: () => irEsc('avulsos') }),
+      av_nfse: () => viewFerramenta({ S, cabecalho, ferramenta: 'nfse', irEsc }), av_auditoria: () => viewFerramenta({ S, cabecalho, ferramenta: 'auditoria', irEsc }), av_simulador: () => viewFerramenta({ S, cabecalho, ferramenta: 'simulador', irEsc }),
+      avulsos: () => viewAvulsos({ S, cabecalho, irEsc }) }[S.viewEsc];
     mostrar(c, chave, await v(D));
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
 }
@@ -680,8 +690,10 @@ function carteira(D, { limite, completa } = {}) {
       const qq = q.trim().toLowerCase(); const qd = qq.replace(/\D/g, '');
       return !qq || e.razao.toLowerCase().includes(qq) || (e.estabelecimento || '').toLowerCase().includes(qq) || (qd.length > 2 && e.cnpj.includes(qd));
     };
-    const grupos = new Map(); for (const e of D.emps) { const k = e.cnpj.slice(0, 8); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(e); }
-    const grs = [...grupos.entries()].map(([k, lst]) => { const ord = [...lst].sort((a, b) => a.cnpj.localeCompare(b.cnpj)); const cab = ord.find(ehMatriz) || ord[0]; return { k, cab, filhas: ord.filter((e) => e !== cab) }; })
+    const porId = new Map(D.emps.map((e) => [e.id, e]));
+    const chaveGrupo = (e) => { const m = ehFilial(e) && e.perfil_fiscal?.matriz_id ? porId.get(e.perfil_fiscal.matriz_id) : null; return (m || e).cnpj.slice(0, 8); };
+    const grupos = new Map(); for (const e of D.emps) { const k = chaveGrupo(e); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(e); }
+    const grs = [...grupos.entries()].map(([k, lst]) => { const ord = [...lst].sort((a, b) => ehMatriz(b) - ehMatriz(a) || a.cnpj.localeCompare(b.cnpj)); const cab = ord.find(ehMatriz) || ord[0]; return { k, cab, filhas: ord.filter((e) => e !== cab) }; })
       .sort((a, b) => a.cab.razao.localeCompare(b.cab.razao));
     const linha = (e, { filial, filhos, raiz, ctx }) => {
       const [sit, cor] = situacaoEmpresa(e, D); const ab = abertos.has(raiz);
@@ -752,7 +764,7 @@ function viewEmpresas(D) {
 function novaEmpresa() {
   casca('escritorio'); crumb('Empresas', 'Cadastrar empresa');
   const c = document.getElementById('content');
-  clear(c).appendChild(formEmpresa({ store: S.store, depto: S.depto, empresa: null, escritorios: S.escritorios, escritorioPadrao: S.escritorio,
+  clear(c).appendChild(formEmpresa({ store: S.store, depto: S.depto, empresas: S.todasEmpresas, empresa: null, escritorios: S.escritorios, escritorioPadrao: S.escritorio,
     aoSalvar: async (e) => { await carregarEmpresas(); if (!S.empresas.some((x) => x.id === e.id)) { S.escritorio = e.escritorio_id || null; await carregarEmpresas(); } abrirEmpresa(e.id, 'resumo'); }, aoCancelar: () => abrirEscritorio('empresas') }));
 }
 function entrarComCodigo() {
@@ -1139,7 +1151,7 @@ async function viewHistorico() {
 
 async function viewConfig() {
   const regimes = await S.store.regimes([S.empresa.id]).catch(() => []);
-  const form = formEmpresa({ store: S.store, depto: S.depto, empresa: S.empresa, regimes, abrirRegime: () => irPara('regime'), escritorios: S.empresa.compartilhada ? [] : S.escritorios,
+  const form = formEmpresa({ store: S.store, depto: S.depto, empresas: S.todasEmpresas, empresa: S.empresa, regimes, abrirRegime: () => irPara('regime'), escritorios: S.empresa.compartilhada ? [] : S.escritorios,
     aoSalvar: async (e) => { limparCacheFiscal(); await carregarEmpresas(); abrirEmpresa(e.id, 'config'); },
     aoExcluir: S.empresa.compartilhada ? null : async () => { await carregarEmpresas(); await abrirEscritorio('empresas'); } });
   return h('div', null, form, await cardRegras());

@@ -6,7 +6,8 @@ import { sugerirClasse, limparDescricao, chaveDesc, ehIndustria, r2 } from '../f
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { nomeLimpo, chaveProduto } from '../fiscal/produto.js';
 import { dicaEntrada, apuracaoEsperada, segmento } from '../fiscal/biblioteca.js';
-import { landingModulo, demonstrativo, evento } from './modulo.js';
+import { landingModulo, demonstrativo, evento, cardConsertar } from './modulo.js';
+import { viewConsertar, conferenciaPva } from './consertar.js';
 import { conferirEmpresa, guardarImportacao, retomarImportacao } from './conferencia.js';
 import { ehFronteira, separarClassesFatura } from './fronteira.js';
 
@@ -383,7 +384,15 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       h('div', { class: 'acts-end' },
         h('button', { class: 'btn ghost', onclick: () => { F.passo = 3; redesenha(); } }, '← Voltar'),
         h('button', { class: 'btn ghost', onclick: relatorio }, 'Relatório antes/depois (Excel)'),
-        h('button', { class: 'btn primary', disabled: F.val.erros.length > 0, onclick: async () => {
+        h('button', { class: 'btn primary', id: 'sped-baixar', disabled: F.val.erros.length > 0, onclick: async () => {
+          // 1.9.0: conferência do PVA antes de concluir
+          const dec = await conferenciaPva({ texto: R.texto, tipo: 'fiscal', emp });
+          if (dec === 'cancelar') return;
+          if (dec === 'consertar') {
+            await concluir();
+            raiz.replaceChildren(await viewConsertar({ S, cabecalho, tipo: 'fiscal', voltar: entrada, inicial: { bytes: textoParaBytes(R.texto), nome: nomeTxt, aviso: 'Este é o TXT que você acabou de gerar no SPED Fiscal. Junte o PDF de erros do PVA, se tiver, e clique em Analisar os erros.' } }));
+            return;
+          }
           baixar(new Blob([textoParaBytes(R.texto)], { type: 'text/plain' }), nomeTxt);
           await concluir();
         } }, 'Baixar TXT editado')));
@@ -458,7 +467,8 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
   }
   async function entrada() {
     raiz.replaceChildren(await landingModulo({ S, modulo: 'sped', titulo: 'SPED Fiscal', sub: 'Ajuste das entradas da EFD ICMS/IPI', cabecalho,
-      novo: () => { F.novo = true; redesenha(); }, abrir: (reg, o) => abrirReg(reg, o), vazio: 'Nenhum SPED ajustado ainda.' }));
+      novo: () => { F.novo = true; redesenha(); }, abrir: (reg, o) => abrirReg(reg, o), vazio: 'Nenhum SPED ajustado ainda.',
+      cardsExtra: [cardConsertar(async () => raiz.replaceChildren(await viewConsertar({ S, cabecalho, tipo: 'fiscal', voltar: entrada })))] }));
   }
   const pend = retomarImportacao('sped');
   if (pend) { F.novo = true; redesenha(); setTimeout(() => abrir(pend), 50); return raiz; }

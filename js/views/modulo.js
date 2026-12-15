@@ -26,7 +26,7 @@ export function barras(itens, { tipo = 'moeda' } = {}) {
 }
 
 /** Entrada do módulo: cartões por competência (o que já foi feito) + começar uma nova. */
-export async function landingModulo({ S, modulo, titulo, sub, cabecalho, novo, abrir, vazio }) {
+export async function landingModulo({ S, modulo, titulo, sub, cabecalho, novo, abrir, vazio, acoesExtra = [], sempreNovo = false, rotuloNovo, cardsExtra = [] }) {
   const emp = S.empresa;
   const regs = await S.store.modulosFeitos(emp.id, modulo).catch(() => []);
   // uma por competência: a concluída ganha do rascunho
@@ -35,7 +35,7 @@ export async function landingModulo({ S, modulo, titulo, sub, cabecalho, novo, a
   const lista = [...porComp.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   const serie = lista.slice(0, 6).reverse().map(([, r]) => r.resultado?.demo?.kpis?.find((k) => k.destaque)?.valor);
   const atual = porComp.get(S.comp);
-  const acoes = [h('button', { class: 'btn primary sm', onclick: () => (atual ? abrir(atual, { continuar: true }) : novo()) }, atual ? (atual.status === 'concluida' ? 'Abrir ' + compLabel(S.comp) : 'Continuar ' + compLabel(S.comp)) : '+ ' + compLabel(S.comp))];
+  const acoes = [sempreNovo ? h('button', { class: 'btn primary sm', onclick: novo }, rotuloNovo || '+ Novo') : h('button', { class: 'btn primary sm', onclick: () => (atual ? abrir(atual, { continuar: true }) : novo()) }, atual ? (atual.status === 'concluida' ? 'Abrir ' + compLabel(S.comp) : 'Continuar ' + compLabel(S.comp)) : '+ ' + compLabel(S.comp)), ...acoesExtra];
   const cards = lista.map(([c, r], i) => {
     const d = r.resultado?.demo || {}; const k = (d.kpis || []).slice(0, 2);
     const ok = r.status === 'concluida';
@@ -44,9 +44,9 @@ export async function landingModulo({ S, modulo, titulo, sub, cabecalho, novo, a
       ...k.map((x) => h('div', { class: 'mck' }, h('small', null, x.rotulo), h('strong', null, fmt(x.valor, x.tipo)))),
       h('div', { class: 'mcf' }, h('small', null, r.atualizado_em ? 'Atualizado ' + fmtDataHora(r.atualizado_em) : ''), i === 0 ? mini(serie) : null));
   });
-  const novoCard = atual ? null : h('button', { class: 'mcard novo', type: 'button', onclick: novo }, h('span', { class: 'mplus' }, '+'), h('b', null, 'Começar ' + compLonga(S.comp)), h('small', null, sub || ''));
+  const novoCard = atual && !sempreNovo ? null : h('button', { class: 'mcard novo', type: 'button', onclick: novo }, h('span', { class: 'mplus' }, '+'), h('b', null, rotuloNovo || ('Começar ' + compLonga(S.comp))), h('small', null, sub || ''));
   return h('div', { class: 'vin' }, cabecalho(titulo, sub, acoes),
-    lista.length || novoCard ? h('div', { class: 'mgrid' }, ...(novoCard ? [novoCard] : []), ...cards) : null,
+    lista.length || novoCard || cardsExtra.length ? h('div', { class: 'mgrid' }, ...(novoCard ? [novoCard] : []), ...cardsExtra, ...cards) : null,
     !lista.length ? h('div', { class: 'vazio2' }, icon('doc', 28), h('b', null, vazio || 'Nada feito ainda neste módulo.'), h('p', null, 'Quando você terminar uma competência, ela aparece aqui como um demonstrativo.')) : null);
 }
 
@@ -72,3 +72,5 @@ export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refaz
 // evento padrão para a linha do tempo
 export const evento = (texto, quem) => ({ texto, quem: quem || '', quando: new Date().toISOString() });
 export function avisoSalvo() { toast('Salvo automaticamente.'); }
+// cartão "Consertar erros" (SPED Fiscal e Contribuições)
+export const cardConsertar = (abrir) => h('button', { class: 'mcard conserto', type: 'button', id: 'card-consertar', onclick: abrir }, h('span', { class: 'mplus' }, icon('fix', 18)), h('b', null, 'Consertar erros'), h('small', null, 'Importe o TXT e o PDF de erros do PVA: digo como corrijo, você aprova e sai o TXT consertado'));
