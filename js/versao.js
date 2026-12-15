@@ -1,6 +1,9 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.13.0';
+export const VERSAO = '1.13.1';
 export const NOVIDADES = [
+  { versao: '1.13.1', data: '2026-12-15', itens: [
+    'Captura de notas: botão “Baixar de novo” (volta o controle ao começo, sem duplicar; NF-e e CT-e no máximo uma vez por hora) e pergunta ao descartar',
+  ] },
   { versao: '1.13.0', data: '2026-12-15', itens: [
     'Captura de notas: filial sem certificado próprio usa o certificado da matriz (mesmo CNPJ base), também na captura automática',
     'Captura de notas: só entra o que é do estabelecimento — NF-e e CT-e conferidos por CNPJ completo e IE do destinatário/tomador; NFS-e pelo CNPJ completo do prestador ou tomador; o resultado informa as ignoradas',

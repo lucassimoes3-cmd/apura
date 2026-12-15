@@ -321,6 +321,7 @@ export class SupabaseStore {
     for (let i = 0; i < linhas.length; i += 200) { const { error } = await this.sb.from('notas_capturadas').upsert(linhas.slice(i, i + 200), { onConflict: 'empresa_id,tipo,chave' }); if (error) throw new Error(semTabela(error) ? 'Execute o SQL da versão 1.10.0 (schema_v12.sql).' : erroAmigavel(error)); }
     return linhas.length;
   }
+  async reiniciarCaptura(empresaId, servicos) { const { data, error } = await this.sb.rpc('apura_cap_reiniciar', { p_empresa: empresaId, p_servicos: servicos }); if (error) { if (/function|does not exist|schema cache/i.test(error.message)) throw new Error('Falta rodar o schema_v16.sql no Supabase (passo a passo da versão 1.13.1).'); throw new Error(erroAmigavel(error)); } return data; }
   async capturaEstado(empresaIds) { const { data, error } = await this.sb.from('captura_estado').select('*').in('empresa_id', [].concat(empresaIds)); return error ? [] : data; }
   async capturaConfig(empresaIds) { const { data, error } = await this.sb.from('captura_config').select('*').in('empresa_id', [].concat(empresaIds)); return error ? [] : data; }
   async salvarCapturaConfig(empresaId, auto) { const { error } = await this.sb.from('captura_config').upsert({ empresa_id: empresaId, auto }, { onConflict: 'empresa_id' }); if (error) throw new Error(semTabela(error) ? 'Execute o SQL da versão 1.10.0 (schema_v12.sql).' : erroAmigavel(error)); }
@@ -487,6 +488,7 @@ export class DemoStore {
   async descartarCapturadas(id, comp) { this.db.capturadas = (this.db.capturadas || []).filter((n) => !(n.empresa_id === id && n.competencia === comp)); }
   async marcarNaoReconhecida(nid, v) { const n = (this.db.capturadas || []).find((x) => x.id === nid); if (n) n.nao_reconhecida = v; }
   async importarSaidas(id, notas) { const l = (this.db.capturadas ||= []); for (const n of notas) { const { xml, ...m } = n; void xml; if (!l.some((x) => x.empresa_id === id && x.tipo === 'saida' && x.chave === m.chave)) l.push({ ...m, id: 'ds-' + Math.random().toString(36).slice(2), empresa_id: id, tipo: 'saida', origem: 'zip', manifestada: false, nao_reconhecida: false, criado_em: new Date().toISOString(), expira_em: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10) }); } return notas.length; }
+  async reiniciarCaptura() { return { reiniciados: ['nfe', 'cte', 'nfse'], aguardar: {} }; }
   async capturaEstado() { return []; }
   async capturaConfig(ids) { const l = [].concat(ids); return (this.db.capcfg ||= []).filter((c) => l.includes(c.empresa_id)); }
   async salvarCapturaConfig(id, auto) { const l = (this.db.capcfg ||= []); const c = l.find((x) => x.empresa_id === id); if (c) c.auto = auto; else l.push({ empresa_id: id, auto }); }

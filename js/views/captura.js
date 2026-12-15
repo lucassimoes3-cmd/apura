@@ -168,7 +168,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
   // ---------------------------------------------------------------- caixas por empresa (competência)
   function caixas() {
     const porEmp = new Map(); for (const n of notas) { if (!porEmp.has(n.empresa_id)) porEmp.set(n.empresa_id, []); porEmp.get(n.empresa_id).push(n); }
-    const lst = emps.filter((e) => porEmp.has(e.id) || ST.modo === 'escolher' && ST.sel.has(e.id));
+    const lst = emps.filter((e) => porEmp.has(e.id) || (ST.modo === 'escolher' && ST.sel.has(e.id)) || estados.some((x) => x.empresa_id === e.id));
     if (!lst.length) return h('div', { class: 'vazio2' }, icon('baixar', 28), h('b', null, `Nenhuma nota capturada em ${compLonga(S.comp)}.`), h('p', null, 'Escolha as empresas, marque o que baixar e clique em Capturar agora.'));
     return h('div', { class: 'capcx' }, ...lst.map((e, i) => caixa(e, porEmp.get(e.id) || [], i)));
   }
@@ -189,6 +189,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => baixarZip(e, ns) }, icon('baixar', 14), '.zip') : null,
           ns.some((n) => (n.tipo === 'nfse_tom' || n.tipo === 'nfse_prest') && n.situacao === 'completa') ? h('button', { class: 'btn ghost sm', title: 'Abre o módulo NFS-e já com estas notas e a verificação de retenções', onclick: () => abrirNfse(e) }, 'Importar para o módulo NFS-e') : null,
           h('button', { class: 'btn ghost sm', onclick: () => inpZip.click() }, 'Anexar saídas'), inpZip,
+          certDe(e.id) ? h('button', { class: 'btn ghost sm', title: 'Volta o controle do que já foi baixado e busca tudo de novo (sem duplicar)', onclick: () => baixarDeNovo(e) }, '↺ Baixar de novo') : null,
           ns.length ? h('button', { class: 'btn ghost sm perigo', onclick: () => descartar(e) }, 'Descartar agora') : null)),
       aberta ? tabelaNotas(e, ns) : null);
   }
@@ -223,10 +224,22 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
     if (!arqs.length) return toast('Nenhum XML completo para baixar.');
     baixar(zipArquivos(arqs), `XMLs ${compBarra(S.comp).replace('/', '-')} ${e.razao.slice(0, 30)}.zip`.replace(/[^\p{L}\p{N} ._-]/gu, ''));
   }
+  async function baixarDeNovo(e, semPerguntar = false) {
+    if (!semPerguntar && !(await confirmar({ titulo: 'Baixar tudo de novo?', texto: `O apura. volta ao começo e busca de novo as notas de ${nomeEmp(e)}: as NFS-e que o portal nacional tiver e as NF-e e CT-e que a SEFAZ ainda guarda (cerca de 3 meses). Nada é duplicado. A SEFAZ não gosta de recomeço repetido na NF-e e no CT-e, por isso eles só podem recomeçar uma vez por hora.`, ok: 'Baixar de novo' }))) return false;
+    try {
+      const r = await store.reiniciarCaptura(e.id, ['nfe', 'cte', 'nfse']);
+      const esp = Object.entries(r?.aguardar || {}).map(([s2, t]) => `${s2 === 'nfe' ? 'NF-e' : 'CT-e'} só depois das ${new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
+      toast('Pronto: na próxima captura as notas vêm de novo.' + (esp.length ? ` (${esp.join('; ')})` : ''));
+      if (!semPerguntar) { ST.modo = 'escolher'; ST.sel = new Set([e.id]); await carregar(); desenha(); }
+      return true;
+    } catch (err) { toast(err.message); return false; }
+  }
   async function descartar(e) {
     if (!(await confirmar({ titulo: 'Descartar os XMLs agora?', texto: `As notas capturadas de ${nomeEmp(e)} em ${compLonga(S.comp)} serão apagadas do apura. Baixe o .zip antes, se precisar. Esta ação não pode ser desfeita.`, ok: 'Descartar', perigo: true }))) return;
     await store.descartarCapturadas(e.id, S.comp); await store.registrar(e.id, 'geral', 'XMLs capturados descartados', { texto: compLonga(S.comp) }).catch(() => {});
-    await carregar(); desenha(); toast('XMLs descartados.');
+    toast('XMLs descartados.');
+    if (certDe(e.id) && await confirmar({ titulo: 'Poder baixar estas notas de novo?', texto: 'Se quiser trazer as notas de volta numa próxima captura, o apura. volta o controle do que já foi baixado para o começo. Se não, elas só voltam usando “Baixar de novo”.', ok: 'Sim, poder baixar de novo', cancelar: 'Não' })) await baixarDeNovo(e, true);
+    await carregar(); desenha();
   }
   async function anexarSaidas(e, files) {
     const lidas = [];
