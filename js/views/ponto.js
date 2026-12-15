@@ -11,6 +11,70 @@ const ESTADOS = {};
 const STATUS = { pendente: ['Pendente', 'amber'], corrigido: ['Corrigido', 'green'], justificado: ['Justificado', 'blue'], liberado: ['Liberado', 'green'] };
 const compDoFim = (fim) => (fim ? fim.slice(0, 7) : '');
 const resolvida = (o) => o.status !== 'pendente';
+const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+// indenizações em dois blocos (feriados e domingos), cada um com subtotal
+function blocosIndenizacao(ind) {
+  const bloco = (titulo, tipo, vazio) => {
+    const l = ind.filter((x) => (tipo === 'fer' ? x.tipo === 'Feriado trabalhado' : x.tipo !== 'Feriado trabalhado')).sort((a, b) => a.nome.localeCompare(b.nome) || a.data.localeCompare(b.data));
+    const tot = l.reduce((s, x) => s + x.valor, 0);
+    return h('div', { class: 'ptbloco', id: 'pt-b-' + tipo }, h('div', { class: 'ptbh' }, h('h3', null, titulo), h('b', null, fmtMoeda(tot))),
+      !l.length ? h('div', { class: 'small muted', style: { padding: '6px 0 4px' } }, vazio) : h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
+        h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Data'), h('th', null, 'Detalhe'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Status'))),
+        h('tbody', null, ...l.map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', { class: 'num' }, dataBr(x.data)), h('td', { class: 'small' }, x.detalhe), h('td', { class: 'r num' }, fmtMoeda(x.valor)), h('td', null, h('span', { class: 'pill ' + (x.status === 'liberado' ? 'green' : 'amber') }, x.status === 'liberado' ? 'Liberado' : 'A validar'))))),
+        h('tfoot', null, h('tr', null, h('td', { colspan: 3 }, h('b', null, `Subtotal · ${l.length} ${tipo === 'fer' ? 'feriado(s)' : 'par(es)'}`)), h('td', { class: 'r num' }, h('b', null, fmtMoeda(tot))), h('td'))))));
+  };
+  return [bloco('Feriados trabalhados', 'fer', 'Nenhum feriado trabalhado no fechamento.'), bloco('Domingos consecutivos', 'dom', 'Nenhum par de domingos seguidos (ou ninguém marcado como funcionária).')];
+}
+
+// detalhe do demonstrativo: funcionários (ficha clicável), feriados, domingos e pendências tratadas
+function detalheDemo(dados, funcionarias = {}) {
+  const cartoes = dados.cartoes || []; const ind = dados.ind || []; const oc = dados.oc || [];
+  const cons = consolidar(cartoes, ind, dados.resumos, funcionarias);
+  let aba = 'func';
+  const corpo = h('div');
+  const seg = h('div', { class: 'seg' });
+  const abas = [['func', `Funcionários (${cons.length})`], ['fer', 'Feriados'], ['dom', 'Domingos'], ['pend', `Pendências tratadas (${oc.filter((o) => o.status !== 'pendente').length})`]];
+  const hh = (m) => (m ? fmtHora(m) : '—');
+  const regra = (fk) => { const v = funcionarias[fk]; return h('span', { class: 'pill ' + (v === true ? 'green' : v === false ? 'gray' : 'amber') }, v === true ? 'Recebe domingos' : v === false ? 'Não recebe domingos' : 'A marcar'); };
+  const ficha = (x) => {
+    const cs = cartoes.filter((c) => chaveFunc(c) === x.fk); const c0 = cs[0] || {};
+    const dias = cs.flatMap((c) => c.dias).sort((a, b) => a.data.localeCompare(b.data));
+    const meus = ind.filter((i) => i.func === x.fk); const ocs = oc.filter((o) => o.func === x.fk);
+    const lin = (r, v) => h('div', { class: 'nfl' }, h('span', null, r), h('b', null, v || '—'));
+    abrirModal(x.nome, [
+      h('div', { class: 'nfgrid' },
+        h('div', { class: 'nfb' }, h('h4', null, 'Identificação'), lin('Cargo', c0.funcao), lin('Departamento', c0.depto), lin('CPF', c0.cpf), lin('Nº folha', c0.folha), lin('Admissão', c0.admissao ? dataBr(c0.admissao) : ''), h('div', { class: 'nfl' }, h('span', null, 'Regra dos domingos'), regra(x.fk))),
+        h('div', { class: 'nfb' }, h('h4', null, 'Totais do cartão'), lin('HE 100%', hh(x.ex100)), lin('Saldo positivo', hh(x.saldo)), lin('Adicional noturno', hh(x.not)), lin('Feriados trabalhados', `${x.feriados} · ${fmtMoeda(x.indFer)}`), lin('Domingos consecutivos', `${x.domPares} par(es) · ${fmtMoeda(x.indDom)}`))),
+      h('div', { class: 'nfb' }, h('h4', null, 'Indenizações'), ...(meus.length ? meus.map((i) => lin(`${i.tipo} · ${dataBr(i.data)}`, `${fmtMoeda(i.valor)} — ${i.detalhe}`)) : [h('div', { class: 'small muted' }, 'Nenhuma indenização.')])),
+      h('div', { class: 'nfb' }, h('h4', null, 'Pendências e decisões'), ...(ocs.length ? ocs.map((o) => h('div', { class: 'ptdec' }, h('div', null, h('b', null, `${o.data ? dataBr(o.data) + ' · ' : ''}${o.tipo}`), h('small', { class: 'muted' }, o.desc), o.just ? h('small', null, '“' + o.just + '”') : null, ...(o.hist || []).slice(-1).map((hi) => h('small', { class: 'muted' }, `${hi.quem} · ${new Date(hi.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`))), h('span', { class: 'pill ' + STATUS[o.status][1] }, STATUS[o.status][0]))) : [h('div', { class: 'small muted' }, 'Nenhuma pendência.')])),
+      h('div', { class: 'nfb' }, h('h4', null, 'Cartão do período'), h('div', { class: 'tcard' }, h('table', { class: 'tbl res ptcart' },
+        h('thead', null, h('tr', null, h('th', null, 'Data'), h('th', null, 'Dia'), h('th', null, 'Batidas'), h('th', null, 'Ocorrência'))),
+        h('tbody', null, ...dias.map((d) => { const dw = new Date(d.data + 'T12:00:00').getDay();
+          return h('tr', { class: d.fer ? 'fer' : dw === 0 ? 'dom' : /^FOLGA/.test(d.ocorr) ? 'folga' : '' }, h('td', { class: 'num' }, dataBr(d.data)), h('td', null, d.fer ? 'Feriado' : DIAS[dw]),
+            h('td', { class: 'num' }, ...d.marcas.map((m) => h('span', { class: 'ptm' + (m.manual ? ' man' : '') }, m.h + (m.manual ? '*' : '')))), h('td', { class: 'small' }, d.ocorr || '')); })))),
+        h('div', { class: 'small muted', style: { marginTop: '6px' } }, '* batida lançada manualmente · fundo azul: feriado · fundo cinza: domingo · fundo verde: folga'))], [], true);
+  };
+  const desenha = () => {
+    seg.replaceChildren(...abas.map(([k, t]) => h('button', { type: 'button', class: aba === k ? 'on' : '', onclick: () => { aba = k; desenha(); } }, t)));
+    if (aba === 'fer' || aba === 'dom') { corpo.replaceChildren(blocosIndenizacao(ind)[aba === 'fer' ? 0 : 1]); return; }
+    if (aba === 'pend') {
+      const l = oc.filter((o) => o.status !== 'pendente');
+      corpo.replaceChildren(!l.length ? h('div', { class: 'small muted', style: { padding: '8px 0' } }, 'Nenhuma pendência tratada.') : h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
+        h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Data'), h('th', null, 'Ocorrência'), h('th', null, 'Decisão'), h('th', null, 'Quem tratou'))),
+        h('tbody', null, ...l.map((o) => { const hi = (o.hist || []).slice(-1)[0]; return h('tr', null, h('td', null, h('b', null, o.nome)), h('td', { class: 'num' }, o.data ? dataBr(o.data) : '—'), h('td', null, h('div', { class: 'small' }, o.tipo), h('div', { class: 'small muted' }, o.desc)),
+          h('td', null, h('span', { class: 'pill ' + STATUS[o.status][1] }, STATUS[o.status][0]), o.just ? h('div', { class: 'small' }, '“' + o.just + '”') : null), h('td', { class: 'small' }, hi ? `${hi.quem} · ${new Date(hi.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '—')); })))));
+      return;
+    }
+    corpo.replaceChildren(h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
+      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Cargo'), h('th', null, 'Regra dos domingos'), h('th', { class: 'r' }, 'HE 100%'), h('th', { class: 'r' }, 'Saldo'), h('th', { class: 'r' }, 'Noturno'), h('th', { class: 'r' }, 'Feriados'), h('th', { class: 'r' }, 'Domingos'), h('th'))),
+      h('tbody', null, ...cons.map((x) => h('tr', { class: 'clic', onclick: () => ficha(x) }, h('td', null, h('b', null, x.nome)), h('td', { class: 'small' }, x.cargo), h('td', null, regra(x.fk)), h('td', { class: 'r num' }, hh(x.ex100)), h('td', { class: 'r num' }, hh(x.saldo)), h('td', { class: 'r num' }, hh(x.not)),
+        h('td', { class: 'r num' }, x.indFer ? fmtMoeda(x.indFer) : '—'), h('td', { class: 'r num' }, x.indDom ? fmtMoeda(x.indDom) : '—'), h('td', { class: 'r' }, h('span', { class: 'small', style: { color: 'var(--b-d)' } }, 'Ver ficha ›'))))))));
+  };
+  const el = h('div', { class: 'dcard ptdet', id: 'pt-detalhe' }, h('div', { class: 'ptbh' }, h('h4', null, 'O que foi feito'), seg), corpo);
+  desenha();
+  return { el, ir: (k) => { aba = k; desenha(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+}
 
 export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   const store = S.store; const emp = S.empresa;
@@ -35,7 +99,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   if (!F.carregado) {
     F.carregado = true;
     const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
-    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
+    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, validacao: salvo.dados.validacao || null, importadoEm: salvo.dados.importadoEm || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
   }
   if (S.pontoTrabalho) { F.tela = 'trabalho'; S.pontoTrabalho = false; }
 
@@ -46,12 +110,20 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
       cabecalho, novo: () => { F.tela = 'trabalho'; desenha(); }, abrir: (reg) => abrirDemo(reg), vazio: 'Nenhum fechamento de ponto nesta empresa.' });
     raiz.replaceChildren(el);
   }
-  function abrirDemo(reg) {
+  async function abrirDemo(reg) {
     F.tela = 'demo';
     const comp = String(reg.competencia).slice(0, 7);
+    await carregarCadastro();
+    const dados = reg.dados || (comp === S.comp ? dadosAtuais() : {});
     const continuar = () => { if (comp === S.comp) { F.tela = 'trabalho'; desenha(); } else { S.comp = comp; S.pontoTrabalho = true; abrirEmp?.(emp.id, 'ponto'); } };
-    raiz.replaceChildren(demonstrativo({ emp, comp, modulo: 'Auditoria de ponto', reg, voltar: entrada, continuar,
-      arquivos: reg.status === 'concluida' ? [['Excel para a folha', () => { if (comp === S.comp) excel(); else toast('Abra a competência para baixar o Excel.'); }]] : [] }));
+    const det = detalheDemo(dados, cad.funcionarias);
+    const pagina = demonstrativo({ emp, comp, modulo: 'Auditoria de ponto', reg, voltar: entrada, continuar,
+      arquivos: reg.status === 'concluida' ? [['Excel desta empresa', () => { if (comp === S.comp) excel(); else toast('Abra a competência para baixar o Excel.'); }], ['Excel de várias empresas', () => { if (comp === S.comp) excelGrupo(); else toast('Abra a competência para gerar o Excel.'); }]] : [],
+      extra: [det.el] });
+    // cards do topo clicáveis: abrem o detalhe correspondente
+    const destino = ['fer', 'dom', 'func', 'pend', 'func', 'func', 'func'];
+    pagina.querySelectorAll('.dk').forEach((el, i) => { el.classList.add('clic'); el.title = 'Ver o detalhe'; el.onclick = () => det.ir(destino[i] || 'func'); });
+    raiz.replaceChildren(pagina);
   }
 
   // ---------------------------------------------------------------- importar e auditar
@@ -78,6 +150,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     F.compErrada = comps.find((c) => c !== S.comp) || null;
     // junta aos já importados (mesmo funcionário e mesmo arquivo/página substitui)
     for (const c of certos) { F.cartoes = F.cartoes.filter((x) => !(chaveFunc(x) === chaveFunc(c) && x.ini === c.ini && x.fim === c.fim)); F.cartoes.push(c); }
+    F.importadoEm = new Date().toISOString();
     await reprocessar(true);
     toast(`${certos.length} cartão(ões) lido(s)${fora.length ? ` · ${fora.length} de outra empresa` : ''}.`);
   }
@@ -114,15 +187,25 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const carry = Object.fromEntries(lst.map((x) => [x.fk, x.carry]));
     const caudas = Object.fromEntries(F.cartoes.map((c) => [chaveFunc(c), caudaDe(c)]));
     const totInd = F.ind.reduce((s, x) => s + x.valor, 0);
-    const resultado = { caudas, funcionarios: lst.length, impeditivas: impeditivasAbertas().length, conferencias: F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length, indenizacoes: totInd, carry,
-      demo: { titulo: 'Auditoria de ponto', kpis: [{ rotulo: 'Indenizações', valor: Math.round(totInd * 100), destaque: true, sub: 'feriados e domingos' }, { rotulo: 'Funcionários', valor: lst.length, tipo: 'num' },
-        { rotulo: 'HE 100%', valor: fmtHora(lst.reduce((s, x) => s + x.ex100, 0)) || '00:00', tipo: 'txt' }, { rotulo: 'Saldo positivo', valor: fmtHora(lst.reduce((s, x) => s + x.saldo, 0)) || '00:00', tipo: 'txt' }, { rotulo: 'Adicional noturno', valor: fmtHora(lst.reduce((s, x) => s + x.not, 0)) || '00:00', tipo: 'txt' }],
-        grafico: { titulo: 'Indenizações', itens: [{ rotulo: 'Feriados trabalhados', valor: Math.round(F.ind.filter((x) => x.tipo === 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0) * 100) }, { rotulo: 'Domingos consecutivos', valor: Math.round(F.ind.filter((x) => x.tipo !== 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0) * 100) }] },
-        decisoes: F.oc.filter((o) => o.status !== 'pendente').slice(0, 12).map((o) => ({ texto: `${o.nome} · ${o.data ? dataBr(o.data) + ' · ' : ''}${o.tipo}: ${STATUS[o.status][0].toLowerCase()}${o.just ? ' — ' + o.just : ''}`, base: '' })),
-        eventos: [{ texto: `${F.cartoes.length} cartão(ões) auditado(s)`, quando: new Date().toISOString() }] } };
-    const ap = await store.salvarApuracao({ id: F.apId, empresa_id: emp.id, competencia: S.comp + '-01', modo: 'manual', status, dados: { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind, resumos: F.resumos || null }, resultado });
+    const fer = F.ind.filter((x) => x.tipo === 'Feriado trabalhado'); const dom = F.ind.filter((x) => x.tipo !== 'Feriado trabalhado');
+    const vFer = fer.reduce((s, x) => s + x.valor, 0); const vDom = dom.reduce((s, x) => s + x.valor, 0);
+    const tratadas = F.oc.filter((o) => o.status !== 'pendente');
+    const hhT = (k) => fmtHora(lst.reduce((s, x) => s + x[k], 0)) || '00:00';
+    const eventos = [{ texto: `${F.cartoes.length} cartão(ões) importado(s) e auditado(s)`, quem: '', quando: F.importadoEm || new Date().toISOString() },
+      ...(tratadas.length ? [{ texto: `${tratadas.length} pendência(s) tratada(s)`, quem: '', quando: tratadas.flatMap((o) => o.hist || []).map((x) => x.quando).sort().pop() || new Date().toISOString() }] : []),
+      ...(F.validacao ? [{ texto: 'Planilha validada e liberada', quem: F.validacao.quem, quando: F.validacao.quando }] : [])];
+    const resultado = { caudas, funcionarios: lst.length, impeditivas: impeditivasAbertas().length, conferencias: F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length, indenizacoes: totInd, feriados: vFer, domingos: vDom, carry,
+      demo: { titulo: 'Auditoria de ponto', kpis: [{ rotulo: 'Feriados trabalhados', valor: Math.round(vFer * 100), destaque: true, sub: `${fer.length} feriado(s)` }, { rotulo: 'Domingos consecutivos', valor: Math.round(vDom * 100), destaque: true, sub: `${dom.length} par(es)` },
+        { rotulo: 'Funcionários', valor: lst.length, tipo: 'num', sub: `${F.cartoes.length} cartão(ões)` }, { rotulo: 'Pendências tratadas', valor: tratadas.length, tipo: 'num', sub: `de ${F.oc.length}` },
+        { rotulo: 'HE 100%', valor: hhT('ex100'), tipo: 'txt' }, { rotulo: 'Saldo positivo', valor: hhT('saldo'), tipo: 'txt' }, { rotulo: 'Adicional noturno', valor: hhT('not'), tipo: 'txt' }],
+        grafico: { titulo: 'Indenizações', itens: [{ rotulo: 'Feriados trabalhados', valor: Math.round(vFer * 100) }, { rotulo: 'Domingos consecutivos', valor: Math.round(vDom * 100) }] },
+        eventos } };
+    const ap = await store.salvarApuracao({ id: F.apId, empresa_id: emp.id, competencia: S.comp + '-01', modo: 'manual', status, dados: dadosAtuais(), resultado });
     F.apId = ap.id; F.status = status; F.resultado = resultado; F.salvoEm = new Date().toISOString();
-    return { ...ap, competencia: S.comp + '-01', status, resultado, atualizado_em: F.salvoEm };
+    return { ...ap, competencia: S.comp + '-01', status, dados: dadosAtuais(), resultado, atualizado_em: F.salvoEm };
+  }
+  function dadosAtuais() {
+    return { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind, resumos: F.resumos || null, validacao: F.validacao || null, importadoEm: F.importadoEm || null };
   }
 
   // ---------------------------------------------------------------- tela de trabalho
@@ -137,18 +220,19 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const imp = impeditivasAbertas().length; const conf = F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length;
     const lst = consolidado(); const totInd = F.ind.reduce((s, x) => s + x.valor, 0);
     const k2 = (cls, rot, val, sub, onclick) => h('div', { class: 'nfk ' + cls + (onclick ? ' clic' : ''), onclick }, h('small', null, rot), h('b', null, val), h('em', null, sub));
-    const painel = F.cartoes.length ? h('div', { class: 'nfks' },
+    const painel = F.cartoes.length ? h('div', { class: 'nfks seis' },
       k2('', 'Funcionários', String(lst.length), `${F.cartoes.length} cartão(ões)`, () => { F.aba = 'func'; desenha(); }),
       k2(imp ? 'alerta' : 'ok', 'Pendências impeditivas', imp ? String(imp) : 'Nenhuma', imp ? 'bloqueiam o Excel' : 'Excel liberado', () => { F.aba = 'pend'; F.filtro = 'abertas'; desenha(); }),
       k2(conf ? 'alerta' : '', 'Para conferir', String(conf), 'batidas manuais, folgas a mais', () => { F.aba = 'pend'; desenha(); }),
-      k2('', 'Indenizações', fmtMoeda(totInd), `${F.ind.length} ocorrência(s)`, () => { F.aba = 'ind'; desenha(); }),
+      k2('', 'Feriados trabalhados', fmtMoeda(F.ind.filter((x) => x.tipo === 'Feriado trabalhado').reduce((a, x) => a + x.valor, 0)), `${F.ind.filter((x) => x.tipo === 'Feriado trabalhado').length} feriado(s)`, () => { F.aba = 'ind'; desenha(); }),
+      k2('', 'Domingos consecutivos', fmtMoeda(F.ind.filter((x) => x.tipo !== 'Feriado trabalhado').reduce((a, x) => a + x.valor, 0)), `${F.ind.filter((x) => x.tipo !== 'Feriado trabalhado').length} par(es)`, () => { F.aba = 'ind'; desenha(); }),
       k2('', 'HE 100% · Saldo · Noturno', `${fmtHora(lst.reduce((s, x) => s + x.ex100, 0)) || '00:00'}`, `saldo ${fmtHora(lst.reduce((s, x) => s + x.saldo, 0)) || '00:00'} · noturno ${fmtHora(lst.reduce((s, x) => s + x.not, 0)) || '00:00'}`)) : null;
     const avisos = [
       ...(F.compErrada ? [h('div', { class: 'msg warn slim' }, h('b', null, 'Competência diferente. '), `Os cartões são do fechamento de ${compLonga(F.compErrada)} (21 a 20); a tela está em ${compLonga(S.comp)}. `, h('a', { onclick: () => { S.comp = F.compErrada; S.pontoTrabalho = true; abrirEmp?.(emp.id, 'ponto'); } }, `Ir para ${compLonga(F.compErrada)}`))] : []),
       ...(F.outros.length ? [h('div', { class: 'msg info slim', id: 'pt-outros' }, h('b', null, 'Cartões de outras empresas não foram importados aqui. '), 'Cada empresa é apurada no próprio cadastro: ', ...F.outros.flatMap((o, i) => [i ? ' · ' : '', `${o.empresa || 'empresa sem nome'} (${o.cnpj ? fmtCNPJ(o.cnpj) : 'sem CNPJ'}): ${o.n} cartão(ões) `, o.cad ? h('a', { onclick: () => abrirEmp?.(o.cad.id, 'ponto') }, 'abrir') : h('span', { class: 'muted' }, '(cadastre a empresa)')]))] : []),
       ...(F.erros.length ? [h('details', { class: 'small', style: { margin: '8px 0' } }, h('summary', { style: { color: 'var(--red)', cursor: 'pointer' } }, `${F.erros.length} aviso(s) de leitura`), ...F.erros.map((e) => h('div', { class: 'muted' }, e)))] : [])];
     const aba = (id, t) => h('button', { class: F.aba === id ? 'on' : '', id: 'pt-' + id, onclick: () => { F.aba = id; desenha(); } }, t);
-    const seg = h('div', { class: 'seg' }, aba('pend', `Pendências (${imp + conf})`), aba('ind', `Indenizações (${F.ind.length})`), aba('func', `Funcionários (${lst.length})`), aba('mulheres', 'Funcionárias'));
+    const seg = h('div', { class: 'seg' }, aba('pend', `Pendências (${imp + conf})`), aba('ind', 'Indenizações'), aba('func', `Funcionários (${lst.length})`), aba('mulheres', 'Funcionárias'));
     const corpo = !F.cartoes.length ? h('div', { class: 'card allok', style: { marginTop: '14px' } }, 'Importe os cartões do fechamento para começar a auditoria.')
       : F.aba === 'ind' ? telaInd() : F.aba === 'func' ? telaFunc(lst) : F.aba === 'mulheres' ? telaMulheres() : telaPend();
     const liberada = F.status === 'concluida';
@@ -200,14 +284,9 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   }
   // ---------------------------------------------------------------- indenizações
   function telaInd() {
-    if (!F.ind.length) return h('div', { class: 'card allok', style: { marginTop: '14px' } }, 'Nenhum feriado trabalhado nem domingos consecutivos neste fechamento.');
-    const tot = (t) => F.ind.filter((x) => x.tipo === t).reduce((s, x) => s + x.valor, 0);
     return h('div', null,
-      h('div', { class: 'msg info slim', style: { marginTop: '12px' } }, `Feriado trabalhado (Fer com batida): ${fmtMoeda(REGRAS.valorFeriado)}. Domingos (funcionárias): ${fmtMoeda(REGRAS.valorDomingos)} a cada 2 domingos trabalhados em sequência; folga no domingo recomeça a contagem. Ao validar a planilha, as indenizações ficam liberadas.`),
-      h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
-        h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Tipo'), h('th', null, 'Data'), h('th', null, 'Detalhe'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Status'))),
-        h('tbody', null, ...F.ind.slice().sort((a, b) => a.nome.localeCompare(b.nome) || a.data.localeCompare(b.data)).map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', null, x.tipo), h('td', { class: 'num' }, dataBr(x.data)), h('td', { class: 'small' }, x.detalhe), h('td', { class: 'r num' }, fmtMoeda(x.valor)), h('td', null, h('span', { class: 'pill ' + (x.status === 'liberado' ? 'green' : 'amber') }, x.status === 'liberado' ? 'Liberado' : 'A validar'))))),
-        h('tfoot', null, h('tr', null, h('td', { colspan: 4 }, h('b', null, `Feriados ${fmtMoeda(tot('Feriado trabalhado'))} · Domingos ${fmtMoeda(tot('Domingos consecutivos'))}`)), h('td', { class: 'r num' }, h('b', null, fmtMoeda(tot('Feriado trabalhado') + tot('Domingos consecutivos')))), h('td'))))));
+      h('div', { class: 'msg info slim', style: { marginTop: '12px' } }, `Feriado trabalhado (Fer com batida): ${fmtMoeda(REGRAS.valorFeriado)} cada. Domingos (funcionárias): ${fmtMoeda(REGRAS.valorDomingos)} a cada 2 domingos trabalhados em sequência; folga no domingo recomeça a contagem.`),
+      ...blocosIndenizacao(F.ind));
   }
   // ---------------------------------------------------------------- funcionários (o que vai para a folha)
   function telaFunc(lst) {
@@ -233,6 +312,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     if (!(await confirmar({ titulo: 'Validar e liberar a planilha?', texto: 'As indenizações de feriados e domingos ficam validadas e o fechamento é concluído. Você ainda pode reabrir e ajustar depois.', ok: 'Validar e liberar' }))) return;
     for (const x of F.ind) x.status = 'liberado';
     for (const o of F.oc) if (!o.impeditiva && o.status === 'pendente') { o.status = 'liberado'; o.hist = [...(o.hist || []), { quando: new Date().toISOString(), quem, status: 'liberado', just: 'liberado na validação da planilha' }]; }
+    F.validacao = { quem, quando: new Date().toISOString() };
     const reg = await salvar('concluida');
     await store.registrar?.(emp.id, 'ponto', 'Ponto validado e liberado', { texto: `${consolidado().length} funcionário(s) · indenizações ${fmtMoeda(F.ind.reduce((s, x) => s + x.valor, 0))}` }).catch(() => {});
     toast('Planilha liberada.'); abrirDemo(reg);
@@ -305,8 +385,8 @@ function planilhaPonto(blocos, periodo) {
     if (usados.has(n)) n = (n.slice(0, 24) + ' ' + e.cnpj.slice(8, 12)).slice(0, 31); usados.add(n); return n; };
   const resumo = { nome: 'Resumo geral', titulo: `Auditoria de ponto · fechamento ${periodo}`,
     colunas: [{ titulo: 'Empresa', largura: 40 }, { titulo: 'CNPJ', largura: 20 }, { titulo: 'Funcionários', tipo: 'numero', largura: 12 }, { titulo: 'HE 100%', tipo: 'hora', largura: 11 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 },
-      { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Pares de domingos', tipo: 'numero', largura: 12 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Total das indenizações', tipo: 'moeda', largura: 15 }, { titulo: 'Status da auditoria', largura: 18 }],
-    linhas: blocos.map(({ emp, cons, ind, liberada }) => [nomeEmp(emp), fmtCNPJ(emp.cnpj), cons.length, H(soma(cons, 'ex100')), H(soma(cons, 'saldo')), H(soma(cons, 'not')), soma(cons, 'feriados'), soma(cons, 'indFer'), soma(cons, 'domPares'), soma(cons, 'indDom'), ind.reduce((s, x) => s + x.valor, 0), liberada ? 'Validada e liberada' : 'Em auditoria']) };
+      { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Pares de domingos', tipo: 'numero', largura: 12 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Status da auditoria', largura: 18 }],
+    linhas: blocos.map(({ emp, cons, ind, liberada }) => [nomeEmp(emp), fmtCNPJ(emp.cnpj), cons.length, H(soma(cons, 'ex100')), H(soma(cons, 'saldo')), H(soma(cons, 'not')), soma(cons, 'feriados'), soma(cons, 'indFer'), soma(cons, 'domPares'), soma(cons, 'indDom'), liberada ? 'Validada e liberada' : 'Em auditoria']) };
   const abas = blocos.map(({ emp, cons }) => { const n = cons.length; return { nome: nomeAba(emp), titulo: `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)}`,
     colunas: [{ titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 26 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 }, { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Domingos consecutivos (pares)', tipo: 'numero', largura: 14 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }],
     linhas: [...cons.map((x) => [x.nome, x.cargo, H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '']),

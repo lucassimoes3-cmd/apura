@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.14.2';
+export const VERSAO = '1.14.3';
 export const NOVIDADES = [
+  { versao: '1.14.3', data: '2026-12-15', itens: [
+    'Ponto: feriados trabalhados e domingos consecutivos separados no painel, na aba Indenizações (dois blocos com subtotal), no demonstrativo e no Excel',
+    'Ponto: demonstrativo clicável — cards do topo abrem o detalhe; lista de funcionários com ficha (identificação, totais, indenizações, decisões e o cartão dia a dia); pendências tratadas com quem tratou; linha do tempo com quem validou',
+  ] },
   { versao: '1.14.2', data: '2026-12-15', itens: [
     'Ponto: a pendência “Classificar funcionária” agora pergunta direto (Mulher · recebe domingos / Homem · não recebe) e grava a marcação; antes só aceitava justificativa e os domingos ficavam de fora',
     'Ponto: coluna “Regra dos domingos” na lista de funcionários e aviso quando alguém marcado como homem trabalhou domingos seguidos',

@@ -1400,3 +1400,13 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .tcard .tbl td.r, .tcard .tbl th.r, .tcard .tbl td.num { white-space: nowrap; }
 .ptgr { max-height: 52vh; overflow: auto; margin-top: 6px; }
 .ptgl { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-top: 1px solid var(--line2); cursor: pointer; } .ptgl > div { flex: 1; min-width: 0; } .ptgl small { display: block; font-size: 12px; } .ptgl.off { opacity: .6; cursor: default; }
+.nfks.seis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1200px) { .nfks.seis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ptbloco { margin-top: 16px; } .ptbh { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; } .ptbh h3, .ptbh h4 { margin: 0; }
+.dgrid2 .ptdet { grid-column: 1 / -1; }
+.dk.clic { cursor: pointer; } .dk.clic:hover { box-shadow: 0 0 0 2px var(--b-l, #cfd8ff); }
+.tbl tr.clic { cursor: pointer; } .tbl tr.clic:hover td { background: #F7F9FC; }
+.ptdec { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line2); } .ptdec small { display: block; font-size: 12px; margin-top: 2px; }
+.ptcart tr.fer td { background: #EEF3FF; } .ptcart tr.dom td { background: #F4F5F7; } .ptcart tr.folga td { background: #F0FAF3; }
+.ptm { display: inline-block; margin-right: 8px; } .ptm.man { color: var(--amber, #B7791F); font-weight: 600; }
+.dk.destaque em { color: rgba(255,255,255,.85); }
