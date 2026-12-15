@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.10.0';
+export const VERSAO = '1.10.1';
 export const NOVIDADES = [
+  { versao: '1.10.1', data: '2026-12-15', itens: [
+    'Captura de notas: conexão com a SEFAZ e o portal nacional ajustada (HTTP/1.1)',
+    'Aviso ao fim da captura indica quando alguma empresa teve erro',
+  ] },
   { versao: '1.10.0', data: '2026-12-15', itens: [
     'Captura de notas (download apenas pelo certificado): NF-e de entrada, CT-e tomados e NFS-e do padrão nacional; saídas por .zip anexado; XMLs guardados por 40 dias, com contagem e “Descartar agora”',
     'Captura automática de madrugada por empresa, PDF no padrão oficial (DANFE, DACTE, DANFSe) e confronto com SPED, Fronteira e retenções; “Operação não realizada” para nota não reconhecida',

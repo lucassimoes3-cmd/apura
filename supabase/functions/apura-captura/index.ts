@@ -196,7 +196,8 @@ async function raizesIcp() {
 function clienteTls(info, ca) {
   const keyPem = forge.pki.privateKeyToPem(info.key);
   const certPem = forge.pki.certificateToPem(info.cert) + info.chain.map((c) => forge.pki.certificateToPem(c)).join('');
-  const o = { cert: certPem, key: keyPem, certChain: certPem, privateKey: keyPem };
+  // a SEFAZ e o ADN só aceitam HTTP/1.1
+  const o = { cert: certPem, key: keyPem, certChain: certPem, privateKey: keyPem, http1: true, http2: false };
   if (ca?.length) o.caCerts = ca;
   return Deno.createHttpClient(o);
 }

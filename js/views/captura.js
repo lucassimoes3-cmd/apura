@@ -106,7 +106,9 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
     }
     ST.rodando = false; ST.atual = ''; ST.prog = 1;
     await carregar(); desenha();
-    toast(`Captura concluída em ${comCert.length} empresa${comCert.length === 1 ? '' : 's'}.`);
+    const erros = ST.log.filter((l) => l.cor === 'red').length; const ok = comCert.length - erros;
+    const pl = (n) => `${n} empresa${n === 1 ? '' : 's'}`;
+    toast(erros ? (ok ? `Captura concluída em ${pl(ok)} e com erro em ${pl(erros)}.` : `Captura com erro em ${pl(erros)}.`) : `Captura concluída em ${pl(comCert.length)}.`);
   }
 
   // ---------------------------------------------------------------- caixas por empresa (competência)
