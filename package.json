@@ -1,0 +1,8 @@
+{
+  "name": "apura",
+  "private": true,
+  "description": "apura. — dependência da função do Netlify que conversa com a SEFAZ",
+  "dependencies": {
+    "node-forge": "1.3.1"
+  }
+}

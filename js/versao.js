@@ -1,6 +1,9 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.10.3';
+export const VERSAO = '1.10.4';
 export const NOVIDADES = [
+  { versao: '1.10.4', data: '2026-12-15', itens: [
+    '“Testar conexão” também testa a SEFAZ (NF-e e CT-e) por uma função no Netlify',
+  ] },
   { versao: '1.10.3', data: '2026-12-15', itens: [
     'Correção: chamadas ao servidor de São Paulo liberadas (certificado e captura)',
     'Versão do sistema discreta no rodapé',

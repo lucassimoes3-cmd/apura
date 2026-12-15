@@ -1,0 +1,4 @@
+# apura. — funções do Netlify (conversa com a SEFAZ; o site continua estático)
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"

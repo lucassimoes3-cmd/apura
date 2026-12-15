@@ -1340,3 +1340,5 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 /* 1.10.3: versão discreta no rodapé */
 #app .verrod { flex: none; text-align: center; font-size: 9.5px; letter-spacing: .02em; color: var(--mut); opacity: .4; padding: 2px 0 4px; pointer-events: none; user-select: none; }
 @media print { #app .verrod { display: none; } }
+.tcnet { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line2); }
+.modal.tcmodal { max-height: 88vh; overflow: auto; }

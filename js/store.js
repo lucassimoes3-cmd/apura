@@ -273,6 +273,15 @@ export class SupabaseStore {
   async enviarCertificado(empresaId, bytes, senha) { let s2 = ''; for (let i = 0; i < bytes.length; i += 8192) s2 += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return this._funcao('apura-certificado', { empresa_id: empresaId, pfx_b64: btoa(s2), senha }); }
   async removerCertificado(empresaId) { return this._funcao('apura-certificado', { acao: 'remover', empresa_id: empresaId }); }
   async capturar(empresaId, servicos) { return this._funcao('apura-captura', { empresa_id: empresaId, servicos }); }
+  // função do Netlify (Node/OpenSSL) para a SEFAZ
+  async testarSefazNetlify(empresaId) {
+    if (window.__FAKE_NETLIFY__) return window.__FAKE_NETLIFY__;
+    const { data } = await this.sb.auth.getSession(); const tk = data?.session?.access_token;
+    if (!tk) throw new Error('Sessão expirada: entre de novo no apura.');
+    let r; try { r = await fetch('/.netlify/functions/apura-sefaz', { method: 'POST', headers: { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'testar', empresa_id: empresaId }) }); } catch { throw new Error('Não foi possível chamar a função do Netlify.'); }
+    if (r.status === 404) throw new Error('A função do Netlify ainda não está publicada (aguarde o Netlify terminar a publicação).');
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.erro) throw new Error(j.erro || `O Netlify respondeu ${r.status}.`); return j;
+  }
   async testarConexao(empresaId) { return this._funcao('apura-captura', { acao: 'testar', empresa_id: empresaId }); }
   async manifestarNota(empresaId, chave, tpEvento, just) { return this._funcao('apura-captura', { acao: 'manifestar', empresa_id: empresaId, chave, tpEvento, just }); }
   async capturadas(empresaIds, { competencia } = {}) {
@@ -437,6 +446,7 @@ export class DemoStore {
   async certificados(ids) { const l = [].concat(ids); return (this.db.certificados ||= []).filter((c) => l.includes(c.empresa_id)); }
   async enviarCertificado(id, bytes, senha) { void bytes; if (!senha) throw new Error('Informe a senha do certificado.'); const e = this.db.empresas.find((x) => x.id === id); const m = { empresa_id: id, titular: e.razao, cnpj: e.cnpj, validade: new Date(Date.now() + 300 * 864e5).toISOString().slice(0, 10), enviado_em: new Date().toISOString() }; this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id).concat(m); return m; }
   async removerCertificado(id) { this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id); }
+  async testarSefazNetlify(id) { void id; const t = (ms) => ({ ok: true, status: 200, ms, tls: 'TLSv1.2', cifra: 'ECDHE-RSA-AES256-SHA384' }); return { ok: true, via: 'netlify', regiao: 'us-east-2', pais: 'US', cidade: 'Columbus', ip: '0.0.0.0', testes: [{ nome: 'NF-e · Distribuição (Ambiente Nacional)', sem: t(150), com: t(210) }, { nome: 'NF-e · Eventos (Ciência da Operação)', sem: t(140), com: t(200) }, { nome: 'CT-e · Distribuição', sem: t(160), com: t(220) }] }; }
   async testarConexao(id) { void id; const t = (ms) => ({ ok: true, status: 200, ms }); return { ok: true, regiao: 'sa-east-1', ip: '0.0.0.0', pais: 'BR', cidade: 'São Paulo', testes: [{ nome: 'NF-e · Distribuição (Ambiente Nacional)', sem: t(120), com: t(180) }, { nome: 'NF-e · Eventos (Ciência da Operação)', sem: t(110), com: t(170) }, { nome: 'CT-e · Distribuição', sem: t(130), com: t(190) }, { nome: 'NFS-e · Ambiente de Dados Nacional', sem: t(90), com: t(140) }] }; }
   async capturar(id, servicos) {
     if (!(this.db.certificados || []).some((c) => c.empresa_id === id)) throw new Error('Cadastre o certificado digital desta empresa (modo demonstração: qualquer arquivo serve).');

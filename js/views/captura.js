@@ -130,13 +130,29 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
     const bloqueioRede = r.testes.every((t) => !t.sem.ok);
     const soCert = !bloqueioRede && r.testes.some((t) => t.sem.ok && !t.com.ok);
     const leitura = semFalha ? h('div', { class: 'msg ok' }, 'Todos os servidores aceitaram a conexão. Pode usar “Capturar agora”.')
-      : bloqueioRede ? h('div', { class: 'msg warn' }, 'Nenhum servidor aceitou a conexão, nem sem o certificado: o bloqueio é pela origem da chamada (servidor/país). Mande este print para ajuste.')
+      : bloqueioRede ? h('div', { class: 'msg warn' }, 'Pelo Supabase, nenhum servidor aceitou a conexão, nem sem o certificado. Veja o resultado pelo Netlify abaixo.')
       : soCert ? h('div', { class: 'msg warn' }, 'Os servidores aceitam a conexão, mas recusam quando o certificado é apresentado: o ajuste é no modo de envio do certificado. Mande este print para ajuste.')
       : h('div', { class: 'msg warn' }, 'Parte dos servidores recusou. Mande este print para ajuste.');
+    // segundo caminho: função do Netlify (Node/OpenSSL) para NF-e e CT-e
+    const caixaN = h('div', { class: 'tcnet', id: 'cap-teste-netlify' }, h('div', { class: 'cfh' }, 'Pelo Netlify (NF-e e CT-e)'), h('small', { class: 'muted' }, 'Testando…'));
+    (async () => {
+      let n; try { n = await store.testarSefazNetlify(alvo.id); } catch (err) { caixaN.replaceChildren(h('div', { class: 'cfh' }, 'Pelo Netlify (NF-e e CT-e)'), h('div', { class: 'msg err' }, err.message)); return; }
+      const ln = n.testes.map((t) => h('tr', null, h('td', null, t.nome), h('td', null, cel(t.sem)), h('td', null, cel(t.com))));
+      const dn = n.testes.flatMap((t) => [['sem certificado', t.sem], ['com certificado', t.com]].map(([q, x]) => h('li', null, h('b', null, `${t.nome} · ${q}: `), x.ok ? `conectou (${x.status}) · ${x.tls || ''} ${x.cifra || ''}${x.motivo ? ' · ' + x.motivo : ''}` : x.erro)));
+      const tudo = n.testes.every((t) => t.sem.ok && t.com.ok); const nada = n.testes.every((t) => !t.sem.ok);
+      caixaN.replaceChildren(h('div', { class: 'cfh' }, 'Pelo Netlify (NF-e e CT-e)'),
+        h('p', { class: 'tcorig' }, `Servidor: ${n.regiao || 'região não informada'}${n.pais ? ` · ${n.cidade ? n.cidade + ', ' : ''}${n.pais}` : ''}${n.ip ? ` · IP ${n.ip}` : ''}`),
+        h('table', { class: 'tbl tctab' }, h('thead', null, h('tr', null, h('th', null, 'Servidor'), h('th', null, 'Sem certificado'), h('th', null, 'Com certificado'))), h('tbody', null, ...ln)),
+        tudo ? h('div', { class: 'msg ok' }, 'Pelo Netlify, a SEFAZ aceitou a conexão. Dá para levar a captura de NF-e e CT-e para esse caminho.')
+          : nada ? h('div', { class: 'msg warn' }, 'Pelo Netlify a SEFAZ também recusou, mesmo sem certificado. Mande este print para ajuste.')
+          : h('div', { class: 'msg warn' }, 'Pelo Netlify, parte das conexões funcionou. Mande este print para ajuste.'),
+        h('details', { class: 'tcdet', open: true }, h('summary', null, 'Detalhes técnicos (Netlify)'), h('ul', null, ...dn)));
+    })();
     corpo.replaceChildren(
+      h('div', { class: 'cfh' }, 'Pelo Supabase'),
       h('p', { class: 'tcorig' }, `Servidor do apura.: ${r.regiao || 'região não informada'}${r.pais ? ` · ${r.cidade ? r.cidade + ', ' : ''}${r.pais}` : ''}${r.ip ? ` · IP ${r.ip}` : ''}`),
       h('table', { class: 'tbl tctab' }, h('thead', null, h('tr', null, h('th', null, 'Servidor'), h('th', null, 'Sem certificado'), h('th', null, 'Com certificado'))), h('tbody', null, ...linhas)),
-      leitura, ...(det.length ? [h('details', { class: 'tcdet', open: true }, h('summary', null, 'Detalhes técnicos'), h('ul', null, ...det))] : []));
+      leitura, ...(det.length ? [h('details', { class: 'tcdet' }, h('summary', null, 'Detalhes técnicos'), h('ul', null, ...det))] : []), caixaN);
   }
 
   // ---------------------------------------------------------------- caixas por empresa (competência)
