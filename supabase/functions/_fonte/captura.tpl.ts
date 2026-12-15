@@ -56,12 +56,13 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
   if (new Date(info.validade + 'T23:59:59') < new Date()) return { empresa, erro: 'O certificado desta empresa está vencido.' };
   const ctx = { info, cli: clienteTls(info) };
   const cnpj = String(base.cnpj); const uf = base.uf || 'PB';
-  const notas = new Map(); const estado = {}; const msgs = []; const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 };
+  const notas = new Map(); const estado = {}; const msgs = []; const falhas = [];
+  const falhou = (sv, nome, e) => { falhas.push(sv); msgs.push(`${nome}: sem conexão com o servidor (${String(e?.message || e).slice(0, 220)})`); }; const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 };
   const add = (n) => { const k = n.tipo + n.chave; const a = notas.get(k); if (!a || (n.situacao !== 'resumo' && a.situacao === 'resumo') || n.situacao === 'cancelada') notas.set(k, { ...(a || {}), ...n }); };
   const agora = new Date();
 
   // ---------------- NF-e de entrada
-  if (servicos.includes('nfe')) {
+  if (servicos.includes('nfe')) try {
     const st = base.estado?.nfe || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = '';
     if (prox && new Date(prox) > agora) res = `NF-e: a SEFAZ pede para aguardar até ${hora(new Date(prox))} (não havia notas novas).`;
     else {
@@ -105,10 +106,10 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
     }
     estado.nfe = { ult_nsu: ult, prox, resultado: res };
     if (res) msgs.push(res);
-  }
+  } catch (e) { falhou('nfe', 'NF-e', e); }
 
   // ---------------- CT-e (só os tomados pela empresa)
-  if (servicos.includes('cte') && tempo()) {
+  if (servicos.includes('cte') && tempo()) try {
     const st = base.estado?.cte || {}; let ult = st.ult_nsu || '0'; let prox = st.prox || null; let res = '';
     if (prox && new Date(prox) > agora) res = `CT-e: a SEFAZ pede para aguardar até ${hora(new Date(prox))}.`;
     else {
@@ -127,10 +128,10 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
       }
     }
     estado.cte = { ult_nsu: ult, prox, resultado: res }; if (res) msgs.push(res);
-  }
+  } catch (e) { falhou('cte', 'CT-e', e); }
 
   // ---------------- NFS-e (Ambiente de Dados Nacional: prestadas e tomadas)
-  if (servicos.includes('nfse') && tempo()) {
+  if (servicos.includes('nfse') && tempo()) try {
     const st = base.estado?.nfse || {}; let nsu = Number(st.ult_nsu || 0); let res = '';
     for (let i = 0; i < 20 && tempo(); i++) {
       const r = await chamar(ctx, urlNfse(nsu + 1, cnpj), { method: 'GET', headers: { Accept: 'application/json' } });
@@ -147,13 +148,13 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
       }
     }
     estado.nfse = { ult_nsu: String(nsu), prox: null, resultado: res }; if (res) msgs.push(res);
-  }
+  } catch (e) { falhou('nfse', 'NFS-e', e); }
 
   const lista = [...notas.values()].filter((n) => n.chave);
   for (const n of lista) { if (n.situacao === 'cancelada') continue; if (n.tipo in conta) conta[n.tipo]++; }
   const { error: eg } = await sb.rpc('apura_cap_gravar', { p_empresa: empresa, p_notas: lista, p_estado: estado, p_segredo: segredo || null });
   if (eg) throw new Error(eg.message);
-  return { empresa, conta, total: lista.length, mensagens: msgs };
+  return { empresa, conta, total: lista.length, mensagens: msgs, falhas, servicos };
 }
 
 // manifestação avulsa (ex.: "Operação não Realizada" de uma nota que a empresa não reconhece)
@@ -169,6 +170,32 @@ async function manifestar(sb, empresa, chave, tpEvento, just) {
   const ret = lerRetEvento(await soap(ctx, URL.nfeEvento, soapEvento([ev])));
   const e = ret.eventos[0] || { cStat: ret.cStat, xMotivo: ret.xMotivo };
   return { ok: eventoOk(e.cStat), cStat: e.cStat, xMotivo: e.xMotivo };
+}
+
+// teste de conexão: tenta cada servidor sem e com o certificado; não grava nada e não envia evento
+async function testar(sb, empresa) {
+  const { data: base, error } = await sb.rpc('apura_cap_carregar', { p_empresa: empresa, p_segredo: null });
+  if (error) throw new Error(error.message);
+  if (!base?.dado) throw new Error('Cadastre o certificado digital desta empresa.');
+  const { pfx, senha } = JSON.parse(await decifrar(base.dado)); const info = lerPfx(pfx, senha);
+  const simples = Deno.createHttpClient({ http1: true, http2: false });
+  const ctx = { info, cli: clienteTls(info) };
+  const tenta = async (fn) => { const t = Date.now(); try { const r = await fn(); try { await r.body?.cancel(); } catch { /* */ } return { ok: true, status: r.status, ms: Date.now() - t }; } catch (e) { return { ok: false, erro: String(e?.message || e).slice(0, 240), ms: Date.now() - t }; } };
+  const alvos = [
+    { nome: 'NF-e · Distribuição (Ambiente Nacional)', url: URL.nfeDist + '?wsdl' },
+    { nome: 'NF-e · Eventos (Ciência da Operação)', url: URL.nfeEvento + '?wsdl' },
+    { nome: 'CT-e · Distribuição', url: URL.cteDist + '?wsdl' },
+    { nome: 'NFS-e · Ambiente de Dados Nacional', url: 'https://adn.nfse.gov.br/' },
+  ];
+  const testes = [];
+  for (const a of alvos) {
+    const sem = await tenta(() => fetch(a.url, { client: simples, signal: AbortSignal.timeout(20000) }));
+    const com = await tenta(() => chamar(ctx, a.url, { signal: AbortSignal.timeout(20000) }));
+    testes.push({ nome: a.nome, sem, com });
+  }
+  let rede = {};
+  try { const r = await fetch('https://ipinfo.io/json', { signal: AbortSignal.timeout(6000) }); const j = await r.json(); rede = { ip: j.ip, pais: j.country, cidade: j.city }; } catch { /* sem informação */ }
+  return { ok: true, regiao: Deno.env.get('SB_REGION') || '', ...rede, testes };
 }
 
 Deno.serve(async (req) => {
@@ -190,6 +217,7 @@ Deno.serve(async (req) => {
     const sb = cliente(auth);
     const { data: u } = await sb.auth.getUser(auth.replace(/^Bearer\s+/i, ''));
     if (!u?.user) return resp({ erro: 'Sessão expirada: entre de novo no apura.' }, 401);
+    if (b.acao === 'testar') return resp(await testar(sb, b.empresa_id));
     if (b.acao === 'manifestar') return resp(await manifestar(sb, b.empresa_id, b.chave, Number(b.tpEvento), b.just));
     const servicos = (b.servicos || ['nfe', 'cte', 'nfse']).filter((s) => ['nfe', 'cte', 'nfse'].includes(s));
     return resp({ ok: true, ...(await capturar(sb, b.empresa_id, servicos, null, t0)) });

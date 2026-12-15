@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.10.1';
+export const VERSAO = '1.10.2';
 export const NOVIDADES = [
+  { versao: '1.10.2', data: '2026-12-15', itens: [
+    'Captura de notas: a função roda no servidor de São Paulo',
+    'NF-e, CT-e e NFS-e capturadas de forma independente: erro em uma não interrompe as outras (resultado “Parcial”)',
+    'Novo botão “Testar conexão”: verifica cada servidor da SEFAZ e da NFS-e, sem baixar notas',
+  ] },
   { versao: '1.10.1', data: '2026-12-15', itens: [
     'Captura de notas: conexão com a SEFAZ e o portal nacional ajustada (HTTP/1.1)',
     'Aviso ao fim da captura indica quando alguma empresa teve erro',

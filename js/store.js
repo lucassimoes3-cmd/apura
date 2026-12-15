@@ -257,7 +257,7 @@ export class SupabaseStore {
   async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).order('competencia', { ascending: false }).limit(60)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
   // ---- 1.10.0: certificado digital por empresa e Captura de notas (Edge Functions no servidor)
   async _funcao(nome, body) {
-    const { data, error } = await this.sb.functions.invoke(nome, { body });
+    const { data, error } = await this.sb.functions.invoke(nome, { body, region: 'sa-east-1' }); // roda em São Paulo (a SEFAZ recusa conexões de fora)
     if (error) {
       let m = error.message || 'Falha na função do servidor';
       try { const j = await error.context?.json?.(); if (j?.erro) m = j.erro; } catch { /* sem corpo */ }
@@ -271,6 +271,7 @@ export class SupabaseStore {
   async enviarCertificado(empresaId, bytes, senha) { let s2 = ''; for (let i = 0; i < bytes.length; i += 8192) s2 += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return this._funcao('apura-certificado', { empresa_id: empresaId, pfx_b64: btoa(s2), senha }); }
   async removerCertificado(empresaId) { return this._funcao('apura-certificado', { acao: 'remover', empresa_id: empresaId }); }
   async capturar(empresaId, servicos) { return this._funcao('apura-captura', { empresa_id: empresaId, servicos }); }
+  async testarConexao(empresaId) { return this._funcao('apura-captura', { acao: 'testar', empresa_id: empresaId }); }
   async manifestarNota(empresaId, chave, tpEvento, just) { return this._funcao('apura-captura', { acao: 'manifestar', empresa_id: empresaId, chave, tpEvento, just }); }
   async capturadas(empresaIds, { competencia } = {}) {
     let q = this.sb.from('notas_capturadas').select('id,empresa_id,tipo,chave,numero,emit_cnpj,emit_nome,emit_uf,dest_cnpj,emissao,competencia,valor,situacao,manifestada,nao_reconhecida,origem,criado_em,expira_em').in('empresa_id', [].concat(empresaIds)).order('emissao', { ascending: true }).limit(5000);
@@ -434,6 +435,7 @@ export class DemoStore {
   async certificados(ids) { const l = [].concat(ids); return (this.db.certificados ||= []).filter((c) => l.includes(c.empresa_id)); }
   async enviarCertificado(id, bytes, senha) { void bytes; if (!senha) throw new Error('Informe a senha do certificado.'); const e = this.db.empresas.find((x) => x.id === id); const m = { empresa_id: id, titular: e.razao, cnpj: e.cnpj, validade: new Date(Date.now() + 300 * 864e5).toISOString().slice(0, 10), enviado_em: new Date().toISOString() }; this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id).concat(m); return m; }
   async removerCertificado(id) { this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id); }
+  async testarConexao(id) { void id; const t = (ms) => ({ ok: true, status: 200, ms }); return { ok: true, regiao: 'sa-east-1', ip: '0.0.0.0', pais: 'BR', cidade: 'São Paulo', testes: [{ nome: 'NF-e · Distribuição (Ambiente Nacional)', sem: t(120), com: t(180) }, { nome: 'NF-e · Eventos (Ciência da Operação)', sem: t(110), com: t(170) }, { nome: 'CT-e · Distribuição', sem: t(130), com: t(190) }, { nome: 'NFS-e · Ambiente de Dados Nacional', sem: t(90), com: t(140) }] }; }
   async capturar(id, servicos) {
     if (!(this.db.certificados || []).some((c) => c.empresa_id === id)) throw new Error('Cadastre o certificado digital desta empresa (modo demonstração: qualquer arquivo serve).');
     const e = this.db.empresas.find((x) => x.id === id); const l = (this.db.capturadas ||= []); const conta = { nfe: 0, cte: 0, nfse_prest: 0, nfse_tom: 0, canceladas: 0 };

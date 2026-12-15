@@ -100,15 +100,43 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
       try {
         const r = await store.capturar(e.id, servicos);
         const c = r.conta || {}; const partes = [c.nfe ? `${c.nfe} NF-e` : '', c.cte ? `${c.cte} CT-e` : '', c.nfse_prest || c.nfse_tom ? `${(c.nfse_prest || 0) + (c.nfse_tom || 0)} NFS-e` : '', c.canceladas ? `${c.canceladas} cancelada(s)` : ''].filter(Boolean);
-        ST.log.push({ emp: e, msg: (partes.length ? partes.join(' · ') : 'Nenhuma nota nova') + ((r.mensagens || []).length ? ' · ' + r.mensagens.join(' · ') : ''), cor: partes.length ? 'green' : 'blue' });
+        const falhas = r.falhas || []; const todas = falhas.length && falhas.length >= (r.servicos || servicos).length;
+        ST.log.push({ emp: e, msg: (partes.length ? partes.join(' · ') : todas ? '' : 'Nenhuma nota nova') + ((r.mensagens || []).length ? (partes.length || !todas ? ' · ' : '') + r.mensagens.join(' · ') : ''), cor: todas ? 'red' : falhas.length ? 'amber' : partes.length ? 'green' : 'blue' });
       } catch (err) { ST.log.push({ emp: e, msg: err.message, cor: 'red' }); }
       feitas++;
     }
     ST.rodando = false; ST.atual = ''; ST.prog = 1;
     await carregar(); desenha();
-    const erros = ST.log.filter((l) => l.cor === 'red').length; const ok = comCert.length - erros;
+    const erros = ST.log.filter((l) => l.cor === 'red').length; const parciais = ST.log.filter((l) => l.cor === 'amber').length; const ok = comCert.length - erros - parciais;
     const pl = (n) => `${n} empresa${n === 1 ? '' : 's'}`;
-    toast(erros ? (ok ? `Captura concluída em ${pl(ok)} e com erro em ${pl(erros)}.` : `Captura com erro em ${pl(erros)}.`) : `Captura concluída em ${pl(comCert.length)}.`);
+    toast(erros || parciais ? [ok ? `Captura concluída em ${pl(ok)}` : '', parciais ? `parcial em ${pl(parciais)}` : '', erros ? `com erro em ${pl(erros)}` : ''].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : `Captura concluída em ${pl(comCert.length)}.`);
+  }
+
+  // ---------------------------------------------------------------- testar conexão (não grava nada)
+  async function testarConexao() {
+    if (ST.rodando) return;
+    const alvo = (ST.modo === 'todas' ? emps : emps.filter((e) => ST.sel.has(e.id))).find((e) => certDe(e.id) && diasPara(certDe(e.id).validade) >= 0);
+    if (!alvo) { toast('Escolha uma empresa com certificado válido para testar.'); return; }
+    const corpo = h('div', { class: 'tcbody' }, h('div', { class: 'prog' }, h('i', { style: { width: '35%' } })), h('small', { class: 'muted' }, 'Testando os servidores da SEFAZ e da NFS-e… pode levar até 1 minuto.'));
+    const ov = h('div', { class: 'overlay', onclick: (ev) => { if (ev.target === ov) ov.remove(); } }, h('div', { class: 'modal tcmodal', id: 'cap-teste' }, h('h3', null, 'Testar conexão · ' + nomeEmp(alvo)), h('p', { class: 'muted' }, 'Tenta falar com cada servidor sem e com o certificado. Não baixa nem grava notas e não envia eventos.'), corpo,
+      h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: () => ov.remove() }, 'Fechar'))));
+    document.body.appendChild(ov);
+    let r;
+    try { r = await store.testarConexao(alvo.id); } catch (err) { corpo.replaceChildren(h('div', { class: 'msg err' }, err.message)); return; }
+    const cel = (x) => x.ok ? h('span', { class: 'pill green' }, `Conectou (${x.status})`) : h('span', { class: 'pill red', title: x.erro }, 'Recusou');
+    const linhas = r.testes.map((t) => h('tr', null, h('td', null, t.nome), h('td', null, cel(t.sem)), h('td', null, cel(t.com))));
+    const det = r.testes.flatMap((t) => [t.sem, t.com].filter((x) => !x.ok).map((x, i) => h('li', null, h('b', null, t.nome + (i === 0 && !t.sem.ok ? ' · sem certificado' : ' · com certificado') + ': '), x.erro)));
+    const semFalha = r.testes.every((t) => t.sem.ok && t.com.ok);
+    const bloqueioRede = r.testes.every((t) => !t.sem.ok);
+    const soCert = !bloqueioRede && r.testes.some((t) => t.sem.ok && !t.com.ok);
+    const leitura = semFalha ? h('div', { class: 'msg ok' }, 'Todos os servidores aceitaram a conexão. Pode usar “Capturar agora”.')
+      : bloqueioRede ? h('div', { class: 'msg warn' }, 'Nenhum servidor aceitou a conexão, nem sem o certificado: o bloqueio é pela origem da chamada (servidor/país). Mande este print para ajuste.')
+      : soCert ? h('div', { class: 'msg warn' }, 'Os servidores aceitam a conexão, mas recusam quando o certificado é apresentado: o ajuste é no modo de envio do certificado. Mande este print para ajuste.')
+      : h('div', { class: 'msg warn' }, 'Parte dos servidores recusou. Mande este print para ajuste.');
+    corpo.replaceChildren(
+      h('p', { class: 'tcorig' }, `Servidor do apura.: ${r.regiao || 'região não informada'}${r.pais ? ` · ${r.cidade ? r.cidade + ', ' : ''}${r.pais}` : ''}${r.ip ? ` · IP ${r.ip}` : ''}`),
+      h('table', { class: 'tbl tctab' }, h('thead', null, h('tr', null, h('th', null, 'Servidor'), h('th', null, 'Sem certificado'), h('th', null, 'Com certificado'))), h('tbody', null, ...linhas)),
+      leitura, ...(det.length ? [h('details', { class: 'tcdet', open: true }, h('summary', null, 'Detalhes técnicos'), h('ul', null, ...det))] : []));
   }
 
   // ---------------------------------------------------------------- caixas por empresa (competência)
@@ -256,13 +284,13 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa }) {
     const btn = h('button', { class: 'btn primary', id: 'cap-capturar', disabled: ST.rodando, onclick: capturarAgora }, icon('baixar', 16), ST.rodando ? ' Capturando…' : ' Capturar agora');
     const prog = ST.rodando || ST.log.length ? h('div', { class: 'card caplog', id: 'cap-log' },
       ST.rodando ? h('div', null, h('div', { class: 'prog' }, h('i', { style: { width: Math.round((ST.prog || 0) * 100) + '%' } })), h('small', { class: 'muted' }, `Capturando: ${ST.atual}… (a SEFAZ entrega em lotes; pode levar alguns minutos)`)) : null,
-      ...ST.log.map((x) => h('div', { class: 'capl' }, h('span', { class: 'pill ' + x.cor }, x.cor === 'red' ? 'Erro' : x.cor === 'gray' ? 'Ignorada' : 'OK'), h('b', null, nomeEmp(x.emp)), h('span', null, x.msg)))) : null;
+      ...ST.log.map((x) => h('div', { class: 'capl' }, h('span', { class: 'pill ' + x.cor }, x.cor === 'red' ? 'Erro' : x.cor === 'amber' ? 'Parcial' : x.cor === 'gray' ? 'Ignorada' : 'OK'), h('b', null, nomeEmp(x.emp)), h('span', null, x.msg)))) : null;
     raiz.replaceChildren(
       cabecalho('Captura de notas', 'Download apenas pelo certificado'),
       h('div', { class: 'msg info capav' }, h('b', null, 'A captura traz as notas de entrada do período '), '(NF-e e CT-e tomados) e as NFS-e do padrão nacional. Para as ', h('b', null, 'saídas'), ', baixe o .zip no ATF da SEFAZ-PB ou no emissor e use ', h('b', null, '“Anexar saídas”'), ' na empresa.'),
       h('div', { class: 'msg warn slim capav' }, `Os XMLs ficam disponíveis por ${DIAS_GUARDA} dias. Baixe o .zip da competência para guardar. A guarda legal dos XMLs (5 anos) é da empresa.`),
       cartaoOpcoes(), cartaoEmpresas(),
-      h('div', { class: 'capgo' }, btn, h('small', { class: 'muted' }, ST.modo === 'todas' ? `${emps.length} empresa(s)` : `${ST.sel.size} empresa(s) escolhida(s)`)), ...(prog ? [prog] : []),
+      h('div', { class: 'capgo' }, btn, h('button', { class: 'btn', id: 'cap-testar', disabled: ST.rodando, onclick: testarConexao }, 'Testar conexão'), h('small', { class: 'muted' }, ST.modo === 'todas' ? `${emps.length} empresa(s)` : `${ST.sel.size} empresa(s) escolhida(s)`)), ...(prog ? [prog] : []),
       h('div', { class: 'caph2', id: 'cap-caixas' }, h('h3', null, `Notas capturadas · ${compLonga(S.comp)}`)), caixas());
   }
   await carregar();
