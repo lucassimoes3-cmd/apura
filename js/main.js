@@ -1,0 +1,1232 @@
+// apura. — aplicação (Entrega 1: Fundação)
+import { h, clear, icon, toast, fmtMoeda, fmtCNPJ, fmtData, fmtDataHora, diasAte, iniciais,
+  compPadrao, compSoma, compLabel, compLonga, compParaData, logoImg, confirmar } from './ui.js';
+import { configurado, SupabaseStore, DemoStore } from './store.js';
+import { formEmpresa } from './views/empresaForm.js';
+import { viewFronteira as telaFronteira, limparCacheFiscal, ehFronteira, abrirModal } from './views/fronteira.js';
+import { aPagarGuia, unicasGuias, guiasRepetidas, ocorrencias, itensDeGuias, itensDeAtividades, itensDeTransferidas, ordenar, pendente, vencimentoAtividade, ajustarDiaUtil } from './painel.js';
+import { viewRegime } from './views/regime.js';
+import { abrirRelatorio } from './views/relatorio.js';
+import { viewMestre, abrirSuporte } from './views/mestre.js';
+import { viewSped as telaSped } from './views/sped.js';
+import { viewNfse as telaNfse } from './views/nfse.js';
+import { viewPreenchimento } from './views/preenchimento.js';
+import { viewAuditoria as telaAuditoria } from './views/auditoria.js';
+import { viewContrib as telaContrib } from './views/contrib.js';
+import { VERSAO } from './versao.js';
+import { iniciarMovimento, entrada, esqueleto } from './movimento.js';
+import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './views/compras.js';
+import { viewBiblioteca } from './views/biblioteca.js';
+import { obrigacoesDe, REGRAS } from './fiscal/biblioteca.js';
+import { agruparPrecos } from './fiscal/compras.js';
+import { cardCruzamentos, pacoteFechamento } from './views/integracao.js';
+import { DEPTOS, deptoValido, empresaNoDepto, atividadeNoDepto, aplicarTema, telaDepartamentos } from './departamentos.js';
+
+const root = document.getElementById('root');
+const S = {
+  real: null,          // SupabaseStore (quando configurado)
+  store: null,         // store em uso (real ou demonstração)
+  perfil: null,
+  empresas: [],
+  empresa: null,
+  comp: compPadrao(),
+  view: 'resumo',
+  viewEsc: 'painel',
+  escritorio: null,    // null = Geral
+  escritorios: [],
+  todasEmpresas: [],
+  depto: 'fiscal',     // departamento escolhido: 'fiscal' | 'compras' | 'dp'
+};
+let unsubAuth = null;
+
+// ============================== INÍCIO ==============================
+async function iniciar() {
+  root.replaceChildren(h('div', { class: 'loading' }, h('div', { class: 'spin' })));
+  // Links que chegam por e-mail (convite / recuperação de senha)
+  const hp = new URLSearchParams(location.hash.slice(1));
+  const tipoLink = hp.get('type');
+  const qp = new URLSearchParams(location.search);
+  const erroLink = hp.get('error_description') || qp.get('error_description');
+
+  if (!configurado()) { telaLogin({ aviso: 'naoConfigurado' }); return; }
+
+  try { S.real = await SupabaseStore.criar(); }
+  catch { telaLogin({ erro: 'Não foi possível carregar o serviço de login. Verifique a internet e recarregue a página.' }); return; }
+
+  let modoSenha = null;
+  unsubAuth = S.real.aoMudarAuth((evt) => {
+    if (evt === 'PASSWORD_RECOVERY') { modoSenha = 'recuperar'; telaDefinirSenha('recuperar'); }
+    if (evt === 'SIGNED_OUT' && !S.store?.demo) { S.perfil = null; telaLogin({}); }
+  });
+  const sessao = await S.real.sessao();
+  if (location.hash || qp.get('error')) history.replaceState(null, '', location.pathname); // limpa tokens da barra
+
+  if (erroLink) { telaLogin({ erro: /expired|invalid/i.test(erroLink) ? 'O link expirou ou já foi usado. Peça um novo convite ou use “Esqueci minha senha”.' : erroLink }); return; }
+  if (sessao && (tipoLink === 'invite' || tipoLink === 'signup')) { telaDefinirSenha('convite'); return; }
+  if (sessao && tipoLink === 'recovery') { if (!modoSenha) telaDefinirSenha('recuperar'); return; }
+  let demoAtivo = false;
+  try { demoAtivo = sessionStorage.getItem('apura.demo') === '1'; } catch { /* */ }
+  if (sessao) { S.store = demoAtivo ? new DemoStore() : S.real; await entrarNoSistema(); }
+  else telaLogin({});
+}
+
+async function entrarNoSistema() {
+  limparCacheFiscal();
+  S.perfil = S.store.demo ? await S.store.perfil() : await S.real.perfil();
+  // registra o acesso; usuário bloqueado é desconectado
+  try {
+    const ac = S.store.demo ? await S.store.acesso() : await S.real.acesso();
+    if (ac.bloqueado && !S.store.demo) { await S.real.sair(); S.store = null; aplicarFaixaDemo(); telaLogin({ erro: 'Seu acesso está bloqueado. Fale com o administrador do apura.' }); return; }
+    S.admin = !!ac.admin;
+  } catch { S.admin = false; }
+  S.avisos = await S.store.avisos().catch(() => []);
+  aplicarFaixaDemo();
+  try { S.escritorio = sessionStorage.getItem('apura.esc') || null; } catch { S.escritorio = null; }
+  try { if (sessionStorage.getItem('apura.menu') === '0' || innerWidth < 760) document.body.classList.add('menu-mini'); } catch { /* */ }
+  S.limpouGuias = false;
+  await carregarEmpresas();
+  let ult = null, fixo = false, aberto = null;
+  try { ult = localStorage.getItem('apura.u.deptoUlt'); fixo = localStorage.getItem('apura.u.deptoFixo') === '1'; aberto = sessionStorage.getItem('apura.depto'); } catch { /* */ }
+  if (aberto || (fixo && ult)) { await entrarDepto(aberto || ult); return; }
+  telaInicio();
+}
+// ============================== DEPARTAMENTOS ==============================
+function telaInicio() {
+  S.empresa = null; aplicarTema(null); try { sessionStorage.removeItem('apura.depto'); } catch { /* */ }
+  const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.nome)));
+  let fixo = false; try { fixo = localStorage.getItem('apura.u.deptoFixo') === '1'; } catch { /* */ }
+  telaDepartamentos({ root, nome: S.perfil?.nome, logo: logoVivo(), menuConta: me, fixo,
+    aoFixar: (v) => { try { localStorage.setItem('apura.u.deptoFixo', v ? '1' : '0'); } catch { /* */ } },
+    entrar: (k) => entrarDepto(k), resumo: resumoDepto });
+}
+// situação de cada departamento na tela inicial (só uma linha)
+async function resumoDepto(k) {
+  const ant = S.depto; S.depto = k;
+  try {
+    const D = await carregarDados(); const urg = D.pend.filter((it) => it.u.cor === 'red').length;
+    return urg ? { texto: `${urg} pendência${urg > 1 ? 's' : ''} urgente${urg > 1 ? 's' : ''}`, cor: 'amber' } : { texto: 'Em dia', cor: 'green' };
+  } finally { S.depto = ant; }
+}
+async function entrarDepto(k) {
+  S.depto = deptoValido(k); aplicarTema(S.depto);
+  try { sessionStorage.setItem('apura.depto', S.depto); localStorage.setItem('apura.u.deptoUlt', S.depto); } catch { /* */ }
+  await carregarEmpresas();
+  await abrirEscritorio('painel');
+  document.getElementById('app')?.classList.add('chegando');
+}
+function menuDepto(ancora) {
+  if (document.querySelector('.dropdown:not(.saindo)')) { fecharMenus(); return; }
+  const op = (k) => h('button', { class: S.depto === k ? 'on' : '', onclick: () => { fecharMenus(); if (k !== S.depto) entrarDepto(k); } }, h('span', { class: 'dpt dpt-' + k }), DEPTOS[k].nome, S.depto === k ? h('span', { class: 'ok' }, '✓') : null);
+  // o menu fica solto na página (fora do menu lateral), para não ser cortado quando o menu está recolhido
+  const r = ancora.getBoundingClientRect();
+  const dd = h('div', { class: 'dropdown deptdd solto', style: { left: r.left + 'px', top: r.bottom + 6 + 'px' }, onclick: (e) => e.stopPropagation() },
+    h('div', { class: 'ddh' }, 'Departamento'), ...Object.keys(DEPTOS).map(op), h('div', { class: 'sep' }), h('button', { onclick: () => { fecharMenus(); telaInicio(); } }, '⌂ Tela inicial'));
+  document.body.append(dd);
+}
+function faixaAvisos() {
+  let fechados = []; try { fechados = JSON.parse(sessionStorage.getItem('apura.avisos') || '[]'); } catch { /* */ }
+  const vis = (S.avisos || []).filter((a) => a.ativo && !fechados.includes(a.id));
+  if (!vis.length) return null;
+  const box = h('div', { class: 'avisos' }, ...vis.map((a) => h('div', { class: 'msg slim ' + (a.nivel === 'atencao' ? 'warn' : 'info'), style: { display: 'flex', gap: '10px', alignItems: 'flex-start' } },
+    h('div', { style: { flex: 1 } }, h('b', null, a.titulo), a.texto ? h('span', null, ' — ' + a.texto) : null),
+    h('button', { class: 'x', title: 'Fechar', onclick: (e) => { fechados.push(a.id); try { sessionStorage.setItem('apura.avisos', JSON.stringify(fechados)); } catch { /* */ } e.target.closest('.msg').remove(); } }, '×'))));
+  return box;
+}
+function contextoAtual() { return S.empresa ? `${S.empresa.razao} · ${VIEWS[S.view]?.nome || ''}` : `Escritório ${nomeEscritorio()} · ${NAV_ESC[S.viewEsc]?.nome || ''}`; }
+
+// ============================== ACESSO ==============================
+function moldura(...conteudo) {
+  return h('div', { class: 'auth' }, h('div', { class: 'deco' }),
+    h('div', { class: 'abox' }, logoImg(false), ...conteudo),
+    h('div', { class: 'afoot' }, 'apura. · acesso somente por convite'));
+}
+
+function telaLogin({ erro, info, aviso }) {
+  S.empresa = null;
+  const email = h('input', { class: 'input', type: 'email', autocomplete: 'username', placeholder: 'seu@email.com', id: 'email' });
+  const senha = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: '••••••••', id: 'senha' });
+  const msg = h('div', { class: 'msg hide' });
+  const mostra = (t, tipo) => { msg.className = 'msg ' + tipo; msg.textContent = t; };
+  if (erro) mostra(erro, 'err'); else if (info) mostra(info, 'ok');
+  const btn = h('button', { class: 'btn primary lg', type: 'submit', id: 'entrar' }, 'Entrar');
+  const semBanco = aviso === 'naoConfigurado';
+  if (semBanco) { email.disabled = true; senha.disabled = true; btn.disabled = true; mostra('O sistema ainda não está conectado ao banco de dados (veja o guia de publicação). Enquanto isso, você pode explorar em modo demonstração.', 'info'); }
+
+  const form = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    if (!email.value.trim() || !senha.value) { mostra('Informe e-mail e senha.', 'err'); return; }
+    btn.disabled = true; btn.textContent = 'Entrando…';
+    try { await S.real.entrar(email.value, senha.value); S.store = S.real; try { sessionStorage.removeItem('apura.demo'); } catch { /* */ } await entrarNoSistema(); }
+    catch (e) { mostra(e.message, 'err'); btn.disabled = false; btn.textContent = 'Entrar'; }
+  } },
+  msg,
+  h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'email' }, 'E-mail'), email),
+  h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'senha' }, 'Senha'), senha),
+  btn,
+  h('div', { class: 'alinks' },
+    semBanco ? h('span') : h('a', { onclick: telaEsqueci }, 'Esqueci minha senha'),
+    h('a', { onclick: entrarDemo, id: 'linkdemo' }, 'Modo demonstração')));
+  root.replaceChildren(moldura(form));
+  if (!semBanco) email.focus();
+}
+
+function telaEsqueci() {
+  const email = h('input', { class: 'input', type: 'email', placeholder: 'seu@email.com' });
+  const msg = h('div', { class: 'msg hide' });
+  const btn = h('button', { class: 'btn primary lg', type: 'submit' }, 'Enviar link');
+  const form = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    if (!/.+@.+\..+/.test(email.value)) { msg.className = 'msg err'; msg.textContent = 'Informe um e-mail válido.'; return; }
+    btn.disabled = true;
+    try { await S.real.esqueciSenha(email.value); }
+    catch (e) { msg.className = 'msg err'; msg.textContent = e.message; btn.disabled = false; return; }
+    // Mesmo texto exista ou não a conta (não revela quem está cadastrado)
+    msg.className = 'msg ok'; msg.textContent = 'Se este e-mail tiver acesso ao apura., você vai receber um link para criar uma nova senha.';
+  } },
+  h('h2', null, 'Esqueci minha senha'), h('div', { class: 'desc' }, 'Informe o e-mail do seu acesso. Enviaremos um link para criar uma nova senha.'),
+  msg, h('div', { class: 'field' }, email), btn,
+  h('div', { class: 'alinks' }, h('a', { onclick: () => telaLogin({}) }, '← Voltar ao login'), h('span')));
+  root.replaceChildren(moldura(form));
+  email.focus();
+}
+
+function telaDefinirSenha(modo) {
+  const convite = modo === 'convite';
+  const nome = h('input', { class: 'input', placeholder: 'Como você quer ser chamado', autocomplete: 'name' });
+  const s1 = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'mínimo 8 caracteres' });
+  const s2 = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'repita a senha' });
+  const msg = h('div', { class: 'msg hide' });
+  const btn = h('button', { class: 'btn primary lg', type: 'submit' }, convite ? 'Criar meu acesso' : 'Salvar nova senha');
+  const form = h('form', { novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    const erro = (t) => { msg.className = 'msg err'; msg.textContent = t; };
+    if (convite && !nome.value.trim()) return erro('Informe seu nome.');
+    if (s1.value.length < 8) return erro('A senha precisa ter pelo menos 8 caracteres.');
+    if (s1.value !== s2.value) return erro('As senhas não conferem.');
+    btn.disabled = true; btn.textContent = 'Salvando…';
+    try {
+      await S.real.definirSenha(s1.value, convite ? nome.value.trim() : null);
+      S.store = S.real;
+      await S.real.registrar(null, 'geral', convite ? 'Acesso criado pelo convite' : 'Senha redefinida');
+      toast(convite ? 'Acesso criado. Bem-vindo ao apura.!' : 'Senha alterada.');
+      await entrarNoSistema();
+    } catch (e) { erro(e.message); btn.disabled = false; btn.textContent = convite ? 'Criar meu acesso' : 'Salvar nova senha'; }
+  } },
+  h('h2', null, convite ? 'Bem-vindo ao apura.' : 'Criar nova senha'),
+  h('div', { class: 'desc' }, convite ? 'Seu convite foi confirmado. Defina seu nome e sua senha para entrar.' : 'Defina a nova senha do seu acesso.'),
+  msg,
+  convite ? h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Seu nome'), nome) : null,
+  h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Senha'), s1),
+  h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Confirmar senha'), s2),
+  btn);
+  root.replaceChildren(moldura(form));
+  (convite ? nome : s1).focus();
+}
+
+// ========================= MODO DEMONSTRAÇÃO =========================
+async function entrarDemo() {
+  S.store = new DemoStore();
+  try { sessionStorage.setItem('apura.demo', '1'); } catch { /* */ }
+  await entrarNoSistema();
+}
+async function alternarDemo() {
+  fecharMenus();
+  if (S.store.demo) {
+    try { sessionStorage.removeItem('apura.demo'); } catch { /* */ }
+    const sess = S.real ? await S.real.sessao() : null;
+    if (!sess) { S.store = null; aplicarFaixaDemo(); telaLogin({ info: 'Você saiu do modo demonstração.' }); return; }
+    S.store = S.real; S.empresa = null; await entrarNoSistema(); toast('Modo demonstração desligado. Você está nos seus dados reais.');
+  } else { S.empresa = null; await entrarDemo(); toast('Modo demonstração: dados fictícios, nada é salvo.'); }
+}
+function aplicarFaixaDemo() {
+  document.querySelector('.demobar')?.remove();
+  const ativo = !!S.store?.demo;
+  document.body.classList.toggle('demo', ativo);
+  if (ativo) document.body.prepend(h('div', { class: 'demobar', role: 'status' }, 'Modo demonstração', h('span', { class: 'longo' }, ' · dados fictícios · nada é salvo'),
+    h('button', { onclick: alternarDemo }, 'Sair', h('span', { class: 'longo' }, ' do modo demonstração'))));
+}
+
+async function sair() {
+  fecharMenus();
+  if (S.store?.demo && !(S.real && await S.real.sessao())) { S.store = null; aplicarFaixaDemo(); try { sessionStorage.removeItem('apura.demo'); } catch { /* */ } telaLogin({}); return; }
+  try { sessionStorage.removeItem('apura.demo'); } catch { /* */ }
+  S.store = null; aplicarFaixaDemo();
+  await S.real.sair();
+  telaLogin({ info: 'Você saiu do apura.' });
+}
+
+// ============================== MENU DO USUÁRIO ==============================
+function fecharMenus() { document.querySelectorAll('.dropdown:not(.saindo)').forEach((d) => d.remove()); }
+document.addEventListener('click', (e) => { if (!e.target.closest('.dropdown') && !e.target.closest('[data-menu]')) fecharMenus(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharMenus(); });
+
+function menuUsuario(ancora, extras = []) {
+  if (!S.store) return;
+  if (document.querySelector('.dropdown:not(.saindo)')) { fecharMenus(); return; }
+  const tg = h('span', { class: 'toggle' + (S.store.demo ? ' on' : '') });
+  const dd = h('div', { class: 'dropdown', role: 'menu', onclick: (e) => e.stopPropagation() },
+    h('div', { style: { padding: '10px 12px 8px' } }, h('b', null, S.perfil?.nome || ''), h('div', { class: 'small muted' }, S.perfil?.email || '')),
+    h('div', { class: 'sep' }),
+    ...extras,
+    h('div', { class: 'di', id: 'btn-suporte', onclick: () => { fecharMenus(); abrirSuporte(S.store, contextoAtual()); } }, h('span', { class: 'dic' }, icon('suporte', 16), 'Falar com o suporte')),
+    S.admin ? h('div', { class: 'di', id: 'btn-mestre', onclick: () => { fecharMenus(); telaMestre(); } }, h('span', { class: 'dic' }, icon('mestre', 16), 'Área Mestre')) : null,
+    h('div', { class: 'di', onclick: alternarDemo, id: 'tg-demo' }, h('span', null, 'Modo demonstração'), tg),
+    h('div', { class: 'sep' }),
+    h('div', { class: 'di', onclick: sair, id: 'btn-sair' }, 'Sair'),
+    h('div', { class: 'small muted', style: { padding: '6px 12px 2px', fontSize: '10.5px' } }, 'apura. versão ' + VERSAO));
+  // posição fixa (o menu lateral corta elementos que saem dele)
+  const r = ancora.getBoundingClientRect();
+  dd.style.position = 'fixed'; dd.style.top = 'auto'; dd.style.right = 'auto';
+  if (ancora.closest('.side')) { dd.style.left = Math.max(8, r.left) + 'px'; dd.style.bottom = (innerHeight - r.top + 8) + 'px'; }
+  else { dd.style.top = (r.bottom + 10) + 'px'; dd.style.right = Math.max(8, innerWidth - r.right) + 'px'; }
+  document.body.appendChild(dd);
+}
+
+// ============================== ÚLTIMAS ESCOLHAS (conveniência deste navegador) ==============================
+const lembrado = (k, padrao) => { try { const v = localStorage.getItem('apura.u.' + k); return v === null ? padrao : JSON.parse(v); } catch { return padrao; } };
+const lembrar = (k, v) => { try { localStorage.setItem('apura.u.' + k, JSON.stringify(v)); } catch { /* */ } };
+
+// ============================== DADOS DO ESCRITÓRIO ==============================
+const rotulosTipo = (t = []) => t.map((x) => ({ industria: 'Indústria', comercio: 'Comércio', servicos: 'Serviços' }[x])).filter(Boolean);
+const soServicos = (e) => (e?.tipos || []).length > 0 && (e.tipos || []).every((t) => t === 'servicos');
+const modulosDe = (e) => (soServicos(e) ? ['contrib', 'nfse'] : ['fronteira', 'sped', 'contrib', 'nfse']);
+const NOME_MOD = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e' };
+const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 'compras' ? compras : fiscal);
+const ehMatriz = (e) => e.cnpj.slice(8, 12) === '0001';
+const nomeCurto = (e) => (e ? `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}` : 'Escritório (sem empresa)');
+
+async function carregarEmpresas() {
+  const [emps, parts, escs, eu] = await Promise.all([S.store.empresas(), S.store.participacoes().catch(() => []), S.store.escritorios().catch(() => []), S.store.eu().catch(() => null)]);
+  S.eu = eu; S.escritorios = escs;
+  S.todasEmpresas = emps.map((e) => {
+    const compartilhada = !!(eu && e.owner && e.owner !== eu);
+    const p = parts.find((x) => x.empresa_id === e.id);
+    return { ...e, compartilhada, meuEscritorio: compartilhada ? (p?.escritorio_id || null) : (e.escritorio_id || null) };
+  });
+  if (S.escritorio && !escs.some((x) => x.id === S.escritorio)) S.escritorio = null;
+  S.empresas = S.todasEmpresas.filter((e) => (e.meuEscritorio || null) === (S.escritorio || null) && empresaNoDepto(e, S.depto));
+}
+// tudo que o painel, a agenda e as pendências precisam (só as empresas do escritório escolhido)
+async function carregarDados() {
+  const emps = S.empresas; const ids = emps.map((e) => e.id);
+  const comps = [-3, -2, -1, 0, 1, 2].map((n) => compSoma(S.comp, n));
+  const [guias0, atv, feitas, resTodos, transf] = await Promise.all([
+    S.store.guiasDe(ids).catch(() => []), S.store.atividades().catch(() => []), S.store.feitas(comps[0] + '-01', comps[5] + '-01').catch(() => []),
+    S.store.resumos(ids, comps[0] + '-01', comps[5] + '-01').catch(() => []), Promise.all(emps.map((e) => S.store.transferidas(e.id).catch(() => []))).then((l) => l.flat())]);
+  // guias do Fronteira repetidas (versões antigas): ficam só as mais recentes
+  const rep = guiasRepetidas(guias0);
+  if (rep.length && !S.limpouGuias) { S.limpouGuias = true; for (const g of rep) await S.store.excluirGuia(g.id).catch(() => {}); }
+  const res = resTodos.filter((r) => String(r.competencia).slice(0, 7) === S.comp);
+  // guia do Fronteira cuja fatura foi excluída: não conta como "a contestar" nem "a pagar"
+  const c7 = (x) => String(x.competencia).slice(0, 7);
+  const guias = unicasGuias(guias0.filter((g) => !rep.includes(g))).map((g) => {
+    if (g.modulo !== 'fronteira' || !comps.includes(c7(g)) || g.dados?.exemplo) return g;
+    const aps = resTodos.filter((a) => a.empresa_id === g.empresa_id && c7(a) === c7(g) && ehFronteira(a));
+    const tem = g.apuracao_id ? aps.some((a) => a.id === g.apuracao_id) : aps.some((a) => !a.receita || a.receita === g.receita);
+    return tem ? g : { ...g, semFatura: true };
+  });
+  const atividades = atv.filter((a) => atividadeNoDepto(a, S.depto) && ((a.escritorio_id || null) === (S.escritorio || null) || (a.alcance?.empresas || []).some((id) => ids.includes(id))));
+  const ocs = ocorrencias(atividades, emps, comps, feitas);
+  const fiscal = S.depto === 'fiscal';
+  const obrig = fiscal ? itensDeObrigacoes(emps, comps, atividades) : [];
+  const todos = ordenar([...(fiscal ? itensDeGuias(guias, emps) : []), ...itensDeAtividades(ocs), ...obrig, ...(fiscal ? itensDeTransferidas(transf, emps) : [])]);
+  const doMes = todos.filter((it) => it.comp === S.comp);
+  // de outros meses: o que não foi feito e está atrasado ou vence em até 7 dias (nunca some ao trocar a competência)
+  const outros = todos.filter((it) => it.comp !== S.comp && pendente(it) && !it.aguardando && it.venc && it.u.k !== 'prox' && !(it.u.k === 'atrasada' && it.tipo === 'guia' && it.g.modulo === 'fronteira'));
+  return { emps, guias, atividades, ocs, feitas, res, todos, doMes, outros, pend: ordenar([...doMes.filter(pendente), ...outros]) };
+}
+// obrigações do calendário (pelo regime e segmento de cada empresa); some se já houver atividade com o mesmo nome
+const normT = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+const OBRIG_INICIO = '2026-12-14';
+function itensDeObrigacoes(emps, comps, atividades) {
+  const out = [];
+  for (const e of emps) {
+    const feitas = e.perfil_fiscal?.obrig_feitas || {};
+    const minhas = atividades.filter((a) => a.ativo !== false && (['todas'].includes(a.alcance?.tipo) || (a.alcance?.empresas || []).includes(e.id) || (a.alcance?.tipo === 'regime' && (a.alcance?.regimes || []).includes(e.regime)))).map((a) => normT(a.titulo));
+    const desde = [OBRIG_INICIO, String(e.criado_em || '').slice(0, 10)].sort().pop();
+    for (const comp of [compSoma(S.comp, -1), S.comp]) for (const o of obrigacoesDe(e, comp)) {
+      if (o.venc < desde) continue; // só a partir desta versão (e do cadastro da empresa): não cria atrasos antigos
+      const n = normT(o.nome.split(' (')[0]); if (minhas.some((t) => t.includes(n) || n.includes(t))) continue;
+      const f = feitas[o.id + '|' + o.ref];
+      out.push({ tipo: 'obrigacao', id: `o|${e.id}|${o.id}|${o.ref}`, ob: o, a: { titulo: o.nome }, emp: e, comp: o.ref.length === 4 ? comp : o.ref, venc: o.venc, titulo: o.nome, sub2: o.confirmado ? 'prazo legal' : 'prazo a confirmar', feita: f || null, acao: 'obrigacao' });
+    }
+  }
+  return out;
+}
+function fechamentoDe(emp, resumos, D) {
+  const rs = resumos.filter((r) => r.empresa_id === emp.id);
+  const feito = (m) => rs.some((r) => r.status === 'concluida' && !r.resultado?.semMovimento && (m === 'fronteira' ? ehFronteira(r) : (r.modulo || r.dados?.modulo) === m));
+  const semMov = (m) => rs.some((r) => (r.modulo || r.dados?.modulo) === m && r.resultado?.semMovimento);
+  const andamento = (m) => rs.some((r) => r.status !== 'concluida' && (m === 'fronteira' ? ehFronteira(r) : (r.modulo || r.dados?.modulo) === m));
+  const itens = modulosDe(emp).map((m) => ({ mod: m, nome: NOME_MOD[m], ok: feito(m) || semMov(m), semMov: semMov(m), andamento: !feito(m) && andamento(m) }));
+  const ocs = (D?.ocs || []).filter((o) => o.emp?.id === emp.id && o.comp === S.comp);
+  if (ocs.length) itens.push({ mod: 'atividades', nome: 'Atividades', ok: ocs.every((o) => o.feita), extra: `${ocs.filter((o) => o.feita).length}/${ocs.length}` });
+  return { itens, completo: itens.every((x) => x.ok), travada: (emp.travas || []).includes(S.comp) };
+}
+function situacaoEmpresa(emp, D) {
+  const its = D.pend.filter((it) => it.emp?.id === emp.id);
+  const atr = its.filter((it) => it.u.k === 'atrasada' && it.u.cor === 'red').length;
+  const pend = its.filter((it) => !it.aguardando).length;
+  if ((emp.travas || []).includes(S.comp)) return ['Fechada', 'green'];
+  if (atr) return [`${atr} atrasada${atr > 1 ? 's' : ''}`, 'red'];
+  if (pend) return [`${pend} pendência${pend > 1 ? 's' : ''}`, 'amber'];
+  if (its.some((it) => it.aguardando)) return ['Revisão enviada', 'blue'];
+  return ['Em dia', 'green'];
+}
+
+// ============================== CASCA (menu lateral + topo) ==============================
+const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, atividades: { ic: 'tarefa', nome: 'Atividades' }, calendario: { ic: 'pend', nome: 'Calendário' }, pendencias: { ic: 'alerta', nome: 'Pendências' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações' } };
+const VIEWS = {
+  resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Ajuste de ponto' },
+  simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
+};
+const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
+const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k]) => S.depto === 'fiscal' || !['preench', 'biblioteca'].includes(k)));
+function avisoBloqueio() { confirmar({ titulo: 'Módulo não usado', texto: 'Empresa apenas de Serviços, não utiliza esses módulos.', ok: 'Entendi', cancelar: 'Fechar' }); }
+const nomeEscritorio = () => S.escritorios?.find((x) => x.id === S.escritorio)?.nome || 'Geral';
+// logo do menu: um desenho só. Recolhido, "pura" some e o ponto desliza até o "a" (o "a" não muda de lugar nem de tamanho)
+const LOGO_SVG = '<svg class="logo-vivo" viewBox="420 225 1325 340" role="img" aria-label="apura."><g fill="#22262E" fill-rule="evenodd">'
+  + '<path d="M447 310C454 263 494 237 555 237C625 237 666 268 666 329V450Q666 467 668 482H612L608 456Q578 487 530 487C472 487 436 461 436 413C436 364 475 341 547 335C577 332 599 332 607 327V321C607 298 589 285 556 285C527 285 509 296 504 318ZM607 372Q589 376 555 379C513 383 495 391 495 411C495 428 509 437 535 437C576 437 607 416 607 385Z"/>'
+  + '<g class="lv-resto"><path d="M698 242H756V270Q786 237 831 237C899 237 946 289 946 362C946 434 900 487 831 487Q787 487 756 454V551H698ZM818 292C781 292 754 321 754 361C754 401 782 430 818 430C856 430 883 402 883 361C883 321 856 292 818 292Z"/><path d="M971 242H1030V373C1030 409 1047 430 1078 430C1110 430 1131 407 1131 371V242H1190V482H1131V454Q1106 487 1060 487C1004 487 971 450 971 391Z"/><path d="M1228 242H1286V272Q1308 238 1347 238Q1362 238 1373 242V301Q1359 295 1342 295C1308 295 1287 321 1287 359V482H1228Z"/><path d="M447 310C454 263 494 237 555 237C625 237 666 268 666 329V450Q666 467 668 482H612L608 456Q578 487 530 487C472 487 436 461 436 413C436 364 475 341 547 335C577 332 599 332 607 327V321C607 298 589 285 556 285C527 285 509 296 504 318ZM607 372Q589 376 555 379C513 383 495 391 495 411C495 428 509 437 535 437C576 437 607 416 607 385Z" transform="translate(949 0)"/></g></g><rect class="lv-ponto" x="1663" y="417" width="65" height="65" fill="#2E7DD7"/></svg>';
+function logoVivo() { const s = document.createElement('span'); s.className = 'logo-wrap'; s.innerHTML = LOGO_SVG; return s; }
+function alternarMenu() { const mini = !document.body.classList.contains('menu-mini'); document.body.classList.toggle('menu-mini', mini); try { sessionStorage.setItem('apura.menu', mini ? '0' : '1'); } catch { /* */ } }
+
+// Declarações Fiscais abre embaixo (SPED Fiscal, SPED Contribuições); depois Fronteira e NFS-e
+const DECL = ['sped', 'contrib'];
+function navModulos(item) {
+  let aberto = DECL.includes(S.view); try { if (sessionStorage.getItem('apura.decl') === '1') aberto = true; } catch { /* */ }
+  const filhos = DECL.map((k) => { const a = item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) }); a.classList.add('sub'); return a; });
+  // subitens recuados, ligados por uma linha fina; abrem deslizando (grid 0fr → 1fr)
+  const caixa = h('div', { class: 'subgrp' + (aberto ? ' aberto' : '') }, h('div', { class: 'subin' }, ...filhos));
+  const grp = h('a', { id: 'nav-decl', class: 'grp' + (aberto ? ' aberto' : ''), title: 'Declarações Fiscais', 'aria-expanded': String(aberto), onclick: () => {
+    const ab = !grp.classList.contains('aberto'); grp.classList.toggle('aberto', ab); caixa.classList.toggle('aberto', ab); grp.setAttribute('aria-expanded', String(ab));
+    try { sessionStorage.setItem('apura.decl', ab ? '1' : '0'); } catch { /* */ }
+  } }, icon('decl'), h('span', { class: 'txt' }, 'Declarações Fiscais'), h('span', { class: 'seta txt' }, icon('chev', 12)));
+  return [grp, caixa, ...['fronteira', 'nfse'].map((k) => item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) }))];
+}
+function casca(modo) {
+  const me = h('div', { class: 'me', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } },
+    h('div', { class: 'avatar' }, iniciais(S.perfil?.nome)), h('div', { class: 'txt' }, h('b', null, S.perfil?.nome || ''), h('small', null, S.admin ? 'Administrador' : 'Usuário')));
+  const logo = h('div', { class: 'brand', title: 'Recolher / abrir menu', onclick: alternarMenu }, logoVivo());
+  const item = (id, def, ativo, onclick, extra) => h('a', { id: 'nav-' + id, class: (ativo ? 'on' : '') + (extra?.lock ? ' lock' : ''), title: def.nome, onclick },
+    icon(def.ic), h('span', { class: 'txt' }, def.nome), extra?.badge ? h('span', { class: 'badge ' + (extra.badgeCor || ''), id: 'badge-' + id }, extra.badge) : h('span', { class: 'badge hide', id: 'badge-' + id }), extra?.lock ? h('span', { class: 'lk txt' }, icon('lock', 13)) : null);
+  let topo, navs;
+  if (modo === 'escritorio') {
+    const n = S.empresas.length;
+    const esc = h('div', { class: 'esc', 'data-menu': '1', id: 'esc-card', onclick: (e) => { e.stopPropagation(); menuEscritorio(esc); } },
+      h('div', { class: 'emono' }, iniciais(nomeEscritorio())), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
+    topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
+    navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k))))];
+  } else {
+    const e = S.empresa;
+    const volta = h('a', { class: 'volta', onclick: () => abrirEscritorio('painel'), title: 'Voltar ao escritório' }, '← ', h('span', { class: 'txt' }, nomeEscritorio()));
+    const card = h('div', { class: 'esc emp' }, h('div', { class: 'emono' + (ehMatriz(e) ? '' : ' fil') }, iniciais(e.razao)),
+      h('div', { class: 'txt' }, h('b', null, e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao), h('small', null, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · ${fmtCNPJ(e.cnpj)}`), e.compartilhada ? h('small', { class: 'shr' }, '⇄ compartilhada') : null));
+    topo = [volta, card];
+    navs = S.depto === 'compras'
+      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'config', 'historico'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+        h('div', { class: 'navsec txt' }, 'Módulos de Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k))))]
+      : S.depto === 'dp'
+      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'config', 'historico'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+        h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')))]
+      : [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'config', 'regime', 'historico'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+        h('div', { class: 'navsec txt' }, 'Módulos'), h('nav', { class: 'nav' }, ...navModulos(item)), h('nav', { class: 'nav afastado' }, item('auditoria', VIEWS.auditoria, S.view === 'auditoria', () => irPara('auditoria')))];
+  }
+  const dep = h('div', { class: 'depsel', 'data-menu': '1', id: 'depsel', title: 'Trocar de departamento', onclick: (e) => { e.stopPropagation(); menuDepto(dep); } },
+    icon(S.depto === 'dp' ? 'users' : S.depto === 'compras' ? 'cart' : 'decl', 16), h('span', { class: 'txt' }, DEPTOS[S.depto].curto), h('span', { class: 'ch txt' }, '⇅'));
+  const side = h('aside', { class: 'side' }, logo, dep, ...topo, h('div', { class: 'sscroll' }, ...navs), h('div', { class: 'sbottom' }, me));
+  const busca = h('button', { class: 'srch', onclick: abrirBusca, title: 'Buscar (Ctrl+K)' }, icon('search', 15), h('span', null, 'Buscar no apura.'), h('kbd', null, 'Ctrl K'));
+  const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })));
+  root.replaceChildren(h('div', { id: 'app' }, side, main));
+}
+function crumb(...partes) { const c = document.getElementById('crumb'); if (c) c.replaceChildren(h('b', null, nomeEscritorio()), ...partes.flatMap((p, i) => [h('span', { class: 'sep' }, '/'), i === partes.length - 1 ? h('span', { class: 'at' }, p) : p])); }
+// seletor de competência (mesmo lugar em todas as telas)
+// seletor de competência: botão + calendário de meses (abre deslizando; setas trocam o ano)
+const MES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+function seletorComp(aoMudar) {
+  const base = compPadrao(); const min = compSoma(base, -18); const max = compSoma(base, 6);
+  const rot = () => compLonga(S.comp).replace('/', ' / ');
+  const bt = h('button', { type: 'button', class: 'compsel comppick', 'aria-label': 'Competência', 'aria-haspopup': 'true', 'data-menu': '1' }, rot());
+  const wrap = h('span', { class: 'compwrap' }, bt);
+  bt.onclick = (ev) => {
+    ev.stopPropagation();
+    const aberto = wrap.querySelector('.dropdown:not(.saindo)'); fecharMenus(); if (aberto) return;
+    let ano = Number(S.comp.slice(0, 4));
+    const grade = h('div', { class: 'cdg' }); const titulo = h('b');
+    const ant = h('button', { type: 'button', 'aria-label': 'Ano anterior' }, icon('chev', 14));
+    const prox = h('button', { type: 'button', 'aria-label': 'Próximo ano', style: { transform: 'rotate(180deg)' } }, icon('chev', 14));
+    const desenha = (dir) => {
+      titulo.textContent = String(ano);
+      ant.disabled = `${ano - 1}-12` < min; prox.disabled = `${ano + 1}-01` > max;
+      grade.replaceChildren(...MES_CURTO.map((m, k) => {
+        const c = `${ano}-${String(k + 1).padStart(2, '0')}`;
+        return h('button', { type: 'button', class: (c === S.comp ? 'on' : '') + (c === base ? ' hoje' : ''), disabled: c < min || c > max, title: compLonga(c),
+          onclick: () => { fecharMenus(); if (c === S.comp) return; S.comp = c; bt.textContent = rot(); aoMudar(); } }, m);
+      }));
+      grade.className = 'cdg' + (dir ? ' ' + dir : '');
+    };
+    ant.onclick = () => { ano--; desenha('esq'); }; prox.onclick = () => { ano++; desenha('dir'); };
+    desenha('');
+    wrap.append(h('div', { class: 'dropdown compdd', role: 'dialog', onclick: (e) => e.stopPropagation() }, h('div', { class: 'cdh' }, ant, titulo, prox), grade));
+  };
+  return wrap;
+}
+function cabecalho(titulo, sub, acoes = [], dataTopo) {
+  return h('div', { class: 'phead' }, h('div', null, dataTopo ? h('div', { class: 'pdata' }, icon('pend', 14), dataTopo) : null, h('h1', null, titulo), sub ? h('div', { class: 'sub' }, sub) : null),
+    h('div', { class: 'pacts' }, ...acoes.filter(Boolean)));
+}
+// menu do escritório: trocar, criar, renomear, excluir
+function menuEscritorio(ancora) {
+  if (document.querySelector('.dropdown:not(.saindo)')) { fecharMenus(); return; }
+  const cont = (id) => S.todasEmpresas.filter((e) => (e.meuEscritorio || null) === id).length;
+  const op = (id, nome) => h('div', { class: 'di' + ((S.escritorio || null) === id ? ' on' : ''), onclick: async () => { fecharMenus(); S.escritorio = id; try { sessionStorage.setItem('apura.esc', id || ''); } catch { /* */ } await carregarEmpresas(); abrirEscritorio('painel'); } },
+    h('span', null, nome), h('span', { class: 'small muted' }, String(cont(id))));
+  const dd = h('div', { class: 'dropdown', role: 'menu', onclick: (e) => e.stopPropagation() },
+    h('div', { class: 'small muted', style: { padding: '8px 12px 4px' } }, 'Escritórios'),
+    op(null, 'Geral'), ...S.escritorios.map((x) => op(x.id, x.nome)), h('div', { class: 'sep' }),
+    h('div', { class: 'di so-pc', id: 'esc-novo', onclick: () => { fecharMenus(); editarEscritorio(null); } }, '+ Novo escritório'),
+    S.escritorio ? h('div', { class: 'di so-pc', onclick: () => { fecharMenus(); editarEscritorio(S.escritorios.find((x) => x.id === S.escritorio)); } }, 'Renomear ou excluir este escritório') : null);
+  const r = ancora.getBoundingClientRect(); dd.style.position = 'fixed'; dd.style.left = r.left + 'px'; dd.style.top = (r.bottom + 6) + 'px'; dd.style.right = 'auto'; dd.style.width = Math.max(240, r.width) + 'px';
+  document.body.appendChild(dd);
+}
+function editarEscritorio(x) {
+  const nome = h('input', { class: 'input', value: x?.nome || '', placeholder: 'Nome do escritório' });
+  const fechar = abrirModal(x ? 'Escritório' : 'Novo escritório', [h('p', { class: 'small muted', style: { marginBottom: '10px' } }, 'Organize as empresas por escritório. Sem escritório, tudo fica em “Geral”.'), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Nome'), nome)],
+    [...(x ? [['Excluir', async () => {
+      if (!(await confirmar({ titulo: 'Excluir este escritório?', texto: 'As empresas dele não são apagadas: voltam para “Geral”.', ok: 'Excluir', perigo: true }))) return;
+      try { await S.store.excluirEscritorio(x.id); S.escritorio = null; fechar(); await carregarEmpresas(); abrirEscritorio('painel'); toast('Escritório excluído.'); } catch (e) { toast(e.message); }
+    }]] : []), ['Salvar', async () => {
+      if (!nome.value.trim()) { nome.focus(); return; }
+      try { const s = await S.store.salvarEscritorio({ id: x?.id, nome: nome.value.trim() }); fechar(); S.escritorio = s.id; await carregarEmpresas(); abrirEscritorio('painel'); toast('Escritório salvo.'); } catch (e) { toast(e.message); }
+    }, 'primary']]);
+  setTimeout(() => nome.focus(), 50);
+}
+
+// ============================== ESCRITÓRIO ==============================
+async function abrirEscritorio(view = 'painel') {
+  S.empresa = null; S.viewEsc = view;
+  casca('escritorio');
+  await desenhaEsc();
+}
+function irEsc(k) { S.viewEsc = k; document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + k)); desenhaEsc(); }
+async function desenhaEsc() {
+  const c = document.getElementById('content'); if (!c) return;
+  crumb(NAV_ESC[S.viewEsc].nome);
+  const chave = 'esc:' + S.depto + ':' + S.viewEsc + ':' + S.comp; preparar(c, chave);
+  try {
+    const D = await carregarDados(); S.D = D;
+    const atrAtv = D.pend.filter((it) => it.tipo === 'atividade' && it.u.k === 'atrasada').length;
+    const urg = D.pend.filter((it) => ['atrasada', 'hoje', 'breve'].includes(it.u.k) && it.u.cor === 'red').length;
+    badge('atividades', atrAtv, 'red'); badge('pendencias', urg, 'amber');
+    const v = { painel: viewPainel, empresas: viewEmpresas, atividades: viewAtividades, calendario: viewCalendario, pendencias: viewPendEsc, preench: () => viewPreenchimento({ S, cabecalho }), biblioteca: () => viewBiblioteca({ S, cabecalho }) }[S.viewEsc];
+    mostrar(c, chave, await v(D));
+  } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
+}
+function badge(id, n, cor) { const b = document.getElementById('badge-' + id); if (!b) return; b.textContent = n; b.className = 'badge ' + (cor || '') + (n ? '' : ' hide'); }
+
+// abrir o lugar certo a partir de um item da agenda
+async function irItem(it) {
+  if (!it.emp) { irEsc('atividades'); return; }
+  if (it.acao === 'orfa') { resolverOrfa(it); return; }
+  if (it.acao === 'fatura') { S.abrirFatura = it.g?.apuracao_id || null; S.comp = it.comp; await abrirEmpresa(it.emp.id, 'fronteira'); return; }
+  if (it.acao === 'sped') { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'sped'); return; }
+  if (it.acao === 'pagar') { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'resumo'); return; }
+  await abrirEmpresa(it.emp.id, 'resumo');
+}
+// comentário obrigatório ao concluir (ou marcar "não se aplica"); as respostas que você mais usa vêm primeiro
+const COMENT_PADRAO = ['Guia emitida', 'Declaração transmitida', 'Enviado ao cliente', 'Pago', 'Sem movimento'];
+function comentarConclusao(it, status) {
+  return new Promise((ok) => {
+    let feito = false; const fim = (v) => { if (feito) return; feito = true; ok(v); };
+    const mem = lembrado('coment', {}); const meus = Object.entries(mem[it.a.titulo] || {}).sort((x, y) => y[1] - x[1]).map(([t]) => t);
+    const rapidas = [...new Set([...meus, ...COMENT_PADRAO])].slice(0, 6);
+    const msg = h('div', { class: 'msg err slim hide' });
+    const txt = h('textarea', { class: 'input', rows: 2, maxlength: 300, placeholder: status === 'feita' ? 'O que foi feito' : 'Por que não se aplica', oninput: () => atual() });
+    const atual = () => { const v = txt.value.trim(); document.querySelectorAll('.modal.cmt .acts .btn:not(:first-child)').forEach((b) => { b.disabled = !v; }); if (v) msg.classList.add('hide'); };
+    const vai = (st) => {
+      const v = txt.value.trim();
+      if (!v) { msg.className = 'msg err slim'; msg.textContent = 'Escreva um comentário para concluir.'; txt.focus(); return; }
+      const m = lembrado('coment', {}); const t = (m[it.a.titulo] ||= {}); t[v] = (t[v] || 0) + 1;
+      const top = Object.entries(t).sort((x, y) => y[1] - x[1]).slice(0, 20); m[it.a.titulo] = Object.fromEntries(top); lembrar('coment', m);
+      fechar(); fim({ status: st, comentario: v });
+    };
+    const fechar = abrirModal(status === 'feita' ? 'Concluir atividade' : 'Não se aplica', [
+      h('p', { class: 'small muted', style: { margin: '-4px 0 12px' } }, [it.a.titulo, it.emp ? nomeCurto(it.emp) : null, compLabel(it.comp)].filter(Boolean).join(' · ')),
+      h('label', { class: 'lbl' }, 'Comentário'),
+      h('div', { class: 'chips', style: { margin: '4px 0 8px' } }, ...rapidas.map((t) => h('button', { type: 'button', class: 'chip', onclick: () => { txt.value = t; atual(); txt.focus(); } }, t))),
+      txt, msg],
+    status === 'feita' ? [['Não se aplica', () => vai('nao_se_aplica'), 'ghost'], ['Concluir', () => vai('feita'), 'primary']] : [['Confirmar', () => vai('nao_se_aplica'), 'primary']]);
+    const ov = [...document.querySelectorAll('.overlay')].pop(); ov?.querySelector('.modal')?.classList.add('cmt');
+    atual(); setTimeout(() => txt.focus(), 50);
+    txt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) vai(status); });
+    const obs = new MutationObserver(() => { if (!document.body.contains(ov)) { obs.disconnect(); fim(null); } }); obs.observe(document.body, { childList: true });
+  });
+}
+// concluir / reabrir atividade; marcar guia paga
+async function concluirItem(it, status = 'feita') {
+  try {
+    if (it.tipo === 'atividade') {
+      if (it.feita) { await S.store.desmarcarFeita(it.feita.id); toast('Atividade reaberta.'); }
+      else {
+        const r = await comentarConclusao(it, status); if (!r) return;
+        await S.store.marcarFeita({ atividade_id: it.a.id, empresa_id: it.emp?.id || null, competencia: it.comp + '-01', status: r.status, comentario: r.comentario, feito_nome: S.perfil?.nome || '' });
+        if (it.emp) await S.store.registrar(it.emp.id, 'geral', r.status === 'feita' ? 'Atividade concluída' : 'Atividade: não se aplica', { texto: `${it.a.titulo} · ${compLabel(it.comp)} · ${r.comentario}` });
+        toast(r.status === 'feita' ? 'Atividade concluída.' : 'Marcada como “não se aplica”.'); }
+    } else if (it.tipo === 'obrigacao') {
+      const ff = { ...(it.emp.perfil_fiscal?.obrig_feitas || {}) }; const ch = it.ob.id + '|' + it.ob.ref;
+      if (it.feita) delete ff[ch];
+      else { const r = await comentarConclusao(it, status); if (!r) return; ff[ch] = { status: r.status, comentario: r.comentario, feito_nome: S.perfil?.nome || '', em: new Date().toISOString() };
+        await S.store.registrar(it.emp.id, 'geral', 'Obrigação concluída', { texto: `${it.titulo} · ${compLabel(it.comp)} · ${r.comentario}` }); }
+      const pf = { ...(it.emp.perfil_fiscal || {}), obrig_feitas: ff }; await S.store.salvarEmpresa({ id: it.emp.id, perfil_fiscal: pf }); it.emp.perfil_fiscal = pf;
+      const ref = S.todasEmpresas.find((x) => x.id === it.emp.id); if (ref) ref.perfil_fiscal = pf;
+      toast(it.feita ? 'Obrigação reaberta.' : 'Obrigação concluída.');
+    } else if (it.acao === 'pagar') {
+      if (it.g.modulo === 'fronteira') await S.store.salvarGuia({ id: it.g.id, dados: { ...(it.g.dados || {}), pago: true } });
+      else await S.store.salvarGuia({ id: it.g.id, status: 'concluida' });
+      await S.store.registrar(it.emp.id, it.g.modulo, 'Guia marcada como paga', { texto: `${it.titulo} · ${fmtMoeda(it.valor)}` }); toast('Marcada como paga.');
+    }
+  } catch (e) { toast(e.message); }
+  if (S.empresa) desenhaView(); else desenhaEsc();
+}
+function botaoItem(it, primario) {
+  if (it.tipo === 'atividade' || it.tipo === 'obrigacao') return h('button', { class: 'btn sm so-pc ' + (it.feita ? 'ghost' : primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, it.feita ? 'Reabrir' : '✓ Concluir');
+  if (it.acao === 'orfa') return h('button', { class: 'btn ghost sm', onclick: (e) => { e.stopPropagation(); resolverOrfa(it); } }, 'Resolver');
+  if (it.acao === 'pagar' && !it.feita) return h('button', { class: 'btn ghost sm so-pc', onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, 'Marcar paga');
+  return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : 'Abrir');
+}
+// guia que ficou sem a fatura (fatura excluída): refazer ou excluir a guia
+function resolverOrfa(it) {
+  const g = it.g;
+  const fechar = abrirModal('Guia sem fatura', [
+    h('p', null, `Esta guia não tem fatura no apura: a fatura foi excluída ou não foi importada.`),
+    h('div', { class: 'orfa' }, h('div', null, h('small', null, 'Receita'), h('b', null, g.receita)), g.numero ? h('div', null, h('small', null, 'Guia'), h('b', { class: 'num' }, g.numero)) : null,
+      h('div', null, h('small', null, 'Valor'), h('b', { class: 'num' }, fmtMoeda(it.valor))), g.vencimento ? h('div', null, h('small', null, 'Prazo'), h('b', null, fmtData(g.vencimento))) : null),
+    h('p', { class: 'small muted' }, 'Ao importar a fatura de novo e concluir, esta guia é atualizada com o resultado novo.')].filter(Boolean),
+  [['Excluir guia', async () => {
+    try { await S.store.excluirGuia(g.id); await S.store.registrar(it.emp.id, 'fronteira', 'Guia excluída', { texto: `Receita ${g.receita}${g.numero ? ' · guia ' + g.numero : ''} · ${fmtMoeda(it.valor)}` }); fechar(); toast('Guia excluída.'); }
+    catch (e) { toast(e.message); return; }
+    if (S.empresa) desenhaView(); else desenhaEsc();
+  }, 'danger'], ['Importar fatura', async () => { fechar(); S.abrirFatura = 'nova'; S.comp = it.comp; await abrirEmpresa(it.emp.id, 'fronteira'); }, 'primary']]);
+}
+const diaTxt = (it) => (it.venc ? fmtData(it.venc).slice(0, 5) : '—');
+
+// ---------------------------------------------------------------- Visão geral
+function viewPainel(D) {
+  const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const acoes = [seletorComp(desenhaEsc), h('button', { class: 'btn ghost so-pc', id: 'btn-atv', onclick: () => editarAtividade(null) }, '+ Adicionar atividade'), h('button', { class: 'btn ghost', id: 'btn-relatorio', onclick: () => abrirRelatorio({ S }) }, icon('doc', 15), 'Relatório')];
+  const ocsMes = D.ocs.filter((o) => o.comp === S.comp);
+  const urg = D.pend.filter((it) => it.u.cor === 'red').length;
+  const matriz = D.emps.filter(ehMatriz).length;
+  const kp = (ic, cor, t, v, sub) => h('div', { class: 'k3' }, h('div', { class: 't' }, h('span', { class: 'ic ' + cor }, icon(ic, 15)), t), h('div', { class: 'v num' }, v), h('small', null, sub));
+  return h('div', null,
+    cabecalho(nomeDepto('Painel do escritório', 'Painel de Compras', 'Painel do Departamento Pessoal'), null, acoes, hoje[0].toUpperCase() + hoje.slice(1)),
+    carrossel(D),
+    h('div', { class: 'kp' },
+      kp('conf', 'blue', 'Empresas', String(D.emps.length), `${matriz} matri${matriz === 1 ? 'z' : 'zes'} e ${D.emps.length - matriz} filia${D.emps.length - matriz === 1 ? 'l' : 'is'}`),
+      kp('alerta', urg ? 'amber' : 'green', 'Pendências urgentes', String(urg), 'Atrasadas ou vencendo em até 3 dias'),
+      kp('tarefa', 'green', 'Atividades do mês', ocsMes.length ? `${ocsMes.filter((o) => o.feita).length} de ${ocsMes.length}` : '—', ocsMes.length ? `concluídas em ${compLonga(S.comp).split('/')[0]}` : 'Nenhuma atividade cadastrada')),
+    h('div', { class: 'two' }, carteira(D, { limite: 8 }), agendaSemana(D)));
+}
+// faixa do topo: um item por vez, do mais urgente ao menos urgente, trocando sozinho
+function carrossel(D) {
+  const l = D.pend.filter((it) => !it.aguardando).slice(0, 8);
+  const fech = D.emps.map((e) => fechamentoDe(e, D.res, D)).filter((f) => f.completo || f.travada).length;
+  const box = h('div', { class: 'car', id: 'carrossel' });
+  if (!l.length) {
+    box.classList.add('verde');
+    box.append(h('div', { class: 'k' }, `${compLonga(S.comp).toUpperCase()} · TUDO EM DIA`), h('h2', null, 'Nenhuma pendência urgente ✓'),
+      h('p', null, S.depto !== 'fiscal' ? `${D.emps.length} empresa${D.emps.length === 1 ? '' : 's'} em ${DEPTOS[S.depto].nome}.` : `${fech} de ${D.emps.length} empresa${D.emps.length === 1 ? '' : 's'} com o mês fechado.`), h('div', { class: 'deco' }));
+    return box;
+  }
+  let i = 0, t = null, pausa = false;
+  const slide = h('div', { class: 'slide' });
+  const pg = h('div', { class: 'pg' }, ...l.map((_, k) => h('i', { onclick: () => ir(k) })));
+  const cnt = h('div', { class: 'cnt' });
+  const prog = h('div', { class: 'prog' });
+  const ir = (k) => { i = (k + l.length) % l.length; mostra(); reinicia(); };
+  const mostra = () => {
+    const it = l[i]; const u = it.u;
+    box.className = 'car ' + (u.cor === 'red' ? 'vermelho' : u.cor === 'amber' ? 'ambar' : 'azul');
+    const tag = u.k === 'atrasada' ? `ATRASADA · ${-it.dias} DIA${it.dias === -1 ? '' : 'S'}` : u.k === 'hoje' ? 'VENCE HOJE' : it.venc ? `VENCE EM ${it.dias} DIA${it.dias === 1 ? '' : 'S'}` : 'A FAZER';
+    const big = it.venc ? (it.dias < 0 ? `${it.dias}d` : it.dias === 0 ? 'hoje' : `${it.dias}d`) : '';
+    slide.replaceChildren(h('div', { class: 'big' }, big), h('div', { class: 'k' }, i === 0 ? '⚑ MAIS URGENTE' : `PRÓXIMA · ${i + 1}`, h('span', { class: 'tg' }, tag)),
+      h('h2', null, it.titulo), h('p', null, [nomeCurto(it.emp), it.venc ? `vence ${fmtData(it.venc)}` : '', it.valor ? fmtMoeda(it.valor) : '', it.tipo === 'atividade' ? (it.a.repete === 'unica' ? 'atividade' : 'atividade mensal') : ''].filter(Boolean).join('  ·  ')),
+      h('div', { class: 'bts' }, it.tipo === 'atividade' ? h('button', { class: 'bt so-pc', onclick: () => concluirItem(it) }, '✓ Concluir') : null,
+        h('button', { class: it.tipo === 'atividade' ? 'bt o' : 'bt', onclick: () => irItem(it) }, it.acao === 'fatura' ? 'Abrir fatura' : it.emp ? 'Abrir empresa' : 'Ver atividades')));
+    slide.classList.remove('entra'); void slide.offsetWidth; slide.classList.add('entra');
+    [...pg.children].forEach((x, k) => x.classList.toggle('on', k === i));
+    cnt.textContent = l.length > 1 ? `${i + 1} de ${l.length}` : '';
+  };
+  const reinicia = () => { clearInterval(t); prog.classList.remove('anda'); void prog.offsetWidth; if (l.length > 1 && !pausa) { prog.classList.add('anda'); t = setInterval(() => { if (!document.body.contains(box)) { clearInterval(t); return; } i = (i + 1) % l.length; mostra(); prog.classList.remove('anda'); void prog.offsetWidth; prog.classList.add('anda'); }, 6000); } };
+  box.addEventListener('mouseenter', () => { pausa = true; clearInterval(t); prog.classList.remove('anda'); });
+  box.addEventListener('mouseleave', () => { pausa = false; reinicia(); });
+  box.append(...[slide, l.length > 1 ? h('div', { class: 'nav2' }, h('span', { onclick: () => ir(i - 1) }, '‹'), h('span', { onclick: () => ir(i + 1) }, '›')) : null, l.length > 1 ? pg : null, cnt, prog].filter(Boolean));
+  mostra(); reinicia();
+  return box;
+}
+// carteira: matriz com filiais abaixo (seta), situação de cada CNPJ
+function carteira(D, { limite, completa } = {}) {
+  let aba = lembrado('abaCart', 'todas'); let q = '';
+  let abertos = new Set(); try { abertos = new Set(JSON.parse(sessionStorage.getItem('apura.grupos') || '[]')); } catch { /* */ }
+  const box = h('div', { class: 'card cart' });
+  const corpo = h('div');
+  const desenha = () => {
+    const passa = (e) => {
+      const [, cor] = situacaoEmpresa(e, D);
+      if (aba === 'pend' && !(cor === 'red' || cor === 'amber' || cor === 'blue')) return false;
+      if (aba === 'dia' && !(cor === 'green')) return false;
+      if (aba === 'comp' && !e.compartilhada) return false;
+      const qq = q.trim().toLowerCase(); const qd = qq.replace(/\D/g, '');
+      return !qq || e.razao.toLowerCase().includes(qq) || (e.estabelecimento || '').toLowerCase().includes(qq) || (qd.length > 2 && e.cnpj.includes(qd));
+    };
+    const grupos = new Map(); for (const e of D.emps) { const k = e.cnpj.slice(0, 8); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(e); }
+    const grs = [...grupos.entries()].map(([k, lst]) => { const ord = [...lst].sort((a, b) => a.cnpj.localeCompare(b.cnpj)); const cab = ord.find(ehMatriz) || ord[0]; return { k, cab, filhas: ord.filter((e) => e !== cab) }; })
+      .sort((a, b) => a.cab.razao.localeCompare(b.cab.razao));
+    const linha = (e, { filial, filhos, raiz, ctx }) => {
+      const [sit, cor] = situacaoEmpresa(e, D); const ab = abertos.has(raiz);
+      const f = completa ? fechamentoDe(e, D.res, D) : null;
+      return h('div', { class: 'crow' + (filial ? ' fil' : '') + (ctx ? ' ctx' : ''), tabindex: '0', role: 'button', onclick: () => abrirEmpresa(e.id), onkeydown: (ev) => { if (ev.key === 'Enter') abrirEmpresa(e.id); } },
+        filial ? h('span', { class: 'ram' }, '└') : filhos ? h('button', { class: 'eseta' + (ab ? ' on' : ''), title: ab ? 'Fechar filiais' : 'Abrir filiais', onclick: (ev) => { ev.stopPropagation(); ab ? abertos.delete(raiz) : abertos.add(raiz); try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); } catch { /* */ } desenha(); } }, '▸') : h('span', { class: 'eseta vazio' }),
+        h('div', { class: 'mm' + (filial ? ' l' : '') }, iniciais(e.razao)),
+        h('div', { class: 'cn' }, h('b', { class: 'pn' }, filial ? (e.estabelecimento || 'Filial ' + e.cnpj.slice(8, 12)) : e.razao, e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null),
+          h('small', { class: 'pn' }, [filial ? 'Filial' : (e.estabelecimento || (ehMatriz(e) ? 'Matriz' : 'Filial')), fmtCNPJ(e.cnpj), filhos ? `${filhos} filia${filhos === 1 ? 'l' : 'is'}` : ''].filter(Boolean).join(' · '))),
+        completa ? h('span', { class: 'ci small muted pn' }, [e.uf, rotulosTipo(e.tipos).join(', '), e.regime].filter(Boolean).join(' · ')) : null,
+        completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, x.nome[0]))) : null,
+        h('span', { class: 'pill ' + cor }, sit));
+    };
+    // com filtro ou busca: só os CNPJs que passam; a matriz aparece apagada quando entra só para mostrar a filial
+    const filtro = aba !== 'todas' || !!q.trim();
+    const linhas = [];
+    for (const g of grs) {
+      const fs = g.filhas.filter(passa); const cabOk = passa(g.cab);
+      if (!cabOk && !fs.length) continue;
+      if (!filtro) {
+        linhas.push(linha(g.cab, { filhos: g.filhas.length, raiz: g.k }));
+        if (abertos.has(g.k)) for (const f of g.filhas) linhas.push(linha(f, { filial: true, raiz: g.k }));
+      } else {
+        linhas.push(linha(g.cab, { raiz: g.k, ctx: !cabOk }));
+        for (const f of fs) linhas.push(linha(f, { filial: true, raiz: g.k }));
+      }
+    }
+    const lim = limite && linhas.length > limite ? linhas.slice(0, limite) : linhas;
+    corpo.replaceChildren(...[h('div', { class: 'thd' }, h('span', null, 'Empresa / CNPJ'), h('span', null, 'Situação')), ...(lim.length ? lim : [h('div', { class: 'small muted', style: { padding: '18px 4px' } }, D.emps.length ? 'Nenhuma empresa neste filtro.' : 'Nenhuma empresa neste escritório ainda.')]),
+      limite && linhas.length > limite ? h('a', { class: 'mais', onclick: () => irEsc('empresas') }, `Ver todas (${D.emps.length})`) : null].filter(Boolean));
+  };
+  const tabs = h('div', { class: 'tabs' }, ...[['todas', 'Todas'], ['pend', 'Com pendência'], ['dia', 'Em dia'], ['comp', 'Compartilhadas']].map(([k, t]) => h('button', { class: aba === k ? 'on' : '', onclick: (e) => { aba = k; lembrar('abaCart', k); [...e.target.parentElement.children].forEach((b) => b.classList.toggle('on', b === e.target)); desenha(); } }, t)));
+  box.append(h('div', { class: 'ch2' }, h('h3', null, completa ? 'Empresas' : 'Carteira de empresas'),
+    completa ? h('label', { class: 'search' }, icon('search', 15), h('input', { placeholder: 'Nome ou CNPJ', oninput: (e) => { q = e.target.value; desenha(); } })) : h('a', { onclick: () => irEsc('empresas') }, 'Ver todas')), tabs, corpo);
+  desenha();
+  return box;
+}
+function agendaSemana(D) {
+  const box = h('div', { class: 'card agenda' });
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const ini = new Date(hoje); ini.setDate(hoje.getDate() - hoje.getDay());
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let sel = null;
+  const lista = h('div');
+  const comVenc = D.todos.filter((it) => it.venc && !it.info);
+  const desenha = () => {
+    const proximos = sel ? comVenc.filter((it) => it.venc === sel) : D.pend.filter((it) => it.venc && it.dias >= -30).slice(0, 4);
+    lista.replaceChildren(...(proximos.length ? proximos.map((it) => h('div', { class: 'ev', onclick: () => irItem(it) },
+      h('span', { class: 'd ' + (it.feita ? 'green' : it.u.cor) }, it.venc.slice(8, 10)), h('div', { style: { minWidth: 0 } }, h('b', { class: 'pn' }, it.titulo, it.tipo === 'atividade' ? h('span', { class: 'tagat' }, 'atividade') : null), h('small', { class: 'pn' }, nomeCurto(it.emp))))) :
+      [h('div', { class: 'small muted', style: { padding: '12px 0' } }, sel ? 'Nada vence neste dia.' : 'Nenhum vencimento pendente.')]));
+    sem.replaceChildren(...Array.from({ length: 7 }, (_, k) => { const d = new Date(ini); d.setDate(ini.getDate() + k); const s = iso(d);
+      const its = comVenc.filter((it) => it.venc === s && pendente(it)); const cor = its.some((it) => it.u.cor === 'red') ? 'red' : its.length ? 'amber' : '';
+      return h('button', { class: (s === iso(hoje) ? 'hoje ' : '') + (sel === s ? 'on' : ''), onclick: () => { sel = sel === s ? null : s; desenha(); } }, 'DSTQQSS'[k], h('b', null, String(d.getDate())), cor ? h('i', { class: cor }) : h('i', { class: 'vazio' })); }));
+  };
+  const sem = h('div', { class: 'wk' });
+  const mes = hoje.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  box.append(h('div', { class: 'ch2' }, h('h3', null, nomeDepto('Agenda fiscal', 'Agenda de Compras', 'Agenda do DP')), h('a', { onclick: () => irEsc('calendario') }, 'Abrir calendário')), h('b', { class: 'mesl' }, mes[0].toUpperCase() + mes.slice(1)), sem, lista);
+  desenha();
+  return box;
+}
+
+// ---------------------------------------------------------------- Empresas
+function viewEmpresas(D) {
+  return h('div', null, cabecalho('Empresas', S.escritorio ? `Empresas do escritório ${nomeEscritorio()}` : 'Todas as empresas que não estão em um escritório',
+    [seletorComp(desenhaEsc), h('button', { class: 'btn ghost so-pc', id: 'btn-codigo', onclick: entrarComCodigo }, '⇄ Entrar com código'), h('button', { class: 'btn primary so-pc', id: 'btn-nova', onclick: novaEmpresa }, '+ Cadastrar empresa')]),
+  carteira(D, { completa: true }));
+}
+function novaEmpresa() {
+  casca('escritorio'); crumb('Empresas', 'Cadastrar empresa');
+  const c = document.getElementById('content');
+  clear(c).appendChild(formEmpresa({ store: S.store, depto: S.depto, empresa: null, escritorios: S.escritorios, escritorioPadrao: S.escritorio,
+    aoSalvar: async (e) => { await carregarEmpresas(); if (!S.empresas.some((x) => x.id === e.id)) { S.escritorio = e.escritorio_id || null; await carregarEmpresas(); } abrirEmpresa(e.id, 'resumo'); }, aoCancelar: () => abrirEscritorio('empresas') }));
+}
+function entrarComCodigo() {
+  const inp = h('input', { class: 'input num', placeholder: 'APR-XXXX-XXXX', style: { textTransform: 'uppercase', letterSpacing: '.06em', fontSize: '16px' } });
+  const msg = h('div', { class: 'msg slim hide' });
+  const fechar = abrirModal('Entrar com código', [h('p', { class: 'small muted', style: { marginBottom: '12px' } }, `Digite o código que o dono da empresa gerou em “Compartilhar”. A empresa entra no escritório ${nomeEscritorio()}.`), msg, inp],
+    [['Entrar', async () => {
+      try { const r = await S.store.usarCodigo(inp.value, S.escritorio); fechar(); await carregarEmpresas(); toast(`Você agora tem acesso a ${r.razao}.`); abrirEmpresa(r.empresa_id, 'resumo'); }
+      catch (e) { msg.className = 'msg err slim'; msg.textContent = e.message; }
+    }, 'primary']]);
+  setTimeout(() => inp.focus(), 50);
+}
+
+// ---------------------------------------------------------------- Atividades
+// obrigações mais comuns; só vem com prazo o que é igual para todos (o resto muda por estado, município ou dia útil)
+const MODELOS_ATV = [
+  { t: 'DAS', dia: 20, off: 1, util: 'postergar', alcance: { tipo: 'regime', regimes: ['Simples Nacional'] }, obs: 'LC 123/2006, art. 21' },
+  { t: 'EFD-Reinf', dia: 15, off: 1 },
+  { t: 'DCTFWeb' }, { t: 'EFD ICMS/IPI' }, { t: 'EFD-Contribuições' }, { t: 'ICMS ST' }, { t: 'DIFAL' }, { t: 'ISS' },
+];
+// DP: só os nomes (prazo e dia útil você confirma ao cadastrar)
+const MODELOS_ATV_DP = [{ t: 'Folha de pagamento' }, { t: 'FGTS Digital' }, { t: 'eSocial' }, { t: 'DCTFWeb' }, { t: 'Férias' }, { t: 'Admissão' }, { t: 'Rescisão' }];
+const REGIMES = ['Lucro Real', 'Lucro Presumido', 'Simples Nacional', 'Outro'];
+function viewAtividades(D) {
+  let aba = lembrado('abaAtv', 'mes');
+  const corpo = h('div');
+  const ocs = ordenar(itensDeAtividades(D.ocs));
+  const doMes = ocs.filter((o) => o.comp === S.comp);
+  const atrasadas = ocs.filter((o) => !o.feita && o.u.k === 'atrasada');
+  const feitas = doMes.filter((o) => o.feita);
+  const desenha = () => {
+    if (aba === 'todas') {
+      corpo.replaceChildren(D.atividades.length ? h('div', null, ...D.atividades.map((a) => h('div', { class: 'aitem def' },
+        h('div', { class: 'ad' }, h('b', null, a.titulo), h('small', null, descreverAlcance(a, D))), h('span', { class: 'rep' }, descreverRepeticao(a)),
+        h('div', { class: 'aact' }, h('button', { class: 'btn ghost sm so-pc', onclick: () => editarAtividade(a) }, 'Editar'))))) : vazioAtv());
+      return;
+    }
+    const l = aba === 'mes' ? doMes : aba === 'atr' ? atrasadas : feitas;
+    corpo.replaceChildren(l.length ? h('div', null, ...l.map((o) => {
+      const u = o.u;
+      return h('div', { class: 'aitem' + (o.feita ? ' done' : '') },
+        h('button', { class: 'ck' + (o.feita ? ' ok' : ''), title: o.feita ? 'Reabrir' : 'Concluir', onclick: () => concluirItem(o) }, o.feita ? '✓' : ''),
+        h('div', { class: 'adt ' + (u.cor === 'red' && !o.feita ? 'red' : '') }, diaTxt(o), h('small', null, o.feita ? (o.feita.status === 'nao_se_aplica' ? 'não se aplica' : 'feita') : o.dias < 0 ? 'atrasada' : o.dias === 0 ? 'hoje' : `${o.dias} dia${o.dias === 1 ? '' : 's'}`)),
+        h('div', { class: 'ad' }, h('b', null, o.a.titulo), h('small', null, nomeCurto(o.emp) + (o.feita?.feito_nome ? ` · concluída por ${o.feita.feito_nome}` : '') + (o.feita?.comentario ? ` · ${o.feita.comentario}` : '') + (o.a.observacao ? ` · ${o.a.observacao}` : ''))),
+        h('span', { class: 'rep' }, descreverRepeticao(o.a)),
+        h('span', { class: 'pill ' + (o.feita ? 'green' : u.cor) }, o.feita ? (o.feita.status === 'nao_se_aplica' ? 'Não se aplica' : 'Concluída') : u.nome),
+        h('div', { class: 'aact so-pc' }, o.feita ? null : h('button', { class: 'btn ghost sm', onclick: () => concluirItem(o) }, 'Concluir'),
+          o.feita ? null : h('button', { class: 'lnk', title: 'Não se aplica neste mês', onclick: () => concluirItem(o, 'nao_se_aplica') }, 'n/a')));
+    })) : vazioAtv());
+  };
+  const vazioAtv = () => h('div', { class: 'allok', style: { padding: '30px' } }, D.atividades.length ? 'Nada nesta lista.' : 'Nenhuma atividade ainda. Use “+ Adicionar atividade” para criar lembretes que se repetem.');
+  const tabs = h('div', { class: 'tabs' }, ...[['mes', `Do mês (${doMes.length})`], ['atr', `Atrasadas (${atrasadas.length})`], ['feitas', `Concluídas (${feitas.length})`], ['todas', `Cadastradas (${D.atividades.length})`]].map(([k, t]) =>
+    h('button', { class: aba === k ? 'on' : '', onclick: (e) => { aba = k; lembrar('abaAtv', k); [...e.target.parentElement.children].forEach((b) => b.classList.toggle('on', b === e.target)); desenha(); } }, t)));
+  desenha();
+  return h('div', null, cabecalho('Atividades', 'Lembretes que se repetem, ligados ao calendário.', [seletorComp(desenhaEsc), h('button', { class: 'btn primary so-pc', id: 'btn-atv', onclick: () => editarAtividade(null) }, '+ Adicionar atividade')]),
+    h('div', { class: 'card lstatv' }, tabs, corpo));
+}
+function descreverRepeticao(a) {
+  if (a.repete === 'unica') return a.data_unica ? `uma vez · ${fmtData(a.data_unica)}` : 'uma vez';
+  return `↻ todo mês · dia ${a.dia}${(a.mes_offset ?? 1) === 1 ? ' do mês seguinte' : (a.mes_offset ?? 1) === 0 ? ' do mesmo mês' : ` (+${a.mes_offset} meses)`}`;
+}
+function descreverAlcance(a, D) {
+  const al = a.alcance || {};
+  if (al.tipo === 'nenhuma') return 'Sem empresa (do escritório)';
+  if (al.tipo === 'todas') return 'Todas as empresas do escritório';
+  if (al.tipo === 'regime') return 'Empresas do regime: ' + (al.regimes || []).join(', ');
+  const nomes = (al.empresas || []).map((id) => (S.todasEmpresas || []).find((e) => e.id === id)).filter(Boolean).map(nomeCurto);
+  return nomes.join(' · ') || 'Nenhuma empresa';
+}
+function editarAtividade(a0, empresaFixa) {
+  const ult = lembrado('atv', {}); let utilSel = null;
+  const a = a0 ? JSON.parse(JSON.stringify(a0)) : { titulo: '', alcance: empresaFixa ? { tipo: 'uma', empresas: [empresaFixa], regimes: [] } : { tipo: ult.tipo || 'varias', empresas: [], regimes: ult.regimes || [] },
+    repete: ult.repete || 'mensal', dia: null, mes_offset: ult.mes_offset ?? 1, data_unica: null, antecedencia: ult.antecedencia ?? 3, dia_util: ult.dia_util || 'antecipar', observacao: '', escritorio_id: S.escritorio || null };
+  const emps = S.empresas.length ? S.empresas : (S.todasEmpresas || []);
+  const obs = h('input', { class: 'input', value: a.observacao || '', placeholder: 'Opcional', oninput: (e) => { a.observacao = e.target.value; } });
+  const titulo = h('input', { class: 'input', value: a.titulo, placeholder: 'Nome da atividade', oninput: (e) => { a.titulo = e.target.value; } });
+  // os modelos que você mais usa vêm primeiro
+  const usos = lembrado('usoModelos', {}); for (const x of (S.D?.atividades || [])) usos[x.titulo] = (usos[x.titulo] || 0) + 1;
+  const mods = [...(S.depto === 'dp' ? MODELOS_ATV_DP : MODELOS_ATV)].sort((x, y) => (usos[y.t] || 0) - (usos[x.t] || 0));
+  const aplicaModelo = (m) => {
+    a.titulo = m.t; titulo.value = m.t;
+    if (m.dia) { a.dia = m.dia; a.mes_offset = m.off ?? 1; a.repete = 'mensal'; if (m.util) { a.dia_util = m.util; if (utilSel) utilSel.value = m.util; } }
+    if (m.alcance && !empresaFixa) a.alcance = { ...a.alcance, ...JSON.parse(JSON.stringify(m.alcance)), empresas: a.alcance.empresas };
+    if (m.obs && !a.observacao) { a.observacao = m.obs; obs.value = m.obs; }
+    desAlc(); desRep(); prev();
+  };
+  const modelos = h('div', { class: 'chips' }, ...mods.map((m) => h('button', { type: 'button', class: 'chip' + (a.titulo === m.t ? ' on' : ''), title: m.dia ? `vence dia ${m.dia} do mês seguinte` : 'prazo a preencher', onclick: (e) => { aplicaModelo(m); [...modelos.children].forEach((b) => b.classList.toggle('on', b === e.target)); } }, m.t)),
+    h('button', { type: 'button', class: 'chip', onclick: (e) => { a.titulo = ''; titulo.value = ''; titulo.focus(); [...modelos.children].forEach((b) => b.classList.toggle('on', b === e.target)); } }, 'Outra'));
+  const alcBox = h('div');
+  const desAlc = () => {
+    const t = a.alcance.tipo;
+    const tipos = h('div', { class: 'chips', style: { marginTop: 0 } }, ...[['uma', 'Só uma'], ['varias', 'Escolher'], ['todas', 'Todas'], ['regime', 'Por regime'], ['nenhuma', 'Sem empresa']].map(([k, n]) =>
+      h('button', { type: 'button', class: 'chip' + (t === k ? ' on' : ''), onclick: () => { a.alcance.tipo = k; if (k === 'uma') a.alcance.empresas = a.alcance.empresas.slice(0, 1); desAlc(); } }, n)));
+    let det = null;
+    if (t === 'uma') { const s = h('select', { class: 'input', onchange: (e) => { a.alcance.empresas = [e.target.value]; } }, h('option', { value: '' }, 'Escolha a empresa'), ...emps.map((e) => h('option', { value: e.id, selected: a.alcance.empresas[0] === e.id }, nomeCurto(e)))); det = s; }
+    else if (t === 'varias') det = h('div', { class: 'rchk' }, ...emps.map((e) => h('label', { class: 'chk' + (a.alcance.empresas.includes(e.id) ? ' on' : '') }, h('input', { type: 'checkbox', checked: a.alcance.empresas.includes(e.id), onchange: (ev) => { a.alcance.empresas = ev.target.checked ? [...a.alcance.empresas, e.id] : a.alcance.empresas.filter((x) => x !== e.id); ev.target.parentElement.classList.toggle('on', ev.target.checked); } }), nomeCurto(e))));
+    else if (t === 'regime') det = h('div', { class: 'chips' }, ...REGIMES.map((r) => h('button', { type: 'button', class: 'chip' + ((a.alcance.regimes || []).includes(r) ? ' on' : ''), onclick: (e) => { a.alcance.regimes = (a.alcance.regimes || []).includes(r) ? a.alcance.regimes.filter((x) => x !== r) : [...(a.alcance.regimes || []), r]; e.target.classList.toggle('on'); prev(); } }, r)),
+      h('span', { class: 'small muted' }, 'inclui as empresas cadastradas depois'));
+    else if (t === 'todas') det = h('div', { class: 'small muted' }, `Todas as ${emps.length} empresas de ${nomeEscritorio()}, inclusive as cadastradas depois.`);
+    else det = h('div', { class: 'small muted' }, 'Lembrete do escritório, sem empresa (ex.: enviar relatório aos clientes).');
+    alcBox.replaceChildren(tipos, h('div', { style: { marginTop: '8px' } }, det));
+  };
+  desAlc();
+  const sel = (op, v, on) => { const s = h('select', { class: 'input', onchange: (e) => { on(e.target.value); prev(); } }, ...op.map(([k, t]) => h('option', { value: k }, t))); s.value = String(v); return s; };
+  const repBox = h('div');
+  const desRep = () => {
+    const rep = h('div', { class: 'seg' }, ...[['mensal', 'Todo mês'], ['unica', 'Uma vez só']].map(([k, t]) => h('button', { type: 'button', class: a.repete === k ? 'on' : '', onclick: () => { a.repete = k; desRep(); prev(); } }, t)));
+    const quando = a.repete === 'mensal'
+      ? h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Vence no dia'), h('input', { class: 'input num', type: 'number', min: '1', max: '31', placeholder: 'dia', value: a.dia ?? '', oninput: (e) => { const v = parseInt(e.target.value, 10); a.dia = v >= 1 && v <= 31 ? v : null; prev(); } })),
+        h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'De qual mês'), sel([[0, 'Mesmo mês da competência'], [1, 'Mês seguinte à competência'], [2, '2 meses depois']], a.mes_offset ?? 1, (v) => { a.mes_offset = Number(v); })))
+      : h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data'), h('input', { class: 'input', type: 'date', value: a.data_unica || '', oninput: (e) => { a.data_unica = e.target.value || null; prev(); } }));
+    repBox.replaceChildren(h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Repete'), rep), quando);
+  };
+  desRep();
+  const previa = h('div', { class: 'prev' });
+  const prev = () => {
+    if (a.repete === 'unica') { previa.textContent = a.data_unica ? `Uma vez: vence ${fmtData(ajustarDiaUtil(a.data_unica, a.dia_util))}${ajustarDiaUtil(a.data_unica, a.dia_util) !== a.data_unica ? ' (ajustado: dia não útil)' : ''}.` : 'Escolha a data.'; return; }
+    if (!a.dia) { previa.textContent = 'Informe o dia do vencimento.'; return; }
+    previa.textContent = 'Próximas: ' + [0, 1, 2].map((n) => { const c = compSoma(S.comp, n); const v = vencimentoAtividade({ ...a, repete: 'mensal' }, c); return `${compLabel(c)} → ${fmtData(v).slice(0, 5)}`; }).join(' · ') + '  (sábado e domingo ajustados)';
+  };
+  const fechar = abrirModal(a0 ? 'Editar atividade' : 'Adicionar atividade', [
+    h('p', { class: 'small muted', style: { margin: '-4px 0 12px' } }, 'O apura. cria a atividade em cada mês e lembra você antes do vencimento.'),
+    h('div', { style: { maxHeight: '64vh', overflow: 'auto', paddingRight: '4px' } },
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Atividade'), titulo), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Modelos prontos'), modelos),
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Empresas'), alcBox), repBox,
+      h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Se cair em dia não útil'), (utilSel = sel([['antecipar', 'Antecipar'], ['postergar', 'Adiar para o próximo dia útil'], ['manter', 'Manter a data']], a.dia_util, (v) => { a.dia_util = v; }))),
+        h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Lembrar antes'), sel([[0, 'No dia'], [1, '1 dia antes'], [3, '3 dias antes'], [5, '5 dias antes'], [7, '7 dias antes']], a.antecedencia ?? 3, (v) => { a.antecedencia = Number(v); }))),
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Observação'), obs), previa)],
+  [...(a0 ? [['Excluir', async () => {
+    if (!(await confirmar({ titulo: 'Excluir esta atividade?', texto: 'Ela deixa de aparecer em todos os meses. O que já foi concluído some junto.', ok: 'Excluir', perigo: true }))) return;
+    try { await S.store.excluirAtividade(a0.id); fechar(); toast('Atividade excluída.'); S.empresa ? desenhaView() : desenhaEsc(); } catch (e) { toast(e.message); }
+  }]] : []), ['Salvar atividade', async () => {
+    if (!a.titulo.trim()) { titulo.focus(); toast('Dê um nome à atividade.'); return; }
+    const t = a.alcance.tipo;
+    if ((t === 'uma' || t === 'varias') && !a.alcance.empresas.filter(Boolean).length) { toast('Escolha pelo menos uma empresa.'); return; }
+    if (t === 'regime' && !(a.alcance.regimes || []).length) { toast('Escolha pelo menos um regime.'); return; }
+    if (a.repete === 'unica' && !a.data_unica) { toast('Escolha a data.'); return; }
+    if (a.repete === 'mensal' && !a.dia) { toast('Informe o dia do vencimento.'); return; }
+    if (!a0) { lembrar('atv', { tipo: empresaFixa ? (ult.tipo || 'varias') : a.alcance.tipo, regimes: a.alcance.regimes, repete: a.repete, mes_offset: a.mes_offset, antecedencia: a.antecedencia, dia_util: a.dia_util });
+      const u2 = lembrado('usoModelos', {}); u2[a.titulo.trim()] = (u2[a.titulo.trim()] || 0) + 1; lembrar('usoModelos', u2); }
+    try { await S.store.salvarAtividade({ ...a, titulo: a.titulo.trim(), alcance: { ...a.alcance, depto: a.alcance.depto || S.depto, empresas: a.alcance.empresas.filter(Boolean) } }); fechar(); toast('Atividade salva.'); S.empresa ? desenhaView() : desenhaEsc(); } catch (e) { toast(e.message); }
+  }, 'primary']], true);
+  prev();
+}
+
+// ---------------------------------------------------------------- Calendário
+function viewCalendario(D) {
+  const hoje = new Date();
+  let mes = S.calMes || `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+  let filtro = lembrado('filtroCal', 'tudo'), empF = '', sel = null;
+  const grade = h('div', { class: 'mg' }); const lado = h('div', { class: 'card dp' });
+  const itens = () => D.todos.filter((it) => it.venc && (filtro === 'tudo' || (filtro === 'guias' ? it.tipo !== 'atividade' : it.tipo === 'atividade')) && (!empF || it.emp?.id === empF));
+  const desenha = () => {
+    const [y, m] = mes.split('-').map(Number); const ini = new Date(y, m - 1, 1); ini.setDate(1 - ini.getDay());
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const hojeIso = iso(new Date()); const l = itens();
+    const cels = Array.from({ length: 42 }, (_, k) => { const d = new Date(ini); d.setDate(ini.getDate() + k); return d; });
+    const ult = cels.findLastIndex((d) => d.getMonth() === m - 1); const linhas = Math.ceil((ult + 1) / 7);
+    const nomeMes = new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    grade.replaceChildren(h('div', { class: 'hd' }, h('button', { class: 'ar', onclick: () => { mes = compSoma(mes, -1); S.calMes = mes; sel = null; desenha(); } }, '‹'), h('button', { class: 'ar', onclick: () => { mes = compSoma(mes, 1); S.calMes = mes; sel = null; desenha(); } }, '›'),
+      h('b', null, nomeMes[0].toUpperCase() + nomeMes.slice(1)), h('button', { class: 'btn ghost sm', onclick: () => { mes = hojeIso.slice(0, 7); S.calMes = mes; sel = hojeIso; desenha(); } }, 'Hoje'),
+      h('span', { class: 'leg' }, h('span', { class: 'ch3 red' }, 'até 3 dias / atrasada'), h('span', { class: 'ch3 amber' }, 'esta semana'), h('span', { class: 'ch3 blue' }, 'próximas'), h('span', { class: 'ch3 green' }, 'concluída'))),
+    h('div', { class: 'grd' }, ...['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => h('div', { class: 'wd' }, d)),
+      ...cels.slice(0, linhas * 7).map((d, k) => { const s = iso(d); const its = l.filter((it) => it.venc === s);
+        return h('div', { class: 'c' + (d.getMonth() !== m - 1 ? ' o' : '') + (k % 7 === 0 || k % 7 === 6 ? ' we' : '') + (s === hojeIso ? ' h' : '') + (sel === s ? ' s' : ''), onclick: () => { sel = s; desenha(); } },
+          h('span', { class: 'n' }, String(d.getDate())), ...its.slice(0, 3).map((it) => h('span', { class: 'ch3 ' + (it.feita ? 'green done' : it.info ? 'gray' : it.u.cor), title: `${it.titulo} · ${nomeCurto(it.emp)}` }, `${it.titulo} · ${it.emp ? (it.emp.estabelecimento || it.emp.razao.split(' ')[0]) : 'escritório'}`)),
+          its.length > 3 ? h('span', { class: 'ch3 mais' }, `+${its.length - 3}`) : null); })));
+    const doDia = sel ? l.filter((it) => it.venc === sel) : [];
+    const dsel = sel ? new Date(sel + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+    lado.replaceChildren(...(sel ? [h('h3', null, dsel[0].toUpperCase() + dsel.slice(1)), h('div', { class: 'sub2' }, doDia.length ? `${doDia.length} vencimento${doDia.length === 1 ? '' : 's'}` : 'Nada vence neste dia.'),
+      ...doDia.map((it) => h('div', { class: 'dpi' }, h('span', { class: 'pill ' + (it.feita ? 'green' : it.info ? 'gray' : it.u.cor) }, it.feita ? 'Concluída' : it.info ? 'Sem divergência' : it.u.nome), h('b', null, it.titulo), h('small', null, `${nomeCurto(it.emp)}${it.comp ? ' · ' + compLabel(it.comp) : ''}${it.feita?.comentario ? ' · ' + it.feita.comentario : ''}`),
+        h('div', { class: 'ft' }, it.valor ? h('b', { class: 'num' }, fmtMoeda(it.valor)) : h('span'), botaoItem(it))))] : [h('h3', null, 'Escolha um dia'), h('div', { class: 'sub2' }, 'Clique em um dia para ver os vencimentos dele.')]));
+  };
+  const tabs = h('div', { class: 'tabs box' }, ...[['tudo', 'Tudo'], ['guias', 'Guias'], ['atv', 'Atividades']].map(([k, t]) => h('button', { class: filtro === k ? 'on' : '', onclick: (e) => { filtro = k; lembrar('filtroCal', k); [...e.target.parentElement.children].forEach((b) => b.classList.toggle('on', b === e.target)); desenha(); } }, t)));
+  const empSel = h('select', { class: 'compsel', onchange: (e) => { empF = e.target.value; desenha(); } }, h('option', { value: '' }, 'Todas as empresas'), ...D.emps.map((e) => h('option', { value: e.id }, nomeCurto(e))));
+  desenha();
+  return h('div', null, cabecalho('Calendário', 'Vencimentos de guias e atividades.', [tabs, empSel, h('button', { class: 'btn ghost so-pc', onclick: () => editarAtividade(null) }, '+ Adicionar atividade')]), h('div', { class: 'calw' }, grade, lado));
+}
+
+// ---------------------------------------------------------------- Pendências do escritório
+function viewPendEsc(D) {
+  const grupos = [['Atrasadas', (it) => it.u.k === 'atrasada'], ['Hoje e próximos 3 dias', (it) => it.u.k === 'hoje' || it.u.k === 'breve'], ['Esta semana', (it) => it.u.k === 'semana'], ['Sem data', (it) => it.u.k === 'semdata'], ['Próximas', (it) => it.u.k === 'prox'], ['Aguardando SEFAZ', (it) => it.aguardando]];
+  const blocos = grupos.map(([t, f]) => { const l = D.pend.filter(f); if (!l.length) return null;
+    return h('div', { class: 'pgrp' }, h('div', { class: 'pgt' }, t, h('span', null, String(l.length))), ...l.map((it) => listaItem(it, true))); }).filter(Boolean);
+  return h('div', null, cabecalho('Pendências', `Tudo o que falta em ${compLonga(S.comp)}, de todas as empresas, do mais urgente para o menos urgente.`, [seletorComp(desenhaEsc)]),
+    faixaOutros(D), blocos.length ? h('div', { class: 'card' }, ...blocos) : h('div', { class: 'card allok' }, h('div', { class: 'big' }, '✓'), h('b', { style: { color: 'var(--txt)' } }, 'Nada pendente nesta competência')));
+}
+function listaItem(it, mostrarEmp) {
+  const u = it.u;
+  return h('div', { class: 'pit', onclick: () => irItem(it) },
+    h('i', { class: 'dot ' + (it.feita ? 'green' : u.cor) }),
+    h('div', { class: 'pdt' + (u.cor === 'red' && !it.feita ? ' red' : '') }, diaTxt(it), h('small', null, it.feita ? 'feita' : it.aguardando ? (it.desde ? 'desde ' + fmtData(it.desde).slice(0, 5) : '') : it.venc ? (it.dias < 0 ? `${-it.dias}d atrás` : it.dias === 0 ? 'hoje' : `${it.dias} dia${it.dias === 1 ? '' : 's'}`) : '')),
+    h('div', { class: 'ptx' }, h('b', null, it.titulo, it.tipo === 'atividade' ? h('span', { class: 'tagat' }, 'atividade') : null, it.comp !== S.comp ? h('span', { class: 'tagat outro' }, compLabel(it.comp)) : null),
+      h('small', null, [mostrarEmp ? nomeCurto(it.emp) : null, it.sub2].filter(Boolean).join(' · '))),
+    h('div', { class: 'pvl num' }, it.valor ? fmtMoeda(it.valor) : ''), botaoItem(it, u.cor === 'red'));
+}
+function faixaOutros(D, emp) {
+  const l = D.outros.filter((it) => !emp || it.emp?.id === emp.id);
+  if (!l.length) return null;
+  return h('div', { class: 'atr' }, '⚠', h('div', { style: { flex: 1 } }, h('b', null, `${l.length} prazo${l.length > 1 ? 's' : ''} de outro mês: `),
+    l.slice(0, 3).map((it) => `${compLabel(it.comp)} · ${it.titulo}${emp ? '' : ' · ' + nomeCurto(it.emp)} · ${it.dias < 0 ? 'venceu' : 'vence'} ${fmtData(it.venc).slice(0, 5)}`).join('  |  ') + (l.length > 3 ? `  e mais ${l.length - 3}` : '')),
+  h('a', { onclick: () => irItem(l[0]) }, 'ver →'));
+}
+
+// ============================== EMPRESA ==============================
+async function abrirEmpresa(id, view = 'resumo') {
+  S.empresa = (S.todasEmpresas || []).find((e) => e.id === id);
+  if (!S.empresa) { await carregarEmpresas(); S.empresa = S.todasEmpresas.find((e) => e.id === id); }
+  if (!S.empresa) { await abrirEscritorio('painel'); return; }
+  if ((S.empresa.meuEscritorio || null) !== (S.escritorio || null)) { S.escritorio = S.empresa.meuEscritorio || null; await carregarEmpresas(); S.empresa = S.todasEmpresas.find((e) => e.id === id); }
+  if (bloqueado(view)) view = 'resumo';
+  S.view = view;
+  casca('empresa');
+  await desenhaView();
+}
+// troca de conteúdo sem piscar: tela nova → esqueleto (só se demorar) e entrada suave;
+// mesma tela redesenhada → o conteúdo atual fica (inerte) até o novo ficar pronto
+let ultimaTela = '';
+function preparar(c, chave) {
+  if (chave === ultimaTela && c.firstElementChild) {
+    c.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+    for (const el of c.children) el.inert = true;
+    return;
+  }
+  clear(c).appendChild(esqueleto());
+}
+function mostrar(c, chave, el) {
+  const nova = chave !== ultimaTela; const top = c.scrollTop;
+  clear(c).appendChild(el); ultimaTela = chave;
+  if (nova) { c.scrollTop = 0; entrada(c, chave); } else c.scrollTop = top;
+}
+function irPara(k) { if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + k)); desenhaView(); }
+async function desenhaView() {
+  const c = document.getElementById('content'); if (!c) return;
+  crumb(h('a', { onclick: () => abrirEscritorio('empresas') }, 'Empresas'), nomeCurto(S.empresa), VIEWS[S.view].nome);
+  const chave = 'emp:' + S.depto + ':' + S.empresa.id + ':' + S.view + ':' + S.comp; preparar(c, chave);
+  try {
+    const D = await carregarDados(); S.D = D;
+    const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
+    const v = { ponto: viewPonto, simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const el = await v();
+    mostrar(c, chave, el);
+    document.getElementById('topcomp')?.remove();
+    if (['fronteira', 'sped', 'contrib', 'auditoria', 'nfse', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
+  } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
+}
+// resumo do CNPJ: valores desta empresa, fechamento, pendências e atividades
+// DP: Ajuste de ponto chega com o prompt do responsável pelo DP
+function viewPonto() {
+  return h('div', null, cabecalho('Ajuste de ponto', 'Importa o relatório do sistema de ponto, aponta os erros e devolve o PDF e o Excel no modelo pedido.'),
+    h('div', { class: 'card emconst' }, h('div', { class: 'eci' }, icon('clock', 22)), h('b', null, 'Em construção'), h('p', { class: 'small muted' }, 'Este módulo está sendo montado conforme o modelo do Departamento Pessoal. Chega numa próxima atualização.')));
+}
+function viewResumoDp() {
+  const e = S.empresa;
+  return h('div', null, cabecalho(e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · CNPJ ${fmtCNPJ(e.cnpj)} · Departamento Pessoal`),
+    h('div', { class: 'card clic', onclick: () => irPara('ponto') }, h('div', { class: 'chead' }, h('div', null, h('h3', null, 'Ajuste de ponto'), h('div', { class: 'small muted' }, 'Em construção')), h('span', { class: 'pill gray' }, 'Em breve'))));
+}
+async function viewResumo(D) {
+  const e = S.empresa;
+  const gs0 = D.guias.filter((g) => g.empresa_id === e.id && String(g.competencia).slice(0, 7) === S.comp);
+  const gs = gs0.filter((g) => !g.semFatura);
+  const contestar = gs.filter((g) => g.modulo === 'fronteira' && g.status === 'aberta').reduce((t, g) => t + Number(g.valor_contestavel || 0), 0);
+  const nCont = gs.filter((g) => g.modulo === 'fronteira' && g.status === 'aberta' && Number(g.valor_contestavel) > 0.05);
+  const pagar = gs.filter((g) => g.modulo === 'fronteira' || (g.modulo === 'nfse' && g.status === 'aberta')).reduce((t, g) => t + aPagarGuia(g), 0);
+  const meusTodos = D.pend.filter((it) => it.emp?.id === e.id);
+  const meus = meusTodos.filter((it) => it.tipo !== 'atividade');
+  const venc = meusTodos.filter((it) => it.u.k === 'atrasada' && it.u.cor === 'red');
+  const prazo = nCont.map((g) => g.vencimento).filter(Boolean).sort()[0];
+  const val = (t, v, sub, cor) => h('div', { class: 'val' }, h('small', null, t), h('div', { class: 'v num ' + (cor || '') }, v), h('small', null, sub));
+  const ocsEmp = ordenar(itensDeAtividades(D.ocs.filter((o) => o.emp?.id === e.id && o.comp === S.comp)));
+  const acoes = [seletorComp(desenhaView), h('button', { class: 'btn ghost', id: 'btn-compartilhar', onclick: () => compartilhar(e) }, '⇄ ' + (e.compartilhada ? 'Compartilhamento' : 'Compartilhar')),
+    soServicos(e) ? h('button', { class: 'btn primary', onclick: () => irPara('nfse') }, 'Abrir NFS-e') : h('button', { class: 'btn primary', onclick: () => irPara('fronteira') }, 'Abrir Fronteira')];
+  return h('div', null,
+    cabecalho(nomeCurto(e), [ehMatriz(e) ? 'Matriz' : 'Filial', 'CNPJ ' + fmtCNPJ(e.cnpj), e.uf, rotulosTipo(e.tipos).join(', '), e.regime].filter(Boolean).join(' · '), acoes),
+    faixaOutros(D, e),
+    h('div', { class: 'ent' },
+      val('A contestar · Fronteira', contestar > 0.005 ? fmtMoeda(contestar) : '—', nCont.length ? `${nCont.length} guia${nCont.length > 1 ? 's' : ''}${prazo ? ' · prazo ' + fmtData(prazo).slice(0, 5) : ''}` : 'Nada a contestar', contestar > 0.005 ? 'amber' : ''),
+      val('A pagar', pagar > 0.005 ? fmtMoeda(pagar) : '—', (() => { const ant = compSoma(S.comp, -1); const pa = D.guias.filter((g) => g.empresa_id === e.id && !g.semFatura && String(g.competencia).slice(0, 7) === ant && (g.modulo === 'fronteira' || g.modulo === 'nfse')).reduce((t, g) => t + aPagarGuia(g), 0); if (!(pa > 0.005) || !(pagar > 0.005)) return 'Guias desta competência'; const v = (pagar - pa) / pa * 100; return `${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(0)}% em relação a ${compLabel(ant)}`; })(), ''),
+      val('Vencidos', venc.length ? String(venc.length) : '—', venc.length ? venc.map((x) => x.titulo).slice(0, 2).join(' · ') : 'Nada vencido', venc.length ? 'red' : '')),
+    cardFechamento(fechamentoDe(e, D.res, D)),
+    await cardCruzamentos({ S, emp: e, comp: S.comp, abrir: irPara }),
+    h('div', { class: 'two r' },
+      h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Pendências')), ...(meus.length ? meus.map((it) => listaItem(it, false)) : [h('div', { class: 'allok', style: { padding: '24px' } }, h('div', { class: 'big' }, '✓'), 'Nada pendente para este CNPJ.')])),
+      h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Atividades'), h('a', { class: 'so-pc', onclick: () => editarAtividade(null, e.id) }, '+ Adicionar')),
+        ...(ocsEmp.length ? ocsEmp.map((o) => h('div', { class: 'aitem mini' + (o.feita ? ' done' : '') }, h('button', { class: 'ck' + (o.feita ? ' ok' : ''), onclick: () => concluirItem(o) }, o.feita ? '✓' : ''),
+          h('div', { class: 'ad' }, h('b', null, o.a.titulo), h('small', null, `vence ${fmtData(o.venc)}${o.feita?.feito_nome ? ' · feita por ' + o.feita.feito_nome : ''}${o.feita?.comentario ? ' · ' + o.feita.comentario : ''}`)), h('span', { class: 'pill ' + (o.feita ? 'green' : o.u.cor) }, o.feita ? 'Concluída' : o.u.nome))) : [h('div', { class: 'small muted', style: { padding: '10px 0' } }, 'Nenhuma atividade para este CNPJ nesta competência.')]))));
+}
+// compartilhar a empresa (dono) ou ver/sair (convidado)
+async function compartilhar(e) {
+  const lista = h('div', { class: 'mem' }, h('div', { class: 'spin', style: { margin: '10px auto' } }));
+  const carregaMembros = async () => {
+    const ms = await S.store.membros(e.id).catch(() => []);
+    lista.replaceChildren(h('b', { style: { fontSize: '13px' } }, 'Com acesso'), ...ms.map((m) => h('div', { class: 'r' }, h('span', { class: 'avatar sm' }, iniciais(m.nome || m.email)),
+      h('div', null, h('b', null, m.nome || m.email || 'Usuário'), h('small', null, m.dono ? ' · dono' : ` · desde ${fmtData(String(m.desde).slice(0, 10))}`)),
+      !m.dono && !e.compartilhada ? h('a', { onclick: async () => { if (!(await confirmar({ titulo: 'Remover o acesso?', texto: `${m.nome || 'Esta pessoa'} deixa de ver esta empresa.`, ok: 'Remover', perigo: true }))) return; await S.store.removerMembro(e.id, m.user_id); await S.store.registrar(e.id, 'geral', 'Acesso removido', { texto: m.nome || m.email || '' }); carregaMembros(); } }, 'Remover acesso') : null)));
+  };
+  if (e.compartilhada) {
+    const escSel = h('select', { class: 'input' }, h('option', { value: '' }, 'Geral'), ...(S.escritorios || []).map((x) => h('option', { value: x.id, selected: x.id === e.meuEscritorio }, x.nome)));
+    const fechar = abrirModal('Empresa compartilhada com você', [h('p', null, 'Você e o dono trabalham juntos nesta empresa. O histórico mostra quem fez cada coisa.'), lista,
+      h('div', { class: 'field', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'Mostrar no escritório'), escSel)],
+    [['Sair desta empresa', async () => { if (!(await confirmar({ titulo: 'Sair desta empresa?', texto: 'Você deixa de ver esta empresa. Para voltar, precisa de um novo código do dono.', ok: 'Sair', perigo: true }))) return; await S.store.sairEmpresa(e.id); fechar(); await carregarEmpresas(); abrirEscritorio('painel'); }],
+      ['Salvar', async () => { await S.store.salvarParticipacao(e.id, escSel.value || null); fechar(); await carregarEmpresas(); abrirEmpresa(e.id, 'resumo'); toast('Salvo.'); }, 'primary']]);
+    void fechar; carregaMembros(); return;
+  }
+  const codBox = h('div', { class: 'code' }, h('b', null, '…'), h('span'));
+  const gerar = async () => {
+    codBox.replaceChildren(h('b', null, 'gerando…'));
+    try {
+      const c = await S.store.gerarCodigo(e.id);
+      codBox.replaceChildren(h('b', { id: 'codigo-comp' }, c), h('button', { class: 'btn ghost sm', onclick: async () => { try { await navigator.clipboard.writeText(c); toast('Código copiado.'); } catch { toast('Copie o código manualmente.'); } } }, 'Copiar'));
+      await S.store.registrar(e.id, 'geral', 'Código de compartilhamento gerado', { texto: 'válido por 24 horas' });
+    } catch (err) { codBox.replaceChildren(h('span', { class: 'small', style: { color: 'var(--red)' } }, err.message)); }
+  };
+  abrirModal('Compartilhar empresa', [h('p', null, 'Envie este código para quem vai trabalhar com você nesta empresa. A pessoa abre ', h('b', null, 'Empresas › Entrar com código'), ' e passa a ver tudo desta empresa: faturas, classificações, regime especial, atividades e histórico.'),
+    codBox, h('p', { class: 'small' }, 'Vale por 24 horas e uma vez só. Suas outras empresas continuam invisíveis.'), lista], [['Gerar novo código', gerar, 'primary']]);
+  gerar(); carregaMembros();
+}
+
+async function telaMestre() {
+  S.empresa = null;
+  casca('escritorio'); crumb('Área Mestre');
+  document.querySelectorAll('.nav a').forEach((a) => a.classList.remove('on'));
+  const c = document.getElementById('content'); clear(c).appendChild(h('div', { class: 'spin', style: { margin: '40px auto' } }));
+  const eu = S.store.demo ? 'demo' : (await S.real.sessao())?.user?.id;
+  clear(c).appendChild(await viewMestre({ store: S.store, eu }));
+}
+
+function cardFechamento(f) {
+  const marcarSem = async (m) => {
+    if (!(await confirmar({ titulo: `${NOME_MOD[m]} sem movimento?`, texto: `Registra que não há ${NOME_MOD[m]} a fazer em ${compLonga(S.comp)}.`, ok: 'Sem movimento' }))) return;
+    await S.store.salvarApuracao({ empresa_id: S.empresa.id, competencia: S.comp + '-01', modo: 'manual', status: 'concluida', dados: { modulo: m, semMovimento: true }, resultado: { semMovimento: true } });
+    await S.store.registrar(S.empresa.id, m, 'Sem movimento na competência', { texto: compLonga(S.comp) }); desenhaView();
+  };
+  const travar = async (sim) => {
+    if (sim && !f.completo && !(await confirmar({ titulo: 'Fechar mesmo com módulos pendentes?', texto: 'Ainda há módulos sem conclusão. Fechar trava importações e conclusões nesta competência.', ok: 'Fechar competência' }))) return;
+    const travas = new Set(S.empresa.travas || []); if (sim) travas.add(S.comp); else travas.delete(S.comp);
+    try {
+      const salvo = await S.store.salvarEmpresa({ ...S.empresa, travas: [...travas].sort() });
+      if (!('travas' in salvo) && sim) { toast('Rode o SQL da versão 1.5 (schema_v4.sql) no Supabase para fechar competências.'); return; }
+      await S.store.registrar(S.empresa.id, 'geral', sim ? 'Competência fechada' : 'Competência reaberta', { texto: compLonga(S.comp) });
+      await carregarEmpresas(); S.empresa = S.todasEmpresas.find((x) => x.id === S.empresa.id); toast(sim ? 'Competência fechada.' : 'Competência reaberta.'); desenhaView();
+      if (sim && await confirmar({ titulo: 'Gerar o pacote de fechamento?', texto: `Um PDF único de ${compLonga(S.comp)} com o demonstrativo de cada módulo, para mandar ao cliente.`, ok: 'Gerar pacote', cancelar: 'Agora não' })) pacoteFechamento({ S, emp: S.empresa, comp: S.comp, itens: f.itens });
+    } catch (e) { toast(e.message); }
+  };
+  return h('div', { class: 'card fech' },
+    h('div', { class: 'fh' }, h('b', null, `Fechamento de ${compLabel(S.comp)}`),
+      f.travada ? h('span', { class: 'pill green' }, '🔒 Fechada') : h('span', { class: 'pill ' + (f.completo ? 'green' : 'amber') }, f.completo ? 'Tudo concluído' : `${f.itens.filter((x) => x.ok).length} de ${f.itens.length}`)),
+    h('div', { class: 'fl' }, ...f.itens.map((x) => h('div', { class: 'fi ' + (x.ok ? 'ok' : '') },
+      h('span', { class: 'fck' }, x.ok ? '✓' : ''), h('a', { class: 'fnome', onclick: () => x.mod !== 'atividades' && irPara(x.mod) }, x.nome, x.semMov ? h('span', { class: 'small muted' }, ' · sem movimento') : x.andamento ? h('span', { class: 'small amber-t' }, ' · em andamento') : x.ok ? h('span', { class: 'small green-t' }, ' · concluído') : null, x.extra ? h('span', { class: 'small muted' }, ' · ' + x.extra) : null),
+      !x.ok && !x.andamento && !f.travada && x.mod !== 'atividades' ? h('a', { class: 'small so-pc mutelink', title: 'Registrar que não há nada a fazer neste módulo', onclick: () => marcarSem(x.mod) }, 'marcar sem movimento') : null))),
+    h('div', { class: 'so-pc fbtns' }, h('button', { class: 'btn ghost sm', id: 'btn-pacote', onclick: () => pacoteFechamento({ S, emp: S.empresa, comp: S.comp, itens: f.itens }) }, icon('doc', 14), 'Pacote de fechamento'), f.travada ? h('button', { class: 'btn ghost sm', id: 'btn-destravar', onclick: () => travar(false) }, 'Destravar') : h('button', { class: 'btn ' + (f.completo ? 'primary' : 'ghost') + ' sm', id: 'btn-fechar', onclick: () => travar(true) }, 'Fechar competência')));
+}
+
+const viewFronteira = () => telaFronteira({ S, abrir: (id, view) => abrirEmpresa(id, view) });
+const viewSped = () => telaSped({ S, abrir: (id, view) => abrirEmpresa(id, view), cabecalho });
+const viewNfse = () => telaNfse({ S, abrir: (id, view) => abrirEmpresa(id, view) });
+const viewAuditoria = () => telaAuditoria({ S, abrir: (id, view) => abrirEmpresa(id, view), cabecalho, seletorComp: () => seletorComp(desenhaView) });
+const viewContrib = () => telaContrib({ S, abrir: (id, view) => abrirEmpresa(id, view), cabecalho });
+
+async function viewHistorico() {
+  const [regs, ms] = await Promise.all([S.store.historico(S.empresa.id), S.store.membros(S.empresa.id).catch(() => [])]);
+  const quem = (id) => ms.find((m) => m.user_id === id)?.nome || (id === S.eu || !id ? S.perfil?.nome : 'Outro usuário') || '';
+  const nomeMod = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', auditoria: 'Auditoria', nfse: 'NFS-e', geral: 'Geral' };
+  let filtro = 'todos';
+  const corpo = h('div');
+  const seg = h('div', { class: 'seg' });
+  const desenha = () => {
+    seg.replaceChildren(...[['todos', 'Todos'], ['fronteira', 'Fronteira'], ['sped', 'SPED Fiscal'], ['contrib', 'Contribuições'], ['auditoria', 'Auditoria'], ['nfse', 'NFS-e'], ['geral', 'Geral']].map(([k, r]) =>
+      h('button', { class: filtro === k ? 'on' : '', onclick: () => { filtro = k; desenha(); } }, r)));
+    const lst = regs.filter((r) => filtro === 'todos' || r.modulo === filtro);
+    const IC = { fronteira: 'front', sped: 'sped', contrib: 'contrib', nfse: 'nfse', auditoria: 'audit', geral: 'grid' };
+    const porDia = new Map(); for (const r of lst) { const d = String(r.criado_em).slice(0, 10); if (!porDia.has(d)) porDia.set(d, []); porDia.get(d).push(r); }
+    corpo.replaceChildren(lst.length
+      ? h('div', { class: 'htl' }, ...[...porDia.entries()].map(([d, rs], i) => h('div', { class: 'htd', style: { animationDelay: Math.min(i, 10) * 40 + 'ms' } }, h('div', { class: 'htdia' }, fmtData(d)),
+        ...rs.map((r) => h('div', { class: 'hti' }, h('span', { class: 'htic' }, icon(IC[r.modulo] || 'grid', 15)), h('div', { class: 'htt' }, h('b', null, r.acao), r.detalhe?.texto ? h('small', null, r.detalhe.texto) : null),
+          h('div', { class: 'htq' }, h('span', { class: 'pill' }, nomeMod[r.modulo] || r.modulo), h('small', null, `${quem(r.owner)} · ${new Date(r.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`)))))))
+      : h('div', { class: 'vazio2' }, icon('hist', 28), h('b', null, 'Nenhum registro neste filtro.'), h('p', null, 'Tudo o que for feito nos módulos aparece aqui, com quem fez e quando.')));
+  };
+  desenha();
+  return h('div', null,
+    h('div', { class: 'head' }, h('div', null, h('h1', null, 'Histórico de decisões'), h('div', { class: 'sub' }, S.empresa.compartilhada || ms.length > 1 ? 'Todos com acesso a esta empresa veem este histórico. Os registros não podem ser alterados nem apagados.' : 'Só você vê este histórico. Os registros não podem ser alterados nem apagados.')), seg),
+    corpo);
+}
+
+async function viewConfig() {
+  const regimes = await S.store.regimes([S.empresa.id]).catch(() => []);
+  const form = formEmpresa({ store: S.store, depto: S.depto, empresa: S.empresa, regimes, abrirRegime: () => irPara('regime'), escritorios: S.empresa.compartilhada ? [] : S.escritorios,
+    aoSalvar: async (e) => { limparCacheFiscal(); await carregarEmpresas(); abrirEmpresa(e.id, 'config'); },
+    aoExcluir: S.empresa.compartilhada ? null : async () => { await carregarEmpresas(); await abrirEscritorio('empresas'); } });
+  return h('div', null, form, await cardRegras());
+}
+const NOME_CLASSE = { revenda: 'Revenda', insumo: 'Insumo', embalagem: 'Embalagem', uso: 'Uso e consumo', ativo: 'Imobilizado', fora: 'Não entra' };
+async function cardRegras() {
+  const box = h('div', { class: 'card', style: { marginTop: '18px', maxWidth: '860px' } });
+  let lista = [];
+  try { lista = await S.store.aprendidos([S.empresa.id]); } catch { return box; }
+  const desenha = () => {
+    const regras = lista.filter((a) => a.chave.startsWith('regra:'));
+    const produtos = lista.filter((a) => !a.chave.startsWith('regra:') && a.chave.includes('|d:'));
+    box.replaceChildren(...[h('h3', null, 'Classificação do Fronteira'),
+      h('div', { class: 'small muted', style: { margin: '-6px 0 14px' } }, `${produtos.length} produto(s) lembrado(s) para sugerir nas próximas importações. Matriz e filiais (mesma raiz de CNPJ) usam a mesma memória.`),
+      regras.length ? h('div', { class: 'glist' }, ...regras.map((r) => h('div', { class: 'gl' },
+        h('div', null, h('b', null, r.chave.startsWith('regra:ncm:') ? `NCM ${r.chave.slice(10)}` : (r.descricao || '').replace(/^Regra: fornecedor /, 'Fornecedor ') || r.chave.slice(11)),
+          h('div', { class: 'small muted' }, 'Sempre sugerir: ' + (NOME_CLASSE[r.classificacao] || r.classificacao))),
+        h('button', { class: 'btn ghost xs', onclick: async () => { await S.store.excluirAprendido(r.id); lista = lista.filter((x) => x !== r); desenha(); toast('Regra apagada.'); } }, 'Apagar'))))
+        : h('div', { class: 'small muted' }, 'Nenhuma regra ainda. No Fronteira, use “Por NCM” ou “Por fornecedor” e marque “virar regra”.'),
+      produtos.length ? h('div', { class: 'acts-end', style: { marginTop: '12px' } }, h('button', { class: 'btn ghost sm', onclick: async () => {
+        if (!(await confirmar({ titulo: 'Esquecer os produtos lembrados?', texto: `As ${produtos.length} classificações memorizadas desta empresa deixam de ser sugeridas. As regras continuam.`, ok: 'Esquecer', perigo: true }))) return;
+        for (const p of lista.filter((a) => !a.chave.startsWith('regra:'))) await S.store.excluirAprendido(p.id);
+        lista = lista.filter((a) => a.chave.startsWith('regra:')); desenha(); toast('Memória de produtos apagada.');
+      } }, 'Esquecer produtos lembrados')) : null].filter(Boolean));
+  };
+  desenha(); return box;
+}
+
+// ============================== BUSCA (Ctrl+K) ==============================
+const normB = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function abrirBusca() {
+  if (!S.store || document.querySelector('.cmdk')) return;
+  const inp = h('input', { placeholder: 'Empresa, CNPJ, módulo, regra, produto ou ação…', 'aria-label': 'Buscar' });
+  if (S.empresa) S.store.precos(S.empresa.id).then((l) => { S.buscaProdutos = agruparPrecos(l).slice(0, 300); }).catch(() => {});
+  const res = h('div', { class: 'res' });
+  let sel = 0, itens = [];
+  const fechar = () => { ov.remove(); };
+  const todos = () => {
+    const l = [];
+    for (const e of (S.todasEmpresas || [])) l.push({ t: e.razao, s: [e.estabelecimento, fmtCNPJ(e.cnpj)].filter(Boolean).join(' · '), k: 'Empresa', chave: e.razao + ' ' + e.cnpj + ' ' + (e.estabelecimento || ''), ir: () => abrirEmpresa(e.id) });
+    for (const r of REGRAS) l.push({ t: r.titulo, s: `${r.tributo} · ${r.base}`, k: 'Regra', chave: r.titulo + ' ' + r.base + ' ' + r.texto, ir: () => abrirEscritorio('biblioteca') });
+    for (const p of (S.buscaProdutos || [])) l.push({ t: p.nome, s: `${p.fornecedor} · ${fmtMoeda(p.ultimo)}`, k: 'Produto', chave: p.nome + ' ' + p.fornecedor + ' ' + (p.ncm || ''), ir: async () => { S.depto = 'compras'; aplicarTema('compras'); await abrirEmpresa(S.empresa.id, 'precos'); } });
+    if (S.empresa) for (const v of ['resumo', 'fronteira', 'sped', 'contrib', 'auditoria', 'nfse', 'config', 'regime', 'historico']) l.push({ t: VIEWS[v].nome, s: S.empresa.razao, k: 'Módulo', chave: VIEWS[v].nome, ir: () => irPara(v) });
+    for (const [v, d] of Object.entries(NAV_ESC)) l.push({ t: d.nome, s: 'Escritório ' + nomeEscritorio(), k: 'Escritório', chave: d.nome + ' painel inicio', ir: () => abrirEscritorio(v) });
+    l.push({ t: 'Adicionar atividade', s: 'Lembrete que se repete', k: 'Ação', chave: 'adicionar atividade lembrete tarefa', ir: () => editarAtividade(null) });
+    l.push({ t: 'Entrar com código', s: 'Empresa compartilhada por outro usuário', k: 'Ação', chave: 'entrar codigo compartilhar', ir: () => entrarComCodigo() });
+    l.push({ t: 'Gerar relatório', s: 'PDF por período, empresa e módulo', k: 'Ação', chave: 'gerar relatorio pdf', ir: () => abrirRelatorio({ S }) });
+    l.push({ t: 'Cadastrar empresa', s: 'Nova empresa', k: 'Ação', chave: 'cadastrar nova empresa', ir: () => novaEmpresa() });
+    l.push({ t: 'Falar com o suporte', s: 'Dúvidas e sugestões', k: 'Ação', chave: 'suporte ajuda', ir: () => abrirSuporte(S.store, contextoAtual()) });
+    return l;
+  };
+  const desenha = () => {
+    const q = normB(inp.value.trim()); const qd = q.replace(/\D/g, '');
+    itens = todos().filter((x) => !q || normB(x.chave).includes(q) || (qd.length >= 3 && x.chave.includes(qd))).slice(0, 9);
+    sel = Math.min(sel, Math.max(0, itens.length - 1));
+    res.replaceChildren(...(itens.length ? itens.map((x, i) => h('div', { class: i === sel ? 'on' : '', onmouseenter: () => { sel = i; desenha(); }, onclick: () => { fechar(); x.ir(); } },
+      h('span', { class: 'tag' }, x.k), h('div', { style: { minWidth: 0 } }, h('b', null, x.t), h('div', { class: 'small muted pn' }, x.s)))) : [h('div', { class: 'small muted', style: { padding: '16px 20px' } }, 'Nada encontrado.')]));
+  };
+  inp.addEventListener('input', () => { sel = 0; desenha(); });
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { sel = Math.min(itens.length - 1, sel + 1); desenha(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); desenha(); e.preventDefault(); }
+    else if (e.key === 'Enter' && itens[sel]) { fechar(); itens[sel].ir(); }
+    else if (e.key === 'Escape') fechar();
+  });
+  const ov = h('div', { class: 'overlay top', onclick: (e) => { if (e.target === ov) fechar(); } }, h('div', { class: 'modal cmdk', role: 'dialog' }, h('div', { class: 'q' }, icon('search', 18), inp), res));
+  document.body.appendChild(ov); desenha(); inp.focus();
+}
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); abrirBusca(); } });
+
+// ============================== SAIR POR INATIVIDADE ==============================
+const LIMITE_INATIVO = 30 * 60 * 1000;
+let ultimoUso = Date.now();
+['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { ultimoUso = Date.now(); }, { passive: true, capture: true }));
+setInterval(async () => {
+  if (!S.store || S.store.demo || Date.now() - ultimoUso < LIMITE_INATIVO) return;
+  ultimoUso = Date.now();
+  try { sessionStorage.removeItem('apura.demo'); } catch { /* */ }
+  S.store = null; aplicarFaixaDemo(); document.querySelectorAll('.overlay').forEach((o) => o.remove());
+  try { await S.real.sair(); } catch { /* */ }
+  telaLogin({ info: 'Você saiu por inatividade (30 minutos sem uso). Entre de novo para continuar.' });
+}, 30000);
+
+// ============================== CELULAR: só consulta ==============================
+function modoCelular() { document.body.classList.toggle('celular', innerWidth < 760); }
+addEventListener('resize', modoCelular); modoCelular();
+
+iniciarMovimento();
+iniciar();
+export { S };

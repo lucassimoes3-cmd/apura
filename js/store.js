@@ -1,0 +1,403 @@
+// apura. — camada de dados
+// Dois "motores" com a mesma interface:
+//   SupabaseStore: dados reais, salvos na nuvem, isolados por usuário (RLS no banco)
+//   DemoStore:     dados fictícios em memória (modo demonstração) — nada é salvo
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { demoSeed } from './demo-data.js';
+
+export const configurado = () =>
+  /^https:\/\/.+/.test(SUPABASE_URL || '') && (SUPABASE_ANON_KEY || '').length > 20;
+
+function erroAmigavel(e) {
+  const m = String(e?.message || e || '');
+  if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+  if (/Email not confirmed/i.test(m)) return 'E-mail ainda não confirmado. Use o link do convite.';
+  if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres.';
+  if (/rate limit|too many/i.test(m)) return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+  if (/duplicate key.*cnpj|empresas_owner_cnpj_key/i.test(m)) return 'Você já cadastrou uma empresa com este CNPJ.';
+  if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
+  if (/JWT|session|not authenticated|autenticado/i.test(m)) return 'Sua sessão expirou. Entre novamente.';
+  return 'Não foi possível concluir: ' + m;
+}
+const ok = ({ data, error }) => { if (error) throw new Error(erroAmigavel(error)); return data; };
+const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(String(e?.message || ''));
+const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
+const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
+const msgSql = (e) => String(e?.message || e || '').replace(/^.*?ERROR:\s*/, '');
+
+// ============================ SUPABASE ============================
+// gzip pelo navegador (CompressionStream); sem suporte, guarda sem compactar
+export async function gzip(bytes) { if (typeof CompressionStream === 'undefined') return bytes; const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(cs).arrayBuffer()); }
+export async function gunzip(bytes) { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b || typeof DecompressionStream === 'undefined') return bytes; const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(ds).arrayBuffer()); }
+export class SupabaseStore {
+  constructor(client) { this.sb = client; this.demo = false; }
+
+  static async criar() {
+    let mod;
+    if (window.__APURA_SUPABASE_MODULE__) mod = window.__APURA_SUPABASE_MODULE__; // usado só nos testes
+    else mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+    const client = mod.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+    });
+    return new SupabaseStore(client);
+  }
+
+  // ---- autenticação ----
+  async sessao() { const { data } = await this.sb.auth.getSession(); return data.session; }
+  aoMudarAuth(cb) { return this.sb.auth.onAuthStateChange((evt, sess) => cb(evt, sess)); }
+  async entrar(email, senha) {
+    try { return ok(await this.sb.auth.signInWithPassword({ email: email.trim(), password: senha })); }
+    catch (e) { throw new Error(erroAmigavel(e)); }
+  }
+  async sair() { await this.sb.auth.signOut(); }
+  async esqueciSenha(email) {
+    const redirectTo = location.origin + location.pathname;
+    try { ok(await this.sb.auth.resetPasswordForEmail(email.trim(), { redirectTo })); }
+    catch (e) { throw new Error(erroAmigavel(e)); }
+  }
+  async definirSenha(senha, nome) {
+    try {
+      ok(await this.sb.auth.updateUser({ password: senha, data: nome ? { nome } : undefined }));
+      if (nome) {
+        const s = await this.sessao();
+        ok(await this.sb.from('perfis').update({ nome }).eq('id', s.user.id));
+      }
+    } catch (e) { throw new Error(erroAmigavel(e)); }
+  }
+  async perfil() {
+    const s = await this.sessao(); if (!s) return null;
+    const { data } = await this.sb.from('perfis').select('nome').eq('id', s.user.id).maybeSingle();
+    return { id: s.user.id, email: s.user.email, nome: data?.nome || s.user.user_metadata?.nome || s.user.email.split('@')[0] };
+  }
+
+  // ---- empresas ----
+  async empresas() { return ok(await this.sb.from('empresas').select('*').order('razao')); }
+  async salvarEmpresa(e) {
+    // colunas novas (cnae, iss_dia, travas): se o SQL da versão ainda não foi rodado, salva sem elas
+    let x = { ...e }; const faltou = [];
+    const marca = (r) => { if (faltou.length && r) Object.defineProperty(r, 'colunasFaltando', { value: faltou, enumerable: false }); return r; };
+    for (let i = 0; i < 4; i++) {
+      try { return marca(await this._salvarEmpresa(x)); }
+      catch (err) {
+        const col = ['cnae', 'iss_dia', 'travas', 'escritorio_id', 'departamentos', 'perfil_fiscal'].find((c) => new RegExp(c, 'i').test(err.message) && c in x);
+        if (!col) throw err; delete x[col]; faltou.push(col);
+      }
+    }
+    return marca(await this._salvarEmpresa(x));
+  }
+  async _salvarEmpresa(e) {
+    const campos = { ...e }; for (const k of ['owner', 'criado_em', 'atualizado_em', 'compartilhada', 'meuEscritorio', 'modulo', 'receita']) delete campos[k];
+    if (campos.id) {
+      const id = campos.id; delete campos.id;
+      return ok(await this.sb.from('empresas').update(campos).eq('id', id).select().single());
+    }
+    delete campos.id;
+    return ok(await this.sb.from('empresas').insert(campos).select().single());
+  }
+  async excluirEmpresa(id) { ok(await this.sb.from('empresas').delete().eq('id', id)); }
+
+
+  // ---- acesso / v2 ----
+  async acesso() {
+    const { data, error } = await this.sb.rpc('apura_registrar_acesso');
+    if (error) { if (/function .* does not exist|Could not find the function/i.test(error.message)) return { bloqueado: false, admin: false, semV2: true }; throw new Error(erroAmigavel(error)); }
+    return data || { bloqueado: false, admin: false };
+  }
+  async parametros() { const { data, error } = await this.sb.from('parametros').select('*'); if (error) return []; return data; }
+  async tabelaST() {
+    const out = []; for (let de = 0; ; de += 1000) {
+      const { data, error } = await this.sb.from('tabela_st').select('*').order('cest').range(de, de + 999);
+      if (error) return out; out.push(...data); if (data.length < 1000) return out;
+    }
+  }
+  async avisos() { const { data, error } = await this.sb.from('avisos').select('*').order('criado_em', { ascending: false }); return error ? [] : data; }
+  // ---- fronteira ----
+  async aprendidos(ids) {
+    const lista = [].concat(ids); const out = [];
+    for (let de = 0; ; de += 1000) {
+      const r = ok(await this.sb.from('produtos_aprendidos').select('id,empresa_id,chave,classificacao,descricao,ncm,atualizado_em').in('empresa_id', lista).order('atualizado_em').range(de, de + 999));
+      out.push(...r); if (r.length < 1000) return out;
+    }
+  }
+  async excluirAprendido(id) { ok(await this.sb.from('produtos_aprendidos').delete().eq('id', id)); }
+  async aprender(empresaId, lista) {
+    if (!lista.length) return;
+    const linhas = lista.map((x) => ({ empresa_id: empresaId, chave: x.chave, descricao: x.descricao || '', ncm: x.ncm || '', classificacao: x.classe, atualizado_em: new Date().toISOString() }));
+    ok(await this.sb.from('produtos_aprendidos').upsert(linhas, { onConflict: 'empresa_id,chave' }));
+  }
+  async excluirGuia(id) { ok(await this.sb.from('guias').delete().eq('id', id)); }
+  async salvarGuia(g) {
+    const { id, ...resto } = g;
+    const vai = async (x) => (id ? this.sb.from('guias').update(x).eq('id', id).select().single() : this.sb.from('guias').insert(x).select().single());
+    let r = await vai(resto);
+    if (r.error && /apuracao_id|dados/i.test(r.error.message)) { const x = { ...resto }; delete x.apuracao_id; delete x.dados; r = await vai(x); }
+    return ok(r);
+  }
+  async apuracoes(empresaId, competencia) {
+    return ok(await this.sb.from('apuracoes').select('id,modo,status,dados->>receita,resultado,criado_em,atualizado_em').eq('empresa_id', empresaId).eq('competencia', competencia).order('criado_em', { ascending: false }));
+  }
+  // faturas/apurações completas de uma competência (com os dados para reabrir)
+  async faturas(empresaId, competencia) {
+    return ok(await this.sb.from('apuracoes').select('*').eq('empresa_id', empresaId).eq('competencia', competencia).order('criado_em', { ascending: false }));
+  }
+  async apuracao(id) { return ok(await this.sb.from('apuracoes').select('*').eq('id', id).maybeSingle()); }
+  // resumo de várias empresas e meses (sem os dados pesados) — relatórios, comparações e fechamento
+  async resumos(empresaIds, de, ate) {
+    const ids = [].concat(empresaIds); if (!ids.length) return [];
+    const out = [];
+    for (let i = 0; ; i += 1000) {
+      const r = ok(await this.sb.from('apuracoes').select('id,empresa_id,competencia,status,modo,resultado,criado_em,atualizado_em,modulo:dados->>modulo,receita:dados->>receita')
+        .in('empresa_id', ids).gte('competencia', de).lte('competencia', ate).order('competencia').range(i, i + 999));
+      out.push(...r); if (r.length < 1000) return out;
+    }
+  }
+  async guiasDe(empresaIds) { const ids = [].concat(empresaIds); if (!ids.length) return []; return ok(await this.sb.from('guias').select('*').in('empresa_id', ids).order('vencimento')); }
+  // ---- usuário, escritórios e compartilhamento (v5) ----
+  async eu() { return (await this.sessao())?.user?.id || null; }
+  async escritorios() { const { data, error } = await this.sb.from('escritorios').select('*').order('nome'); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
+  async salvarEscritorio(x) { const { id, owner, criado_em, ...r } = x; void owner; void criado_em; const res = id ? await this.sb.from('escritorios').update(r).eq('id', id).select().single() : await this.sb.from('escritorios').insert(r).select().single(); if (res.error && semTabela(res.error)) throw new Error(PRECISA_V5); return ok(res); }
+  async excluirEscritorio(id) { ok(await this.sb.from('escritorios').delete().eq('id', id)); }
+  async participacoes() { const eu = await this.eu(); const { data, error } = await this.sb.from('empresa_membros').select('*').eq('user_id', eu); if (error) return []; return data; }
+  async salvarParticipacao(empresaId, escritorioId) { const eu = await this.eu(); ok(await this.sb.from('empresa_membros').update({ escritorio_id: escritorioId }).eq('empresa_id', empresaId).eq('user_id', eu)); }
+  async sairEmpresa(empresaId) { const eu = await this.eu(); ok(await this.sb.from('empresa_membros').delete().eq('empresa_id', empresaId).eq('user_id', eu)); }
+  async membros(empresaId) { const { data, error } = await this.sb.rpc('apura_membros', { e: empresaId }); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data || []; }
+  async removerMembro(empresaId, userId) { ok(await this.sb.from('empresa_membros').delete().eq('empresa_id', empresaId).eq('user_id', userId)); }
+  async gerarCodigo(empresaId) { const { data, error } = await this.sb.rpc('apura_gerar_codigo', { e: empresaId }); if (error) throw new Error(semTabela(error) ? PRECISA_V5 : msgSql(error)); return data; }
+  async usarCodigo(codigo, escritorioId) { const { data, error } = await this.sb.rpc('apura_usar_codigo', { c: codigo, esc: escritorioId || null }); if (error) throw new Error(semTabela(error) ? PRECISA_V5 : msgSql(error)); return data; }
+  // ---- atividades (lembretes) ----
+  // ---- preenchimento para declarações (contador / dados de EFD da empresa)
+  async preench(chave) {
+    const { data, error } = await this.sb.from('preenchimentos').select('*').eq('chave', chave).order('atualizado_em', { ascending: false });
+    if (error) { if (semTabela(error)) return null; throw new Error(erroAmigavel(error)); }
+    return data?.[0]?.dados || null;
+  }
+  async salvarPreench(chave, empresaId, dados) {
+    const r = await this.sb.from('preenchimentos').upsert({ chave, empresa_id: empresaId || null, dados, atualizado_em: new Date().toISOString() }, { onConflict: 'owner,chave' }).select();
+    if (r.error && semTabela(r.error)) throw new Error(PRECISA_V7);
+    return ok(r);
+  }
+  async auditorias(empresaId) {
+    const { data, error } = await this.sb.from('auditorias').select('id,empresa_id,competencia,fontes,resumo,criado_em').eq('empresa_id', empresaId).order('competencia', { ascending: false }).limit(24);
+    if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); }
+    return data;
+  }
+  async salvarAuditoria(a) {
+    const r = await this.sb.from('auditorias').insert(a).select().single();
+    if (r.error && semTabela(r.error)) throw new Error(PRECISA_V7);
+    return ok(r);
+  }
+  async atividades() { const { data, error } = await this.sb.from('atividades').select('*').order('titulo'); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
+  async salvarAtividade(a) { const { id, owner, criado_em, atualizado_em, ...r } = a; void owner; void criado_em; void atualizado_em; const res = id ? await this.sb.from('atividades').update(r).eq('id', id).select().single() : await this.sb.from('atividades').insert(r).select().single(); if (res.error && semTabela(res.error)) throw new Error(PRECISA_V5); return ok(res); }
+  async excluirAtividade(id) { ok(await this.sb.from('atividades').delete().eq('id', id)); }
+  async feitas(de, ate) { const { data, error } = await this.sb.from('atividades_feitas').select('*').gte('competencia', de).lte('competencia', ate); if (error) return []; return data; }
+  async marcarFeita(f) { const r = await this.sb.from('atividades_feitas').insert(f).select().single(); if (r.error && /comentario/i.test(r.error.message || '')) throw new Error('Rode o SQL da versão 1.6.4 (schema_v6.sql) no Supabase para salvar o comentário.'); return ok(r); }
+  async desmarcarFeita(id) { ok(await this.sb.from('atividades_feitas').delete().eq('id', id)); }
+  // ---- aviso de edição da fatura ----
+  async travarEdicao(apId, nome) { const eu = await this.eu(); await this.sb.from('apuracoes').update({ editando_por: eu, editando_nome: nome || '', editando_em: new Date().toISOString() }).eq('id', apId); }
+  async liberarEdicao(apId) { const eu = await this.eu(); await this.sb.from('apuracoes').update({ editando_por: null, editando_em: null }).eq('id', apId).eq('editando_por', eu); }
+  // ---- regimes especiais ----
+  async regimes(empresaIds) {
+    const ids = [].concat(empresaIds); if (!ids.length) return [];
+    const { data, error } = await this.sb.from('regimes').select('*').in('empresa_id', ids).order('criado_em');
+    if (error) { if (/regimes|does not exist|schema cache/i.test(error.message)) return []; throw new Error(erroAmigavel(error)); }
+    return data;
+  }
+  async salvarRegime(r) {
+    const { id, owner, criado_em, atualizado_em, ...resto } = r; void owner; void criado_em; void atualizado_em;
+    const res = id ? await this.sb.from('regimes').update(resto).eq('id', id).select().single() : await this.sb.from('regimes').insert(resto).select().single();
+    if (res.error && /regimes|does not exist|schema cache/i.test(res.error.message)) throw new Error('Rode o SQL da versão 1.5 (schema_v4.sql) no Supabase para salvar regimes especiais.');
+    return ok(res);
+  }
+  async excluirRegime(id) { ok(await this.sb.from('regimes').delete().eq('id', id)); }
+  async enviarTermo(empresaId, arquivo) {
+    const s = await this.sessao();
+    const nome = arquivo.name.normalize('NFD').replace(/[^\w.-]+/g, '_');
+    const caminho = `${s.user.id}/${empresaId}/${Date.now()}-${nome}`;
+    const { error } = await this.sb.storage.from('termos').upload(caminho, arquivo, { contentType: 'application/pdf', upsert: false });
+    if (error) throw new Error(/bucket|not found/i.test(error.message) ? 'Rode o SQL da versão 1.5 (schema_v4.sql) para guardar o PDF do termo.' : erroAmigavel(error));
+    return caminho;
+  }
+  async linkTermo(caminho) { const { data, error } = await this.sb.storage.from('termos').createSignedUrl(caminho, 300); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
+  async apagarTermo(caminho) { if (caminho) await this.sb.storage.from('termos').remove([caminho]); }
+  async rascunho(empresaId, competencia, modulo) {
+    const r = ok(await this.sb.from('apuracoes').select('id,dados,atualizado_em').eq('empresa_id', empresaId).eq('competencia', competencia).eq('status', 'rascunho').order('atualizado_em', { ascending: false }));
+    return r.find((x) => x.dados?.modulo === modulo) || null;
+  }
+  async excluirApuracao(id) { ok(await this.sb.from('apuracoes').delete().eq('id', id)); }
+  async salvarApuracao(a) {
+    const { id, ...resto } = a;
+    if (id) return ok(await this.sb.from('apuracoes').update(resto).eq('id', id).select('id').single());
+    return ok(await this.sb.from('apuracoes').insert(resto).select('id').single());
+  }
+  // ---- 1.8.0: arquivos TXT guardados (compactados, últimas 3 competências por módulo) ----
+  async guardarArquivo(empresaId, modulo, comp, bytes) {
+    const gz = await gzip(bytes); const pasta = `${empresaId}/${modulo}`; const caminho = `${pasta}/${comp}.txt.gz`;
+    const { error } = await this.sb.storage.from('arquivos').upload(caminho, new Blob([gz]), { contentType: 'application/gzip', upsert: true });
+    if (error) throw new Error(/bucket|not found/i.test(error.message) ? 'Rode o SQL da versão 1.8.0 (schema_v10.sql) para guardar os arquivos.' : erroAmigavel(error));
+    const { data } = await this.sb.storage.from('arquivos').list(pasta, { limit: 100 });
+    const velhos = (data || []).map((x) => x.name).filter((n) => /\.txt\.gz$/.test(n)).sort().reverse().slice(3);
+    if (velhos.length) await this.sb.storage.from('arquivos').remove(velhos.map((n) => `${pasta}/${n}`));
+    return caminho;
+  }
+  async arquivosGuardados(empresaId, modulo) { const { data, error } = await this.sb.storage.from('arquivos').list(`${empresaId}/${modulo}`, { limit: 100 }); if (error) return []; return (data || []).map((x) => x.name.replace('.txt.gz', '')).sort().reverse(); }
+  async lerArquivo(empresaId, modulo, comp) {
+    const { data, error } = await this.sb.storage.from('arquivos').download(`${empresaId}/${modulo}/${comp}.txt.gz`);
+    if (error || !data) return null; return gunzip(new Uint8Array(await data.arrayBuffer()));
+  }
+  // ---- 1.8.0: histórico de preços ----
+  async salvarPrecos(lista) {
+    if (!lista.length) return;
+    for (let i = 0; i < lista.length; i += 500) { const { error } = await this.sb.from('precos').upsert(lista.slice(i, i + 500), { onConflict: 'empresa_id,chave_nota,chave_prod', ignoreDuplicates: true }); if (error) { if (semTabela(error)) return; throw new Error(erroAmigavel(error)); } }
+  }
+  async precos(empresaIds, { de } = {}) {
+    let q = this.sb.from('precos').select('*').in('empresa_id', [].concat(empresaIds)).order('data', { ascending: true }).limit(5000);
+    if (de) q = q.gte('competencia', de);
+    const { data, error } = await q; if (error) return []; return data;
+  }
+  async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).order('competencia', { ascending: false }).limit(60)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
+  // ---- suporte ----
+  async meusChamados() { const { data, error } = await this.sb.from('chamados').select('*').order('criado_em', { ascending: false }); return error ? [] : data; }
+  async abrirChamado(c) { ok(await this.sb.from('chamados').insert(c)); }
+  // ---- Área Mestre (o banco recusa se não for o Mestre) ----
+  async adminResumo() { return ok(await this.sb.rpc('apura_admin_resumo')); }
+  async adminUsuarios() { return ok(await this.sb.rpc('apura_admin_usuarios')); }
+  async adminBloquear(alvo, bloquear) { ok(await this.sb.rpc('apura_admin_bloquear', { alvo, bloquear })); }
+  async adminChamados() {
+    const ch = ok(await this.sb.from('chamados').select('*').order('criado_em', { ascending: false }));
+    const ids = [...new Set(ch.map((c) => c.owner))];
+    const em = ids.length ? ok(await this.sb.rpc('apura_admin_emails', { ids })) : [];
+    const mapa = Object.fromEntries((em || []).map((x) => [x.id, x.email]));
+    return ch.map((c) => ({ ...c, email: mapa[c.owner] || '' }));
+  }
+  async adminResponder(id, resposta, status) { ok(await this.sb.from('chamados').update({ resposta, status, respondido_em: new Date().toISOString() }).eq('id', id)); }
+  async adminSalvarAviso(a) { const { id, ...r } = a; ok(id ? await this.sb.from('avisos').update(r).eq('id', id) : await this.sb.from('avisos').insert(r)); }
+  async adminExcluirAviso(id) { ok(await this.sb.from('avisos').delete().eq('id', id)); }
+  async adminSalvarParametro(chave, valor) { ok(await this.sb.from('parametros').upsert({ chave, valor, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' })); }
+  async adminSalvarST(t) { const { id, ...r } = t; r.atualizado_em = new Date().toISOString(); ok(id ? await this.sb.from('tabela_st').update(r).eq('id', id) : await this.sb.from('tabela_st').insert(r)); }
+
+  // ---- pendências ----
+  async guias(empresaId) {
+    return ok(await this.sb.from('guias').select('*').eq('empresa_id', empresaId).order('vencimento'));
+  }
+  async salvarTransferida(t) { ok(await this.sb.from('notas_transferidas').insert(t)); }
+  async marcarTransferida(id, status) { ok(await this.sb.from('notas_transferidas').update({ status }).eq('id', id)); }
+  async transferidas(empresaId) {
+    return ok(await this.sb.from('notas_transferidas').select('*').eq('empresa_id', empresaId).eq('status', 'pendente'));
+  }
+
+  // ---- histórico ----
+  async registrar(empresaId, modulo, acao, detalhe = {}) {
+    // o histórico nunca deve travar o trabalho: falha aqui só vai para o console
+    const { error } = await this.sb.from('historico').insert({ empresa_id: empresaId || null, modulo, acao, detalhe });
+    if (error) console.warn('histórico:', error.message);
+  }
+  async historico(empresaId, limite = 200) {
+    let q = this.sb.from('historico').select('*').order('criado_em', { ascending: false }).limit(limite);
+    if (empresaId) q = q.eq('empresa_id', empresaId);
+    return ok(await q);
+  }
+}
+
+// ========================= DEMONSTRAÇÃO =========================
+export class DemoStore {
+  constructor() { this.demo = true; this.db = demoSeed(); }
+  async sessao() { return { user: { id: 'demo', email: 'demo@apura.exemplo' } }; }
+  aoMudarAuth() { return { data: { subscription: { unsubscribe() {} } } }; }
+  async entrar() { return {}; }
+  async sair() {}
+  async esqueciSenha() {}
+  async definirSenha() {}
+  async perfil() { return { id: 'demo', email: 'demo@apura.exemplo', nome: 'Usuário Demonstração' }; }
+  async empresas() { return [...this.db.empresas].map((e) => ({ owner: 'demo', ...e })).sort((a, b) => a.razao.localeCompare(b.razao)); }
+  async salvarEmpresa(e) {
+    if (e.id) { const i = this.db.empresas.findIndex((x) => x.id === e.id); this.db.empresas[i] = { ...this.db.empresas[i], ...e }; return this.db.empresas[i]; }
+    if (this.db.empresas.some((x) => x.cnpj === e.cnpj)) throw new Error('Você já cadastrou uma empresa com este CNPJ.');
+    const n = { ...e, id: 'demo-' + Math.random().toString(36).slice(2) }; this.db.empresas.push(n); return n;
+  }
+  async excluirEmpresa(id) { this.db.empresas = this.db.empresas.filter((x) => x.id !== id); }
+  async acesso() { return { bloqueado: false, admin: true }; }
+  async parametros() { return this.db.parametros || (this.db.parametros = [
+    { chave: 'aliquota_interna', valor: { PB: 20 } }, { chave: 'aliquotas_interestaduais', valor: { sul_sudeste: 7, demais: 12, importados: 4, ufs_7: ['SP', 'RJ', 'MG', 'PR', 'SC', 'RS'] } },
+    { chave: 'carga_conv_52_91', valor: { interna: 8.8 } }, { chave: 'tolerancia_conferencia', valor: { valor: 0.05 } },
+    { chave: 'receitas', valor: [{ codigo: '1154', descricao: 'ICMS Normal Fronteira' }, { codigo: '1106', descricao: 'ICMS ST por Entradas' }, { codigo: '1108', descricao: 'ICMS Diferencial de Alíquota' }, { codigo: '1124', descricao: 'ICMS Simples Nacional Fronteira' }, { codigo: '1131', descricao: 'ICMS ST por Entradas – Bebida Quente' }] }]); }
+  async tabelaST() { return this.db.tabelaST || []; }
+  async avisos() { return this.db.avisos; }
+  async aprendidos(ids) { const l = [].concat(ids); return this.db.aprendidos.filter((x) => l.includes(x.empresa_id)); }
+  async excluirAprendido(id) { this.db.aprendidos = this.db.aprendidos.filter((x) => x.id !== id); }
+  async aprender(id, lista) { for (const x of lista) { const i = this.db.aprendidos.findIndex((a) => a.empresa_id === id && a.chave === x.chave); const r = { id: i >= 0 ? this.db.aprendidos[i].id : 'ap-' + Math.random().toString(36).slice(2), empresa_id: id, chave: x.chave, classificacao: x.classe, descricao: x.descricao || '', ncm: x.ncm || '', atualizado_em: new Date().toISOString() }; if (i >= 0) this.db.aprendidos[i] = r; else this.db.aprendidos.push(r); } }
+  async excluirGuia(id) { this.db.guias = this.db.guias.filter((x) => x.id !== id); }
+  async salvarGuia(g) {
+    if (g.id) { const i = this.db.guias.findIndex((x) => x.id === g.id); this.db.guias[i] = { ...this.db.guias[i], ...g }; return this.db.guias[i]; }
+    const n = { ...g, id: 'g-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; this.db.guias.push(n); return n;
+  }
+  async eu() { return 'demo'; }
+  async escritorios() { return (this.db.escritorios ||= []).slice().sort((a, b) => a.nome.localeCompare(b.nome)); }
+  async salvarEscritorio(x) { this.db.escritorios ||= []; if (x.id) { const i = this.db.escritorios.findIndex((e) => e.id === x.id); this.db.escritorios[i] = { ...this.db.escritorios[i], ...x }; return this.db.escritorios[i]; } const n = { ...x, id: 'es-' + Math.random().toString(36).slice(2), owner: 'demo' }; this.db.escritorios.push(n); return n; }
+  async excluirEscritorio(id) { this.db.escritorios = this.db.escritorios.filter((e) => e.id !== id); for (const e of this.db.empresas) if (e.escritorio_id === id) e.escritorio_id = null; }
+  async participacoes() { return (this.db.membros ||= []).filter((m) => m.user_id === 'demo'); }
+  async salvarParticipacao(eid, esc) { const m = (this.db.membros ||= []).find((x) => x.empresa_id === eid && x.user_id === 'demo'); if (m) m.escritorio_id = esc; }
+  async sairEmpresa(eid) { this.db.membros = (this.db.membros || []).filter((m) => !(m.empresa_id === eid && m.user_id === 'demo')); }
+  async membros(eid) { const e = this.db.empresas.find((x) => x.id === eid); const l = [{ user_id: e?.owner || 'demo', nome: e?.owner === 'u2' ? 'Maria Exemplo' : 'Usuário Demonstração', email: '', desde: e?.criado_em || new Date().toISOString(), dono: true }];
+    for (const m of (this.db.membros || []).filter((x) => x.empresa_id === eid)) l.push({ user_id: m.user_id, nome: m.nome || 'Maria Exemplo', email: '', desde: m.criado_em, dono: false }); return l; }
+  async removerMembro(eid, uid) { this.db.membros = (this.db.membros || []).filter((m) => !(m.empresa_id === eid && m.user_id === uid)); }
+  async gerarCodigo() { const L = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const r = () => Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join(''); return `APR-${r()}-${r()}`; }
+  async usarCodigo() { throw new Error('No modo demonstração não há códigos de outros usuários.'); }
+  async preench(chave) { return (this.db.preenchimentos ||= []).find((x) => x.chave === chave)?.dados || null; }
+  async salvarPreench(chave, empresaId, dados) { const l = (this.db.preenchimentos ||= []); const i = l.findIndex((x) => x.chave === chave); const n = { chave, empresa_id: empresaId || null, dados, atualizado_em: new Date().toISOString() }; if (i >= 0) l[i] = n; else l.push(n); return n; }
+  async auditorias(empresaId) { return (this.db.auditorias ||= []).filter((x) => x.empresa_id === empresaId).sort((a, b) => String(b.competencia).localeCompare(a.competencia)); }
+  async salvarAuditoria(a) { const n = { ...a, id: 'au-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; (this.db.auditorias ||= []).push(n); return n; }
+  async atividades() { return this.db.atividades ||= []; }
+  async salvarAtividade(a) { this.db.atividades ||= []; if (a.id) { const i = this.db.atividades.findIndex((x) => x.id === a.id); this.db.atividades[i] = { ...this.db.atividades[i], ...a }; return this.db.atividades[i]; } const n = { ...a, id: 'at-' + Math.random().toString(36).slice(2), owner: 'demo', criado_em: new Date().toISOString() }; this.db.atividades.push(n); return n; }
+  async excluirAtividade(id) { this.db.atividades = this.db.atividades.filter((x) => x.id !== id); this.db.feitas = (this.db.feitas || []).filter((f) => f.atividade_id !== id); }
+  async feitas(de, ate) { return (this.db.feitas ||= []).filter((f) => f.competencia >= de && f.competencia <= ate); }
+  async marcarFeita(f) { const n = { ...f, id: 'fe-' + Math.random().toString(36).slice(2), feito_em: new Date().toISOString() }; (this.db.feitas ||= []).push(n); return n; }
+  async desmarcarFeita(id) { this.db.feitas = (this.db.feitas || []).filter((f) => f.id !== id); }
+  async travarEdicao() {}
+  async liberarEdicao() {}
+  async faturas(id, comp) { return this.db.apuracoes.filter((a) => a.empresa_id === id && a.competencia === comp).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))); }
+  async apuracao(id) { return this.db.apuracoes.find((a) => a.id === id) || null; }
+  async resumos(ids, de, ate) { const l = [].concat(ids); return this.db.apuracoes.filter((a) => l.includes(a.empresa_id) && a.competencia >= de && a.competencia <= ate).map((a) => ({ ...a, modulo: a.dados?.modulo, receita: a.dados?.receita })); }
+  async guiasDe(ids) { const l = [].concat(ids); return this.db.guias.filter((g) => l.includes(g.empresa_id)); }
+  async regimes(ids) { const l = [].concat(ids); return (this.db.regimes ||= []).filter((r) => l.includes(r.empresa_id)); }
+  async salvarRegime(r) {
+    this.db.regimes ||= [];
+    if (r.id) { const i = this.db.regimes.findIndex((x) => x.id === r.id); this.db.regimes[i] = { ...this.db.regimes[i], ...r }; return this.db.regimes[i]; }
+    const n = { ...r, id: 'rg-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; this.db.regimes.push(n); return n;
+  }
+  async excluirRegime(id) { this.db.regimes = (this.db.regimes || []).filter((x) => x.id !== id); }
+  async enviarTermo(empresaId, arquivo) { const c = 'demo/' + Date.now() + '-' + arquivo.name; (this.db.arquivos ||= {})[c] = URL.createObjectURL(arquivo); return c; }
+  async linkTermo(c) { return this.db.arquivos?.[c] || ''; }
+  async apagarTermo(c) { if (this.db.arquivos) delete this.db.arquivos[c]; }
+  async rascunho(id, comp, modulo) { return this.db.apuracoes.find((a) => a.empresa_id === id && a.competencia === comp && a.status === 'rascunho' && a.dados?.modulo === modulo) || null; }
+  async excluirApuracao(id) { this.db.apuracoes = this.db.apuracoes.filter((a) => a.id !== id); }
+  async apuracoes(id, comp) { return this.db.apuracoes.filter((a) => a.empresa_id === id && a.competencia === comp); }
+  async salvarApuracao(a) {
+    if (a.id) { const i = this.db.apuracoes.findIndex((x) => x.id === a.id); this.db.apuracoes[i] = { ...this.db.apuracoes[i], ...a }; return { id: a.id }; }
+    const n = { ...a, id: 'a-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; this.db.apuracoes.push(n); return { id: n.id };
+  }
+  async guardarArquivo(eid, mod, comp, bytes) { const k = `${eid}/${mod}`; const m = ((this.db.txts ||= {})[k] ||= {}); m[comp] = bytes; const ks = Object.keys(m).sort().reverse(); for (const x of ks.slice(3)) delete m[x]; return k + '/' + comp; }
+  async arquivosGuardados(eid, mod) { return Object.keys(this.db.txts?.[`${eid}/${mod}`] || {}).sort().reverse(); }
+  async lerArquivo(eid, mod, comp) { return this.db.txts?.[`${eid}/${mod}`]?.[comp] || null; }
+  async salvarPrecos(lista) { const l = (this.db.precos ||= []); for (const p of lista) if (!l.some((x) => x.empresa_id === p.empresa_id && x.chave_nota === p.chave_nota && x.chave_prod === p.chave_prod)) l.push({ ...p, id: 'pr-' + Math.random().toString(36).slice(2) }); }
+  async precos(ids, { de } = {}) { const l = [].concat(ids); return (this.db.precos ||= []).filter((p) => l.includes(p.empresa_id) && (!de || p.competencia >= de)).sort((a, b) => String(a.data).localeCompare(String(b.data))); }
+  async modulosFeitos(eid, mod) { return this.db.apuracoes.filter((a) => a.empresa_id === eid && (a.dados?.modulo || a.modulo) === mod).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia))); }
+  async meusChamados() { return this.db.chamados; }
+  async abrirChamado(c) { this.db.chamados.unshift({ ...c, id: 'c-' + Date.now(), owner: 'demo', email: 'demo@apura.exemplo', status: 'aberto', resposta: '', criado_em: new Date().toISOString() }); }
+  async adminResumo() { return { usuarios: 3, usuarios_ativos_30d: 2, bloqueados: 0, empresas: 5, apuracoes_mes: 4, chamados_abertos: this.db.chamados.filter((c) => c.status === 'aberto').length, st_conferir: (this.db.tabelaST || []).filter((t) => t.conferir).length }; }
+  async adminUsuarios() { return this.db.usuarios; }
+  async adminBloquear(alvo, b) { const u = this.db.usuarios.find((x) => x.id === alvo); if (u) u.bloqueado = b; }
+  async adminChamados() { return this.db.chamados; }
+  async adminResponder(id, resposta, status) { const c = this.db.chamados.find((x) => x.id === id); Object.assign(c, { resposta, status, respondido_em: new Date().toISOString() }); }
+  async adminSalvarAviso(a) { if (a.id) Object.assign(this.db.avisos.find((x) => x.id === a.id), a); else this.db.avisos.unshift({ ...a, id: 'av-' + Date.now(), criado_em: new Date().toISOString() }); }
+  async adminExcluirAviso(id) { this.db.avisos = this.db.avisos.filter((x) => x.id !== id); }
+  async adminSalvarParametro(chave, valor) { const l = await this.parametros(); const p = l.find((x) => x.chave === chave); if (p) p.valor = valor; else l.push({ chave, valor }); }
+  async adminSalvarST(t) { const i = this.db.tabelaST.findIndex((x) => x.id === t.id); if (i >= 0) this.db.tabelaST[i] = { ...this.db.tabelaST[i], ...t }; else this.db.tabelaST.push({ ...t, id: Date.now() }); }
+  async guias(id) { return this.db.guias.filter((g) => g.empresa_id === id); }
+  async transferidas(id) { return this.db.transferidas.filter((t) => t.empresa_id === id && t.status === 'pendente'); }
+  async salvarTransferida(t) { this.db.transferidas.push({ ...t, id: 't-' + Math.random().toString(36).slice(2), status: 'pendente' }); }
+  async marcarTransferida(id, status) { const t = this.db.transferidas.find((x) => x.id === id); if (t) t.status = status; }
+  async registrar(empresaId, modulo, acao, detalhe = {}) {
+    this.db.historico.unshift({ id: Date.now(), empresa_id: empresaId, modulo, acao, detalhe, criado_em: new Date().toISOString() });
+  }
+  async historico(id) { return this.db.historico.filter((x) => !id || x.empresa_id === id); }
+}

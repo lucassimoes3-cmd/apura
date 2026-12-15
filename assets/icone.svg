@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+<title id="title">Ícone apura.</title>
+<rect width="512" height="512" rx="48" fill="#FFFFFF"/>
+<g transform="translate(256 256) scale(1.13) translate(-607.5 -362)">
+<path fill="#22262E" fill-rule="evenodd" d="M447 310C454 263 494 237 555 237C625 237 666 268 666 329V450Q666 467 668 482H612L608 456Q578 487 530 487C472 487 436 461 436 413C436 364 475 341 547 335C577 332 599 332 607 327V321C607 298 589 285 556 285C527 285 509 296 504 318ZM607 372Q589 376 555 379C513 383 495 391 495 411C495 428 509 437 535 437C576 437 607 416 607 385Z"/>
+<rect x="714" y="417" width="65" height="65" fill="#2E7DD7"/>
+</g></svg>

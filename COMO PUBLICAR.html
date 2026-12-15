@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>apura. — Como publicar</title>
+<style>
+body{font-family:Inter,"Segoe UI",system-ui,sans-serif;background:#F7F6F3;color:#22262E;margin:0;line-height:1.6;font-size:15px}
+.w{max-width:820px;margin:0 auto;padding:40px 24px 80px}
+h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}h1 span{color:#2E7DD7}
+.sub{color:#6B7180;margin-bottom:28px}
+h2{font-size:19px;margin:36px 0 12px;padding-top:8px;border-top:1px solid #E7E4DE}
+.step{background:#fff;border:1px solid #E7E4DE;border-radius:12px;padding:16px 20px;margin:12px 0;display:flex;gap:16px}
+.n{width:30px;height:30px;border-radius:50%;background:#22262E;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;font-size:14px}
+.step b{font-weight:650}
+code{background:#EFEEEB;padding:2px 6px;border-radius:5px;font-size:13.5px;word-break:break-all}
+pre{background:#22262E;color:#F7F6F3;padding:14px 16px;border-radius:10px;overflow:auto;font-size:13.5px}
+.warn{background:#FCF4E1;border:1px solid #F1DDAA;color:#6B4A05;border-radius:10px;padding:12px 16px;margin:12px 0}
+.info{background:#EAF2FC;border:1px solid #C9DDF4;color:#24538F;border-radius:10px;padding:12px 16px;margin:12px 0}
+.red{background:#FBEAEA;border:1px solid #F0C9C9;color:#8E2A2A;border-radius:10px;padding:12px 16px;margin:12px 0}
+ul{margin:6px 0;padding-left:20px}
+.path{font-weight:600;color:#2569B8}
+</style></head><body><div class="w">
+<h1>apura<span>.</span> — Como publicar</h1>
+<div class="sub">Entrega 1 · Fundação · leva de 30 a 40 minutos, uma vez só</div>
+
+<div class="info"><b>Visão geral:</b> o apura. usa dois serviços gratuitos. O <b>Supabase</b> guarda os dados e cuida do login (convites, senhas, e-mails). O <b>Netlify</b> deixa o site no ar. Os nomes dos botões nesses painéis podem mudar um pouco com o tempo; se algo estiver diferente, procure pelo termo parecido.</div>
+
+<h2>Parte 1 · Supabase (banco de dados e login)</h2>
+
+<div class="step"><div class="n">1</div><div>Acesse <b>supabase.com</b> e clique em <b>Start your project</b>. Crie a conta com seu e-mail.</div></div>
+
+<div class="step"><div class="n">2</div><div>Clique em <b>New project</b> e preencha:
+<ul><li><b>Name:</b> apura</li>
+<li><b>Database Password:</b> crie uma senha forte e guarde num lugar seguro. <u>Não envie para ninguém</u>, nem para mim.</li>
+<li><b>Region:</b> South America (São Paulo)</li></ul>
+Clique em <b>Create new project</b> e aguarde uns 2 minutos.</div></div>
+
+<div class="step"><div class="n">3</div><div>No menu da esquerda, abra <span class="path">SQL Editor</span> → <b>New query</b>. Abra o arquivo <code>supabase/schema.sql</code> (que está junto deste guia) no Bloco de Notas, copie <b>tudo</b>, cole no editor e clique em <b>Run</b>.<br>
+Deve aparecer <b>“Success. No rows returned”</b>. Esse script cria as tabelas e as regras que garantem que <b>cada usuário só vê os próprios dados</b>.</div></div>
+
+<div class="step"><div class="n">4</div><div>Bloqueie o cadastro público (só entra quem você convidar):<br>
+<span class="path">Authentication</span> → <span class="path">Sign In / Providers</span> (ou <i>Settings</i>) → desligue <b>“Allow new users to sign up”</b>. Mantenha o provedor <b>Email</b> ligado.</div></div>
+
+<div class="step"><div class="n">5</div><div>Pegue os dois dados de conexão em <span class="path">Project Settings</span> → <span class="path">API</span> (ou <i>Data API / API Keys</i>):
+<ul><li><b>Project URL</b>, algo como <code>https://abcdefgh.supabase.co</code></li>
+<li>a chave <b>anon public</b> (em painéis mais novos pode se chamar <b>publishable key</b>)</li></ul>
+<div class="red"><b>Atenção:</b> NÃO use a chave <b>service_role</b> (ou <i>secret</i>). Ela dá acesso total ao banco e nunca deve ficar no site nem ser enviada para ninguém.</div></div></div>
+
+<div class="step"><div class="n">6</div><div>Na pasta do apura., abra <code>js/config.js</code> no Bloco de Notas e cole os dois valores entre as aspas:
+<pre>export const SUPABASE_URL = 'https://abcdefgh.supabase.co';
+export const SUPABASE_ANON_KEY = 'cole-aqui-a-anon-key';</pre>
+Salve o arquivo.</div></div>
+
+<h2>Parte 2 · Netlify (colocar o site no ar)</h2>
+
+<div class="step"><div class="n">7</div><div>Acesse <b>app.netlify.com/drop</b>, crie a conta e <b>arraste a pasta <code>apura</code> inteira</b> para a área indicada. Em segundos o site fica no ar num endereço como <code>https://nome-aleatorio.netlify.app</code>.<br>
+Para um nome melhor: <span class="path">Site configuration</span> → <b>Change site name</b> → por exemplo <code>apura-fiscal</code>.</div></div>
+
+<div class="step"><div class="n">8</div><div>Volte ao Supabase e informe o endereço do site, para que os links de convite e de senha abram no lugar certo:<br>
+<span class="path">Authentication</span> → <span class="path">URL Configuration</span>
+<ul><li><b>Site URL:</b> o endereço do Netlify (ex.: <code>https://apura-fiscal.netlify.app</code>)</li>
+<li><b>Redirect URLs:</b> adicione o mesmo endereço</li></ul></div></div>
+
+<h2>Parte 3 · Convidar as pessoas</h2>
+
+<div class="step"><div class="n">9</div><div><b>Convide você mesmo primeiro.</b> No Supabase: <span class="path">Authentication</span> → <span class="path">Users</span> → <b>Add user</b> → <b>Send invitation</b> → digite o e-mail.<br>
+A pessoa recebe um e-mail, clica no link, define o nome e a senha e já entra no apura.</div></div>
+
+<div class="step"><div class="n">10</div><div><i>(Opcional, recomendado)</i> Deixe o e-mail do convite em português: <span class="path">Authentication</span> → <span class="path">Emails</span> → <b>Invite user</b>. Sugestão:
+<pre>Assunto: Você foi convidado para o apura.
+
+&lt;h2&gt;Seu acesso ao apura.&lt;/h2&gt;
+&lt;p&gt;Você recebeu um convite para usar o apura.&lt;/p&gt;
+&lt;p&gt;&lt;a href="{{ .ConfirmationURL }}"&gt;Clique aqui para criar sua senha&lt;/a&gt;&lt;/p&gt;</pre>
+Faça o mesmo em <b>Reset password</b> (assunto “Criar nova senha no apura.”).</div></div>
+
+<h2>Bom saber</h2>
+<div class="warn"><b>E-mails:</b> o serviço de e-mail padrão do Supabase tem um limite baixo de envios por hora. Para 4 pessoas costuma bastar. Se um convite não chegar, confira a caixa de spam, espere um pouco e reenvie. Se precisar de mais, dá para ligar um e-mail próprio (SMTP) em <span class="path">Authentication → Emails → SMTP Settings</span>.</div>
+<div class="warn"><b>Projeto parado:</b> no plano gratuito, o Supabase pode pausar o projeto depois de um período sem uso. Se o login parar de funcionar, entre no painel do Supabase e clique em <b>Restore</b>.</div>
+<div class="info"><b>Privacidade:</b> no apura., cada usuário só vê as próprias empresas, e isso é garantido pelo banco. Já no <b>painel do Supabase</b>, quem é administrador do projeto (você) consegue ver as tabelas. Não compartilhe o acesso ao painel.</div>
+<div class="info"><b>Atualizações:</b> quando chegar uma nova entrega, abra o site no Netlify → <span class="path">Deploys</span> e arraste a pasta nova. <b>Mantenha o seu <code>js/config.js</code></b> (copie ele para a pasta nova antes de arrastar).</div>
+<div class="info"><b>Modo demonstração:</b> funciona mesmo antes de configurar o Supabase. Use para mostrar o sistema sem expor dados reais.</div>
+</div></body></html>

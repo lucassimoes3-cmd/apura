@@ -1,0 +1,250 @@
+// apura. — módulo NFS-e (padrão nacional): prestadas e tomadas, alertas, resumo para guias e base para a EFD-Reinf
+import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, compSoma, confirmar } from '../ui.js';
+import { textoDoPdf, lerZip } from '../fiscal/leitura.js';
+import { lerXmlNfse, lerDanfse, alertas, resumoGuias, csrfDe, totalRet } from '../fiscal/nfse.js';
+import { abrirModal } from './fronteira.js';
+import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
+import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
+import { conferirEmpresa, guardarImportacao, retomarImportacao } from './conferencia.js';
+import { varredura, linhasReinf, NATUREZAS, TABELA_SERVICOS } from '../fiscal/retencoes.js';
+// descrição curta do serviço (a completa fica no título, ao passar o mouse)
+const SERV_EXTRA = { '14.09': 'Alfaiataria e costura', '14.14': 'Guindaste e içamento', '14.05': 'Restauração e acabamento de objetos', '14.13': 'Carpintaria e serralheria', '7.03': 'Projetos de engenharia', '11.01': 'Guarda e estacionamento de veículos', '16.01': 'Transporte municipal', '25.01': 'Funerais' };
+function servCurto(x) {
+  const t = TABELA_SERVICOS[x.subitem]?.nome || SERV_EXTRA[x.subitem];
+  if (t) return t;
+  const base = String(x.servico || x.descricao || '').split(/[,;.(]/)[0].trim();
+  return base.length > 48 ? base.slice(0, 46).trim() + '…' : base;
+}
+
+const ESTADOS = {};
+
+function linhasPdf(paginas) {
+  const out = [];
+  for (const its of paginas) {
+    const rows = [];
+    for (const it of [...its].sort((a, b) => b.y - a.y)) { const r = rows.find((q) => Math.abs(q.y - it.y) <= 2); if (r) r.its.push(it); else rows.push({ y: it.y, its: [it] }); }
+    for (const r of rows) out.push(r.its.sort((a, b) => a.x - b.x).map((i) => i.s).join(' | '));
+  }
+  return out;
+}
+
+export async function viewNfse({ S, abrir: abrirEmp }) {
+  const store = S.store; const emp = S.empresa;
+  const k = `${emp.id}|${S.comp}`;
+  const F = ESTADOS[k] || (ESTADOS[k] = { aba: 'tomada', notas: [], erros: [], filtro: 'todas' });
+  const travada = (emp.travas || []).includes(S.comp);
+  // o resumo salvo guarda as notas: ao voltar, elas aparecem de novo
+  if (!F.carregado) {
+    F.carregado = true;
+    const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'nfse' && !a.resultado?.semMovimento);
+    if (salvo) { F.apId = salvo.id; F.salvoEm = salvo.atualizado_em; if (!F.notas.length && salvo.dados.notas?.length) { F.notas = salvo.dados.notas; F.aba = F.notas.some((x) => x.tipo === 'tomada') ? 'tomada' : 'prestada'; } }
+  }
+  const raiz = h('div');
+  const redesenha = () => raiz.replaceChildren(...tela().filter(Boolean));
+  const tipoDe = (x) => (x.prest.cnpj === emp.cnpj ? 'prestada' : x.toma.cnpj === emp.cnpj ? 'tomada' : (x.prest.cnpj.slice(0, 8) === emp.cnpj.slice(0, 8) ? 'prestada' : 'tomada'));
+  const daAba = () => F.notas.filter((x) => x.tipo === F.aba);
+
+  function tela() {
+    const nT = F.notas.filter((x) => x.tipo === 'tomada').length, nP = F.notas.filter((x) => x.tipo === 'prestada').length;
+    const nV = varredura(F.notas).length;
+    const aba = (k2, t) => h('button', { class: F.aba === k2 ? 'on' : '', id: 'nf-' + k2, onclick: () => { F.aba = k2; redesenha(); } }, t);
+    const cab = h('div', { class: 'head' }, h('div', null, h('h1', null, 'NFS-e · ' + compLonga(S.comp)), h('div', { class: 'sub' }, 'Notas de serviço do padrão nacional: ISS, retenções federais e IBS/CBS.',
+      F.salvoEm ? h('span', { class: 'small', style: { marginLeft: '10px', color: 'var(--mut2)' } }, 'Resumo salvo em ' + new Date(F.salvoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : null)),
+      h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+        F.notas.length && !travada ? h('button', { class: 'btn ghost sm', id: 'nf-recomecar', title: 'Descartar as notas importadas e começar de novo', onclick: recomecar }, '↺ Recomeçar') : null,
+        h('div', { class: 'seg' }, aba('tomada', `Tomadas (${nT})`), aba('prestada', `Prestadas (${nP})`), aba('varredura', nV ? `Varredura (${nV})` : 'Varredura'), aba('reinf', 'EFD-Reinf'))));
+    if (F.aba === 'varredura' || F.aba === 'reinf') return [cab, F.aba === 'varredura' ? telaVarredura() : telaReinf()];
+    const inp = h('input', { type: 'file', multiple: true, accept: '.xml,.pdf,.zip', style: { display: 'none' }, onchange: () => importar(inp.files) });
+    const drop = travada ? h('div', { class: 'msg info slim' }, h('b', null, 'Competência fechada. '), 'Para importar notas, destrave no Resumo da empresa.') : h('div', { class: 'drop slim2 so-pc', tabindex: '0', onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
+      ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); importar(e.dataTransfer.files); } },
+    h('b', null, 'Arraste os XMLs (ou PDFs da DANFSe) das notas de serviço'), h('div', { class: 'small muted' }, 'Prestadas e tomadas juntas: o sistema separa pelo CNPJ. ZIP também vale.'), inp);
+    const lst = daAba();
+    const erros = F.erros.length ? h('details', { class: 'small', style: { margin: '8px 0' } }, h('summary', { style: { color: 'var(--red)', cursor: 'pointer' } }, `${F.erros.length} arquivo(s) não lido(s)`), ...F.erros.map((e) => h('div', { class: 'muted' }, e))) : null;
+    if (!lst.length) return [cab, drop, erros, h('div', { class: 'card allok', style: { marginTop: '14px' } }, F.notas.length ? `Nenhuma nota ${F.aba} importada.` : 'Importe as notas para ver ISS, retenções e alertas.')];
+    return [cab, drop, erros, tabela(lst), resumo(lst),
+      h('div', { class: 'acts-end sticky' }, h('button', { class: 'btn ghost', onclick: excel }, 'Excel (notas e guias)'),
+        F.apId && F.notas.some((x) => x.tipo === 'tomada') ? h('button', { class: 'btn ghost so-pc', id: 'nf-lembrar', title: 'Cadastrar as guias deste mês como atividades recorrentes', onclick: lembrarTodoMes }, 'Lembrar todo mês') : null,
+        travada ? null : h('button', { class: 'btn primary so-pc', id: 'nf-salvar', disabled: !!F.salvando, onclick: salvarResumo }, F.salvando ? 'Salvando…' : F.apId ? 'Atualizar resumo do mês' : 'Salvar resumo do mês'))];
+  }
+
+  async function importar(files) {
+    const fila = Array.from(files).map((f) => ({ nome: f.name, obter: () => f.arrayBuffer().then((b) => new Uint8Array(b)) }));
+    let lidas = 0; const novas = [];
+    while (fila.length) {
+      const f = fila.shift();
+      try {
+        const bytes = await f.obter(); const ext = f.nome.toLowerCase().split('.').pop();
+        let x;
+        if (ext === 'zip') { (await lerZip(bytes)).forEach((z) => fila.push({ nome: z.nome, obter: async () => z.bytes })); continue; }
+        if (ext === 'xml') x = lerXmlNfse(new TextDecoder('utf-8').decode(bytes), f.nome);
+        else if (ext === 'pdf') x = lerDanfse(linhasPdf(await textoDoPdf(bytes)), f.nome);
+        else throw new Error('Formato não suportado');
+        if (F.notas.some((y) => y.chave === x.chave) || novas.some((y) => y.chave === x.chave)) continue;
+        novas.push(x);
+      } catch (e) { F.erros.push(`${f.nome}: ${e.message}`); }
+    }
+    // conferência pelo CNPJ: a empresa precisa ser a prestadora ou a tomadora
+    const fora = new Map();
+    for (const x of novas) if (x.prest.cnpj !== emp.cnpj && x.toma.cnpj !== emp.cnpj) { const c = x.toma.cnpj || x.prest.cnpj; fora.set(c, (fora.get(c) || 0) + 1); }
+    const esc = await conferirEmpresa({ S, emp, itens: [...fora.entries()].map(([c, q]) => ({ tipo: 'cnpj', valor: c, oque: `${q} nota(s) com este tomador` })), abrir: (id) => abrirEmp?.(id, 'nfse') });
+    if (esc === 'cancelar') { toast('Importação cancelada.'); redesenha(); return; }
+    if (esc === 'trocou') { guardarImportacao('nfse', files); return; }
+    for (const x of novas) { x.tipo = tipoDe(x); F.notas.push(x); lidas++; }
+    const t = F.notas.filter((x) => x.tipo === 'tomada').length, p = F.notas.length - t;
+    if (lidas) F.aba = t || !p ? 'tomada' : 'prestada';
+    redesenha(); toast(`${lidas} nota(s) lida(s).`);
+  }
+
+  const alertasDe = (x) => alertas(x, { tipo: x.tipo, comp: S.comp });
+  function bolinha(x) {
+    const A = alertasDe(x); const at = A.filter((a) => a.nivel === 'atencao');
+    const cor = at.length ? 'amber' : 'green';
+    const resumoTxt = [`NFS-e ${x.numero} · ${fmtMoeda(x.vServ)}`, `ISS ${fmtMoeda(x.vISS)}${x.issRetido ? ' (retido)' : ''} · incidência: ${x.locIncid.nome || '—'}`,
+      `Retenções federais: ${fmtMoeda(csrfDe(x) + x.irrf + x.inss)}`, ...(at.length ? at.map((a) => '⚠ ' + a.titulo) : ['Sem alertas'])].join('\n');
+    return h('span', { class: 'dot ' + cor, title: resumoTxt });
+  }
+  function tabela(lst) {
+    const outro = F.aba === 'tomada' ? 'prest' : 'toma';
+    return h('div', { class: 'tcard', style: { marginTop: '14px' } }, h('table', { class: 'tbl res', 'data-ord': 'nfse-notas' },
+      h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Nº'), h('th', null, F.aba === 'tomada' ? 'Prestador' : 'Tomador'), h('th', null, 'Serviço'), h('th', null, 'Compet.'),
+        h('th', { class: 'r' }, 'Valor'), h('th', { class: 'r' }, 'ISS'), h('th', { class: 'r' }, 'Ret. federais'), h('th', { class: 'r' }, 'Líquido'))),
+      h('tbody', null, ...lst.sort((a, b) => (a.competencia || '').localeCompare(b.competencia || '') || Number(a.numero) - Number(b.numero)).map((x) => h('tr', { class: 'clic', onclick: () => detalhe(x) },
+        h('td', null, bolinha(x)), h('td', { class: 'num' }, h('b', null, x.numero)),
+        h('td', null, h('div', { class: 'pn' }, x[outro].nome || fmtCNPJ(x[outro].cnpj)), h('div', { class: 'small muted' }, x.prest.sn && F.aba === 'tomada' ? `${x.prest.mun || ''} · ${x.prest.sn}` : '')),
+        h('td', null, h('div', { class: 'pn', style: { maxWidth: '260px' }, title: x.servico || x.descricao || '' }, `${x.subitem} · ${servCurto(x)}`)),
+        h('td', { class: 'num' }, x.competencia ? `${x.competencia.slice(5, 7)}/${x.competencia.slice(0, 4)}` : '—'),
+        h('td', { class: 'r num' }, fmtMoeda(x.vServ)), h('td', { class: 'r num' }, fmtMoeda(x.vISS), x.issRetido ? h('div', { class: 'small', style: { color: 'var(--blue)' } }, 'retido') : null),
+        h('td', { class: 'r num' }, fmtMoeda(r2(csrfDe(x) + x.irrf + x.inss))), h('td', { class: 'r num' }, fmtMoeda(x.vLiq || x.vServ - totalRet(x))))))));
+  }
+  function detalhe(x) {
+    const A = alertasDe(x);
+    const kv = (k2, v) => h('div', { class: 'kv' }, h('span', null, k2), h('b', null, v));
+    abrirModal(`NFS-e ${x.numero} · ${F.aba === 'tomada' ? x.prest.nome : x.toma.nome}`, [
+      ...A.map((a) => h('div', { class: 'msg slim ' + (a.nivel === 'atencao' ? 'warn' : 'info') }, h('b', null, a.titulo + ': '), a.texto, h('div', { class: 'small', style: { marginTop: '3px', opacity: '.8' } }, a.base))),
+      h('div', { class: 'pgrid', style: { marginTop: '6px' } },
+        h('div', null, kv('Prestador', `${x.prest.nome} · ${fmtCNPJ(x.prest.cnpj)}`), kv('Município do prestador', x.prest.mun || '—'), kv('Simples Nacional', x.prest.sn || '—'),
+          kv('Tomador', `${x.toma.nome} · ${fmtCNPJ(x.toma.cnpj)}`), kv('Competência', fmtData(x.competencia)), kv('Emissão', fmtData(x.emissao))),
+        h('div', null, kv('Serviço', `${x.cTribNac} · ${x.servico}`), kv('Local da prestação', x.locPrest.nome || '—'), kv('Incidência do ISS', `${x.locIncid.nome || '—'} · ${x.tribISS}`),
+          kv('Valor / Base', `${fmtMoeda(x.vServ)} / ${fmtMoeda(x.vBC)}`), kv('ISS', `${fmtMoeda(x.vISS)} (${x.aliq || 0}%) · ${x.issRetido ? 'retido' : 'não retido'}`),
+          kv('IRRF · INSS · PIS/COFINS/CSLL', `${fmtMoeda(x.irrf)} · ${fmtMoeda(x.inss)} · ${fmtMoeda(csrfDe(x))}`), kv('Líquido', fmtMoeda(x.vLiq)),
+          x.ibscbs ? kv('IBS / CBS', `${fmtMoeda(x.ibscbs.ibs)} / ${fmtMoeda(x.ibscbs.cbs)}`) : null)),
+      x.descricao ? h('div', { class: 'small muted', style: { marginTop: '10px' } }, x.descricao) : null,
+      h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'Chave: ' + x.chave)], [], true);
+  }
+  function resumo(lst) {
+    const R = resumoGuias(lst, F.aba);
+    const venc = (() => { const [a, m] = compSoma(S.comp, 1).split('-'); return `20/${m}/${a}`; })();
+    const cp = (v) => h('button', { class: 'cp', onclick: async () => { try { await navigator.clipboard.writeText(v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })); toast('Copiado.'); } catch { toast('Não foi possível copiar.'); } } }, 'copiar');
+    const lin = (t, v, sub) => h('div', { class: 'kv' }, h('span', null, t, sub ? h('span', { class: 'small muted' }, ' · ' + sub) : null), h('span', null, h('b', { class: 'num' }, fmtMoeda(v)), ' ', v ? cp(v) : null));
+    return h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', null, F.aba === 'tomada' ? 'Resumo para as guias (retenções que você fez)' : 'Resumo para as guias (ISS próprio)'),
+      h('div', { class: 'pgrid' },
+        h('div', null, h('div', { class: 'lbl' }, F.aba === 'tomada' ? 'ISS retido, por município' : 'ISS a recolher, por município'),
+          ...(R.iss.length ? R.iss.map((i) => lin(i.mun || '—', i.v)) : [h('div', { class: 'small muted' }, 'Nenhum.')])),
+        F.aba === 'tomada' ? h('div', null, h('div', { class: 'lbl' }, 'Federais'),
+          lin('DARF 5952 · PIS/COFINS/CSLL', R.csrf, 'vence ' + venc), lin('DARF 1708 · IRRF', R.irrf, 'vence ' + venc), lin('INSS retido', R.inss, 'pela DCTFWeb (EFD-Reinf R-2010)'),
+          h('div', { class: 'small muted', style: { marginTop: '4px' } }, emp.iss_dia ? `ISS retido vence no dia ${emp.iss_dia} do mês seguinte (Perfil da empresa).` : 'Informe o dia de vencimento do ISS retido no Perfil da empresa.'),
+          h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'Retenções de até R$ 10,00 ficam fora do DARF (dispensadas).'))
+          : h('div', null, h('div', { class: 'lbl' }, 'Retenções sofridas (para compensar)'), lin('PIS/COFINS/CSLL', R.csrf), lin('IRRF', R.irrf), lin('INSS', R.inss))));
+  }
+  function excel() {
+    const cols = [{ titulo: 'Tipo', largura: 9 }, { titulo: 'Nº', largura: 8 }, { titulo: 'Competência', largura: 11 }, { titulo: 'Prestador', largura: 30 }, { titulo: 'CNPJ prestador', largura: 19 }, { titulo: 'Tomador', largura: 30 },
+      { titulo: 'Subitem', largura: 8 }, { titulo: 'Incidência ISS', largura: 16 }, { titulo: 'Valor', tipo: 'moeda' }, { titulo: 'ISS', tipo: 'moeda' }, { titulo: 'ISS retido?', largura: 9 },
+      { titulo: 'IRRF', tipo: 'moeda' }, { titulo: 'INSS', tipo: 'moeda' }, { titulo: 'PIS/COFINS/CSLL', tipo: 'moeda' }, { titulo: 'Total retido', tipo: 'moeda' }, { titulo: 'Líquido', tipo: 'moeda' }, { titulo: 'Alertas', largura: 40 }];
+    const linhas = F.notas.map((x) => [x.tipo === 'tomada' ? 'Tomada' : 'Prestada', x.numero, fmtData(x.competencia), x.prest.nome, fmtCNPJ(x.prest.cnpj), x.toma.nome, x.subitem, x.locIncid.nome, x.vServ, x.vISS, x.issRetido ? 'Sim' : 'Não',
+      x.irrf, x.inss, csrfDe(x), { f: 'IF(K{L}="Sim",J{L},0)+L{L}+M{L}+N{L}', v: totalRet(x) }, x.vLiq, alertasDe(x).filter((a) => a.nivel === 'atencao').map((a) => a.titulo).join('; ')]);
+    const n = linhas.length; if (n) linhas.push(['Total', '', '', '', '', '', '', '', ...['I', 'J'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'total' })), '', ...['L', 'M', 'N', 'O', 'P'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'total' })), '']);
+    baixar(gerarXlsx([
+      { nome: 'Notas', titulo: `NFS-e ${compBarra(S.comp)} · ${emp.razao}`, colunas: cols, linhas },
+    ], 'apura.'), `NFS-e ${compBarra(S.comp).replace('/', '-')} ${emp.razao.slice(0, 30)}.xlsx`.replace(/[^\p{L}\p{N} ._-]/gu, ''));
+  }
+  // ---------------------------------------------------------------- varredura: deveria ter retido
+  function telaVarredura() {
+    const lst = varredura(F.notas);
+    const tom = F.notas.filter((x) => x.tipo === 'tomada').length;
+    if (!tom) return h('div', { class: 'card allok' }, 'Importe as notas tomadas para a varredura.');
+    if (!lst.length) return h('div', null, h('div', { class: 'card allok' }, h('div', { class: 'big' }, '✓'), h('b', { style: { color: 'var(--txt)' } }, `Nenhuma retenção faltando nas ${tom} notas tomadas`),
+      h('div', { class: 'small', style: { marginTop: '6px' } }, 'A varredura usa o código do serviço (LC 116), o regime do prestador e os limites de dispensa.')));
+    const tot = (t) => r2(lst.reduce((s2, r) => s2 + r.falta.filter((f) => f.trib === t).reduce((a, f) => a + f.valor, 0), 0));
+    return h('div', null,
+      h('div', { class: 'msg warn slim' }, h('b', null, `${lst.length} nota(s) deveriam ter retenção. `), 'Sugestão pelo código do serviço: confira o contrato, o regime do prestador e a lei do município.'),
+      h('div', { class: 'kpis' }, ...['IRRF', 'PIS/COFINS/CSLL', 'INSS', 'ISS'].map((t) => h('div', { class: 'kpi ' + (tot(t) ? 'amber' : '') }, h('div', { class: 'small muted' }, t + ' não retido'), h('div', { class: 'v num' }, fmtMoeda(tot(t)))))),
+      h('div', { class: 'tcard' }, h('table', { class: 'tbl res', 'data-ord': 'nfse-ret' }, h('thead', null, h('tr', null, h('th', null, 'Nº'), h('th', null, 'Prestador'), h('th', null, 'Serviço'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Deveria reter'), h('th', { class: 'r' }, 'Valor esperado'), h('th', null, 'Fundamento'))),
+        h('tbody', null, ...lst.flatMap(({ x, falta }) => falta.map((f, i) => h('tr', { class: i ? 'cont' : null },
+          h('td', { class: 'num' }, i ? '' : h('b', null, x.numero)), h('td', null, i ? '' : h('div', { class: 'pn' }, x.prest.nome), i ? null : h('div', { class: 'small muted' }, x.prest.sn || '')),
+          h('td', null, i ? '' : h('div', { class: 'pn', style: { maxWidth: '200px' } }, `${x.subitem} · ${TABELA_SERVICOS[x.subitem]?.nome || x.servico}`)), h('td', { class: 'r num' }, i ? '' : fmtMoeda(x.vServ)),
+          h('td', null, h('span', { class: 'pill amber' }, f.trib), f.aliq ? h('span', { class: 'small muted' }, ` ${String(f.aliq).replace('.', ',')}%`) : null),
+          h('td', { class: 'r num' }, h('b', null, fmtMoeda(f.valor)), ' ', btnCp(f.valor)), h('td', { class: 'small muted' }, f.base))))))));
+  }
+  // ---------------------------------------------------------------- EFD-Reinf (sem Excel: copiar campo a campo)
+  function telaReinf() {
+    const { r2010, r4020 } = linhasReinf(F.notas);
+    const [a, m] = compSoma(S.comp, 1).split('-');
+    const bloco = (titulo, sub, linhas, vazio) => h('div', { class: 'card', style: { marginBottom: '14px' } }, h('h3', null, titulo), h('div', { class: 'small muted', style: { margin: '-8px 0 12px' } }, sub),
+      linhas.length ? h('div', null, ...linhas) : h('div', { class: 'small muted' }, vazio));
+    const lin = (k2, v, cp = v) => h('div', { class: 'lin' }, h('span', { class: 'k' }, k2), h('span', { class: 'v num' }, v), cp !== null ? btnCp(cp) : h('span'));
+    return h('div', null,
+      h('div', { class: 'msg info slim' }, h('b', null, 'Prazo: '), `transmita a EFD-Reinf até 15/${m}/${a} (dia 15 do mês seguinte). Os DARFs 5952 e 1708 vencem no último dia útil do 2º decêndio (por volta de 20/${m}/${a}). No R-4020, o período é o mês do pagamento ao prestador.`),
+      bloco('R-2010 · Serviços tomados com cessão de mão de obra (INSS retido)', 'Um evento por prestador (CNPJ) no período.', r2010.map((r) => h('div', { class: 'rev' },
+        h('div', { class: 'lin', style: { fontSize: '12.5px' } }, h('b', null, r.nome), h('span', { class: 'small muted', style: { flex: 1 } }, ` · NFS-e ${r.numero}`)),
+        lin('CNPJ do prestador', fmtCNPJ(r.cnpj), r.cnpj), lin('Nº / emissão', `${r.numero} · ${fmtData(r.emissao)}`, r.numero), lin('Valor bruto', fmtMoeda(r.bruto), semR(r.bruto)), lin('Base de cálculo', fmtMoeda(r.base), semR(r.base)), lin('INSS retido (11%)', fmtMoeda(r.inss), semR(r.inss)))),
+      'Nenhuma nota tomada com INSS retido.'),
+      bloco('R-4020 · Pagamentos a pessoa jurídica (IRRF e PIS/COFINS/CSLL)', 'Natureza do rendimento sugerida pelo código do serviço (Tabela 01 da EFD-Reinf). Confira antes de informar.', r4020.map((r) => h('div', { class: 'rev' },
+        h('div', { class: 'lin', style: { fontSize: '12.5px' } }, h('b', null, r.nome), h('span', { class: 'small muted', style: { flex: 1 } }, ` · NFS-e ${r.numero} · serviço ${r.subitem}`)),
+        lin('CNPJ do beneficiário', fmtCNPJ(r.cnpj), r.cnpj), lin('Natureza do rendimento', r.nat ? `${r.nat} · ${r.natNome}` : 'confira na Tabela 01', r.nat || null), lin('Valor do rendimento', fmtMoeda(r.rendimento), semR(r.rendimento)),
+        r.irrf ? lin('IRRF · DARF 1708 (Reinf 170806)', fmtMoeda(r.irrf), semR(r.irrf)) : null, r.csrf ? lin('PIS/COFINS/CSLL · DARF 5952 (Reinf 595207)', fmtMoeda(r.csrf), semR(r.csrf)) : null)),
+      'Nenhuma nota tomada com IRRF ou PIS/COFINS/CSLL retidos.'));
+  }
+  const semR = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const btnCp = (v) => h('button', { class: 'cp', title: 'Copiar', onclick: async (e) => { e.stopPropagation(); const t = typeof v === 'number' ? semR(v) : String(v); try { await navigator.clipboard.writeText(t); toast('Copiado.'); } catch { toast('Não foi possível copiar.'); } } }, 'copiar');
+  // ---------------------------------------------------------------- salvar o resumo do mês (entra nas Pendências e no fechamento)
+  function vencDarf() { const [a, m] = compSoma(S.comp, 1).split('-').map(Number); const d = new Date(a, m - 1, 20); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); }
+  function vencIss() { if (!emp.iss_dia) return null; const [a, m] = compSoma(S.comp, 1).split('-').map(Number); const ult = new Date(a, m, 0).getDate(); return `${a}-${String(m).padStart(2, '0')}-${String(Math.min(emp.iss_dia, ult)).padStart(2, '0')}`; }
+  // descarta as notas importadas nesta tela (o resumo já salvo e as guias continuam até você salvar de novo)
+  async function recomecar() {
+    if (!await confirmar({ titulo: `Recomeçar a NFS-e de ${compLonga(S.comp)}?`, texto: F.apId ? 'As notas importadas nesta tela serão descartadas. O resumo já salvo e as guias continuam como estão até você salvar um resumo novo.' : 'As notas importadas nesta tela serão descartadas.', ok: 'Recomeçar', cancelar: 'Cancelar' })) return;
+    F.notas = []; F.erros = []; F.aba = 'tomada'; redesenha(); toast('Pronto: importe as notas de novo.');
+  }
+  async function salvarResumo() {
+    if (F.salvando) return; F.salvando = true; redesenha();
+    try {
+      const tom = F.notas.filter((x) => x.tipo === 'tomada'); const R = resumoGuias(tom, 'tomada');
+      const issRet = r2(R.iss.reduce((t, i) => t + i.v, 0));
+      const prest = F.notas.filter((x) => x.tipo !== 'tomada');
+      const resultado = { valorPrestadas: r2(prest.reduce((t, x) => t + (x.vServ || 0), 0)), valorTomadas: r2(tom.reduce((t, x) => t + (x.vServ || 0), 0)), tomadas: tom.length, prestadas: F.notas.length - tom.length, issRetido: issRet, csrf: R.csrf, irrf: R.irrf, inss: R.inss, varredura: varredura(F.notas).length };
+      resultado.demo = { titulo: 'NFS-e', kpis: [{ rotulo: 'Serviços prestados', valor: Math.round(resultado.valorPrestadas * 100), destaque: true }, { rotulo: 'Serviços tomados', valor: Math.round(resultado.valorTomadas * 100) }, { rotulo: 'ISS retido', valor: Math.round(issRet * 100) }, { rotulo: 'Notas', valor: F.notas.length, tipo: 'num' }], grafico: { titulo: 'Retenções', itens: [{ rotulo: 'ISS retido', valor: Math.round(issRet * 100) }, { rotulo: 'CSRF', valor: Math.round((R.csrf?.reduce ? R.csrf.reduce((t, i) => t + (i.v || 0), 0) : 0) * 100) }, { rotulo: 'IRRF', valor: Math.round((R.irrf?.reduce ? R.irrf.reduce((t, i) => t + (i.v || 0), 0) : 0) * 100) }] }, eventos: [{ texto: `${F.notas.length} nota(s) conferida(s); ${varredura(F.notas).length} alerta(s) de retenção`, quando: new Date().toISOString() }] };
+      const ap = await store.salvarApuracao({ id: F.apId, empresa_id: emp.id, competencia: S.comp + '-01', modo: 'manual', status: 'concluida', dados: { modulo: 'nfse', notas: F.notas }, resultado });
+      F.apId = ap.id; F.salvoEm = new Date().toISOString();
+      // guias a pagar (DARF 5952, DARF 1708 e ISS retido por município): uma por código na competência
+      const quero = guiasDoMes(R);
+      const atuais = (await store.guias(emp.id)).filter((g) => g.modulo === 'nfse' && g.competencia === S.comp + '-01');
+      for (const g of atuais) if (!quero.some((q) => q.receita === g.receita) && g.status !== 'concluida') await store.excluirGuia(g.id);
+      for (const q of quero) { const g = atuais.find((x) => x.receita === q.receita);
+        await store.salvarGuia({ id: g?.id, empresa_id: emp.id, modulo: 'nfse', receita: q.receita, receita_descricao: q.receita_descricao, competencia: S.comp + '-01', numero: '', vencimento: q.venc, valor_cobrado: 0, valor_calculado: q.valor, valor_contestavel: 0, status: g?.status === 'concluida' && Math.abs(Number(g.valor_calculado) - q.valor) < 0.01 ? 'concluida' : 'aberta', apuracao_id: ap.id }); }
+      await store.registrar(emp.id, 'nfse', 'Resumo da NFS-e salvo', { texto: `${tom.length} tomada(s) · ISS retido ${fmtMoeda(issRet)} · federais ${fmtMoeda(r2(R.csrf + R.irrf))}` });
+      toast(quero.length ? `Resumo salvo · ${quero.length} guia(s) nas Pendências.` : 'Resumo salvo.');
+      F.salvando = false; redesenha();
+      // atividades ligadas a estas guias: marcam feitas no mês; as que ainda não existem, pergunta se cadastra como recorrentes
+      if (quero.length) {
+        await marcarVinculadas({ store, S, emp, modulo: 'nfse', receitas: quero.map((q) => q.receita) });
+        await perguntarRecorrente({ store, S, emp, modulo: 'nfse', itens: quero.map(itemRec) });
+      }
+    } catch (e) { toast('Não foi possível salvar: ' + e.message); } finally { F.salvando = false; redesenha(); }
+  }
+  function guiasDoMes(R) {
+    const quero = [];
+    if (R.csrf > 0) quero.push({ receita: '5952', receita_descricao: 'DARF 5952 · PIS/COFINS/CSLL retidos', valor: R.csrf, venc: vencDarf() });
+    if (R.irrf > 0) quero.push({ receita: '1708', receita_descricao: 'DARF 1708 · IRRF retido', valor: R.irrf, venc: vencDarf() });
+    for (const i of R.iss) if (i.v > 0) quero.push({ receita: 'ISS ' + (i.mun || '').slice(0, 40), receita_descricao: `ISS retido · ${i.mun || 'município'}`, valor: i.v, venc: vencIss() });
+    return quero;
+  }
+  const itemRec = (q) => ({ receita: q.receita, titulo: q.receita_descricao.replace(' · ', ' – '), venc: q.venc, dia: /^ISS /.test(q.receita) ? emp.iss_dia || null : 20 }); // DARF: dia 20, antecipa se cair no fim de semana
+  function lembrarTodoMes() {
+    const quero = guiasDoMes(resumoGuias(F.notas.filter((x) => x.tipo === 'tomada'), 'tomada'));
+    if (!quero.length) { toast('Nenhuma guia de imposto retido neste mês.'); return; }
+    perguntarRecorrente({ store, S, emp, modulo: 'nfse', itens: quero.map(itemRec), forcar: true });
+  }
+  const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
+  redesenha();
+  const pend = retomarImportacao('nfse'); if (pend) setTimeout(() => importar(pend), 50);
+  return raiz;
+}

@@ -1,0 +1,214 @@
+// apura. — formulário de cadastro/edição da empresa
+import { SEGMENTOS, segmento, perguntasDe, PRAZOS, regimeDe } from '../fiscal/biblioteca.js';
+import { h, soDigitos, fmtCNPJ, cnpjValido, toast, confirmar } from '../ui.js';
+import { textoDoPdf } from '../fiscal/leitura.js';
+import { lerCartaoCnpj } from '../fiscal/documentos.js';
+
+const TIPOS = [['industria', 'Indústria'], ['comercio', 'Comércio'], ['servicos', 'Serviços']];
+const REGIMES = ['Lucro Real', 'Lucro Presumido', 'Simples Nacional', 'Outro'];
+const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
+
+export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, regimes, abrirRegime, escritorios = [], escritorioPadrao = null, depto = 'fiscal' }) {
+  const e = {
+    razao: '', estabelecimento: '', cnpj: '', ie: '', uf: 'PB', regime: 'Lucro Real', tipos: [],
+    sobre: '', insumos: '', embalagens: '', revenda: '', regime_especial: false, regime_especial_obs: '',
+    credito_imobilizado: 'integral', cnae: '', iss_dia: null, escritorio_id: escritorioPadrao, ...(empresa || {}),
+  };
+  e.perfil_fiscal = { ...(e.perfil_fiscal || {}) };
+  if (!Array.isArray(e.departamentos)) e.departamentos = [];
+  for (const k of ['compartilhada', 'meuEscritorio']) delete e[k];
+  const novo = !empresa;
+
+  const campo = (rotulo, el, opcional) => h('div', { class: 'field' },
+    h('label', { class: 'lbl' }, rotulo, opcional ? h('span', { class: 'opt' }, ' · opcional') : null), el);
+  const inp = (k, ph, extra = {}) => h('input', { class: 'input', value: e[k] ?? '', placeholder: ph || '', oninput: (ev) => { e[k] = ev.target.value; }, ...extra });
+  const area = (k, ph, rows = 3) => { const t = h('textarea', { class: 'input', rows, placeholder: ph, oninput: (ev) => { e[k] = ev.target.value; } }); t.value = e[k] || ''; return t; };
+  const sobreTa = area('sobre', 'Descreva em poucas linhas o que a empresa faz: o que produz, o que revende e o que compra para uso próprio.');
+
+  // CNPJ com máscara
+  const erroCnpj = h('div', { class: 'ferr hide' });
+  const cnpjIn = h('input', { class: 'input num', value: fmtCNPJ(e.cnpj), placeholder: '00.000.000/0000-00', inputmode: 'numeric', maxlength: 18,
+    oninput: (ev) => { const d = soDigitos(ev.target.value).slice(0, 14); e.cnpj = d; ev.target.value = fmtCNPJ(d); cnpjIn.classList.remove('err'); erroCnpj.classList.add('hide'); } });
+  const razaoIn = inp('razao', 'Razão social');
+  const estIn = inp('estabelecimento', 'Ex.: Matriz, Filial 02');
+  const cnaeIn = inp('cnae', '0000-0/00', { maxlength: 9, oninput: (ev) => { const d = soDigitos(ev.target.value).slice(0, 7); e.cnae = d.length > 5 ? `${d.slice(0, 4)}-${d.slice(4, 5)}/${d.slice(5)}` : d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d; ev.target.value = e.cnae; } });
+  const ufSel = h('select', { class: 'input', onchange: (ev) => { e.uf = ev.target.value; } }, UFS.map((u) => h('option', { value: u, selected: u === e.uf }, u)));
+  const regSel = h('select', { class: 'input', onchange: (ev) => { e.regime = ev.target.value; } }, REGIMES.map((r) => h('option', { value: r, selected: r === e.regime }, r)));
+
+  const tiposBox = h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } });
+  const desenhaTipos = () => {
+    tiposBox.replaceChildren(...TIPOS.map(([k, rot]) => h('button', { type: 'button', class: 'chk' + (e.tipos.includes(k) ? ' on' : ''),
+      onclick: () => { e.tipos = e.tipos.includes(k) ? e.tipos.filter((x) => x !== k) : [...e.tipos, k]; desenhaTipos(); desenhaPerfil(); } },
+    (e.tipos.includes(k) ? '✓ ' : '') + rot)));
+  };
+  // o perfil mostra só o que vale para os tipos marcados (indústria, comércio, serviços — qualquer segmento)
+  const perfilAjuda = h('div', { class: 'small muted', style: { marginTop: '8px' } });
+  const perfilCampos = h('div', { class: 'grid3' });
+  const camposTipo = {};
+  const desenhaPerfil = () => {
+    const t = e.tipos || [];
+    const ajuda = [
+      t.includes('industria') ? 'Indústria: insumos e embalagens ficam fora do cálculo do Fronteira (regime normal).' : null,
+      t.includes('comercio') ? 'Comércio: o que é comprado para revender entra como revenda.' : null,
+      t.includes('servicos') ? (t.length === 1 ? 'Só Serviços: Fronteira e SPED ficam com cadeado.' : 'Serviços: a NFS-e confere ISS e retenções. Descreva no “Sobre a empresa” o que é comprado para aplicar no serviço.') : null,
+    ].filter(Boolean);
+    perfilAjuda.textContent = ajuda.length ? ajuda.join(' ') : 'Marque o que a empresa faz: indústria, comércio e/ou serviços.';
+    camposTipo.insumos ||= campo('Principais insumos', inp('insumos', 'matérias-primas usadas na produção'), true);
+    camposTipo.embalagens ||= campo('Embalagens', inp('embalagens', 'caixas, rótulos, filmes…'), true);
+    camposTipo.revenda ||= campo('O que revende', inp('revenda', 'mercadorias compradas para revender'), true);
+    perfilCampos.replaceChildren(...[t.includes('industria') ? camposTipo.insumos : null, t.includes('industria') ? camposTipo.embalagens : null, t.includes('comercio') ? camposTipo.revenda : null].filter(Boolean));
+    perfilCampos.classList.toggle('hide', !perfilCampos.children.length);
+  };
+  desenhaTipos(); desenhaPerfil();
+
+
+  const seg = h('div', { class: 'seg' });
+  const desenhaSeg = () => seg.replaceChildren(
+    h('button', { type: 'button', class: e.credito_imobilizado === 'integral' ? 'on' : '', onclick: () => { e.credito_imobilizado = 'integral'; desenhaSeg(); } }, 'Integral'),
+    h('button', { type: 'button', class: e.credito_imobilizado === 'ciap' ? 'on' : '', onclick: () => { e.credito_imobilizado = 'ciap'; desenhaSeg(); } }, 'CIAP 1/48'));
+  desenhaSeg();
+
+  // importar o Cartão CNPJ (PDF da Receita): preenche razão, CNPJ, estabelecimento, CNAE, UF e sugere o tipo
+  const cartaoMsg = h('div', { class: 'msg slim hide' });
+  const cartaoInp = h('input', { type: 'file', accept: '.pdf', style: { display: 'none' }, onchange: async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    try {
+      const c = lerCartaoCnpj(await textoDoPdf(new Uint8Array(await f.arrayBuffer())));
+      if (!novo && e.cnpj && c.cnpj !== e.cnpj) { cartaoMsg.className = 'msg warn slim'; cartaoMsg.textContent = `O cartão é do CNPJ ${fmtCNPJ(c.cnpj)}, diferente desta empresa. Nada foi alterado.`; return; }
+      if (c.razao) { e.razao = c.razao; razaoIn.value = c.razao; }
+      e.cnpj = c.cnpj; cnpjIn.value = fmtCNPJ(c.cnpj);
+      if (c.estabelecimento && !e.estabelecimento) { e.estabelecimento = c.estabelecimento; estIn.value = c.estabelecimento; }
+      if (c.cnae) { e.cnae = c.cnae; cnaeIn.value = c.cnae; }
+      if (c.uf) { e.uf = c.uf; ufSel.value = c.uf; }
+      if (c.tipos.length && !e.tipos.length) { e.tipos = c.tipos; desenhaTipos(); }
+      if (c.atividade && !e.sobre) { e.sobre = c.atividade; sobreTa.value = c.atividade; }
+      cartaoMsg.className = 'msg ok slim'; cartaoMsg.textContent = `Cartão CNPJ lido${c.situacao ? ' · situação ' + c.situacao : ''}. Confira os campos e informe a inscrição estadual e o regime.`;
+    } catch (err) { cartaoMsg.className = 'msg warn slim'; cartaoMsg.textContent = err.message; }
+    ev.target.value = '';
+  } });
+  const erroGeral = h('div', { class: 'msg err hide' });
+  const btnSalvar = h('button', { class: 'btn primary', type: 'submit' }, novo ? 'Cadastrar empresa' : 'Salvar alterações');
+
+  async function salvar(ev) {
+    ev.preventDefault(); erroGeral.classList.add('hide');
+    e.razao = (e.razao || '').trim();
+    if (!e.razao) { razaoIn.classList.add('err'); razaoIn.focus(); return; }
+    if (!cnpjValido(e.cnpj)) { cnpjIn.classList.add('err'); erroCnpj.textContent = 'CNPJ inválido. Confira os números.'; erroCnpj.classList.remove('hide'); cnpjIn.focus(); return; }
+    if (!e.tipos.length) { erroGeral.textContent = 'Marque pelo menos um tipo de atividade.'; erroGeral.classList.remove('hide'); return; }
+    btnSalvar.disabled = true; btnSalvar.textContent = 'Salvando…';
+    try {
+      const salvo = await store.salvarEmpresa(escritorios.length || e.escritorio_id ? e : (() => { const x = { ...e }; if (!x.escritorio_id) delete x.escritorio_id; return x; })());
+      await store.registrar(salvo.id, 'geral', novo ? 'Empresa cadastrada' : 'Cadastro da empresa alterado', { texto: salvo.razao });
+      const SQL_COL = { cnae: ['CNAE', 'schema_v3.sql'], iss_dia: ['dia do ISS', 'schema_v4.sql'], travas: ['competências fechadas', 'schema_v4.sql'], escritorio_id: ['escritório', 'schema_v5.sql'], departamentos: ['departamentos', 'schema_v9.sql'], perfil_fiscal: ['perfil fiscal', 'schema_v9.sql'] };
+      const falt = (salvo.colunasFaltando || []).filter((c) => c !== 'escritorio_id' || e.escritorio_id).map((c) => SQL_COL[c]).filter(Boolean);
+      if (falt.length) await confirmar({ titulo: 'Parte do cadastro não foi salva', ok: 'Entendi', cancelar: 'Fechar',
+        texto: `${falt.map((f) => f[0]).join(', ')}: o banco ainda não tem esse campo. Rode ${[...new Set(falt.map((f) => f[1]))].join(' e ')} no Supabase (SQL Editor) e salve de novo. O resto foi salvo.` });
+      else toast(novo ? 'Empresa cadastrada.' : 'Alterações salvas.');
+      aoSalvar(salvo);
+    } catch (err) {
+      erroGeral.textContent = err.message; erroGeral.classList.remove('hide');
+    } finally { btnSalvar.disabled = false; btnSalvar.textContent = novo ? 'Cadastrar empresa' : 'Salvar alterações'; }
+  }
+
+  async function excluir() {
+    const okk = await confirmar({ titulo: 'Excluir empresa?', perigo: true, ok: 'Excluir definitivamente',
+      texto: `“${e.razao}” e todos os dados ligados a ela (guias, notas transferidas e produtos aprendidos) serão apagados. Isso não pode ser desfeito.` });
+    if (!okk) return;
+    try { await store.excluirEmpresa(e.id); await store.registrar(null, 'geral', 'Empresa excluída', { texto: e.razao }); toast('Empresa excluída.'); aoExcluir(); }
+    catch (err) { erroGeral.textContent = err.message; erroGeral.classList.remove('hide'); }
+  }
+
+  // ---- departamentos: nova empresa → em todos ou só neste; existente → marca onde aparece
+  const NOMES_DEP = { fiscal: 'Fiscal', compras: 'Compras', dp: 'Departamento Pessoal' };
+  const depBox = h('div');
+  const desenhaDep = () => {
+    if (novo) {
+      const so = e.departamentos.length === 1;
+      depBox.replaceChildren(h('div', { class: 'seg' },
+        h('button', { type: 'button', class: so ? '' : 'on', onclick: () => { e.departamentos = []; desenhaDep(); } }, 'Todos os departamentos'),
+        h('button', { type: 'button', class: so ? 'on' : '', onclick: () => { e.departamentos = [depto]; desenhaDep(); } }, `Apenas ${NOMES_DEP[depto]}`)));
+    } else {
+      const tem = (k) => !e.departamentos.length || e.departamentos.includes(k);
+      depBox.replaceChildren(h('div', { class: 'chks' }, ...Object.entries(NOMES_DEP).map(([k, n]) => h('button', { type: 'button', class: 'chk' + (tem(k) ? ' on' : ''), onclick: () => {
+        const atual = Object.keys(NOMES_DEP).filter(tem); const prox = atual.includes(k) ? atual.filter((x) => x !== k) : [...atual, k];
+        if (!prox.length) return; e.departamentos = prox.length === Object.keys(NOMES_DEP).length ? [] : prox; desenhaDep();
+      } }, tem(k) ? '✓ ' + n : n))));
+    }
+  };
+  desenhaDep();
+  // ---- perfil fiscal para as análises (Auditoria e SPED): abre ao clicar
+  const pf = e.perfil_fiscal;
+  // ---- 1.8.0: segmento (manuais da Biblioteca fiscal) e as perguntas de cada um
+  pf.respostas ||= {};
+  const segBox = h('div');
+  const desenhaSegmento = () => {
+    const sg = segmento(pf.segmento);
+    const pergs = pf.segmento ? perguntasDe(pf.segmento).filter((q) => q.id !== 'regime_pc') : [];
+    const resp = (q) => q.tipo === 'sim_nao'
+      ? h('div', { class: 'seg' }, ...[['sim', 'Sim'], ['nao', 'Não']].map(([v, t]) => h('button', { type: 'button', class: pf.respostas[q.id] === v ? 'on' : '', onclick: () => { pf.respostas[q.id] = v; desenhaSegmento(); } }, t)))
+      : h('select', { class: 'input', onchange: (ev) => { pf.respostas[q.id] = ev.target.value; } }, h('option', { value: '' }, 'Não informado'), ...q.opcoes.map(([v, t]) => h('option', { value: v, selected: pf.respostas[q.id] === v }, t)));
+    const reg = regimeDe(e); const offs = new Set(pf.obrig_off || []);
+    const tp = e.tipos || [];
+    const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')));
+    segBox.replaceChildren(...[
+      h('div', { class: 'grid3' }, campo('Segmento', h('select', { class: 'input', id: 'emp-segmento', onchange: (ev) => { pf.segmento = ev.target.value; desenhaSegmento(); } }, h('option', { value: '' }, 'Escolha o segmento'),
+        ...['Comércio', 'Indústria', 'Construção'].map((g) => { const og = document.createElement('optgroup'); og.label = g; SEGMENTOS.filter((x) => x.grupo === g).forEach((x) => og.append(h('option', { value: x.id, selected: pf.segmento === x.id }, x.nome))); return og; }))),
+        sg ? h('div', { class: 'segres', style: { gridColumn: 'span 2' } }, h('small', null, 'Pelo manual: '), sg.resumo[0]) : h('div', { class: 'small muted', style: { gridColumn: 'span 2', alignSelf: 'center' } }, 'O segmento aplica as regras do manual em todo o sistema: classificação das entradas, Auditoria, apuração, SPED Contribuições e Compras.')),
+      pergs.length ? h('div', { class: 'pergs' }, ...pergs.map((q) => h('div', { class: 'perg' }, h('div', null, h('b', null, q.texto), q.ajuda ? h('small', null, q.ajuda) : null), resp(q)))) : null,
+      h('div', { class: 'obrigs' }, h('small', null, 'Obrigações que entram no calendário (clique para tirar as que não se aplicam):'),
+        h('div', { class: 'chips' }, ...obrig.map((o) => h('button', { type: 'button', class: 'chip' + (offs.has(o.id) ? ' off' : ' on'), title: o.base, onclick: () => { if (offs.has(o.id)) offs.delete(o.id); else offs.add(o.id); pf.obrig_off = [...offs]; desenhaSegmento(); } }, (offs.has(o.id) ? '' : '✓ ') + o.nome))))].filter(Boolean));
+  };
+  desenhaSegmento();
+  if (!pf.pis_cofins) pf.pis_cofins = /simples/i.test(e.regime) ? 'simples' : /real/i.test(e.regime) ? 'nao_cumulativo' : 'cumulativo';
+  const pfIn = (k, ph) => h('input', { class: 'input', value: pf[k] || '', placeholder: ph, oninput: (ev) => { pf[k] = ev.target.value; } });
+  const pfSel = (k, ops) => h('select', { class: 'input', onchange: (ev) => { pf[k] = ev.target.value; } }, ...ops.map(([v, t]) => h('option', { value: v, selected: (pf[k] || '') === v }, t)));
+  const pfCorpo = h('div', { class: 'pfcorpo' },
+    h('div', { class: 'grid3' },
+      campo('CNAEs secundários', pfIn('cnaes_sec', 'ex.: 4711-3/02, 5611-2/01'), true),
+      campo('PIS/COFINS', pfSel('pis_cofins', [['cumulativo', 'Cumulativo (Lucro Presumido)'], ['nao_cumulativo', 'Não cumulativo (Lucro Real)'], ['simples', 'Simples Nacional']])),
+      campo('Destaca ICMS nas transferências?', pfSel('destaca_transf', [['', 'Não informado'], ['sim', 'Sim, destaca'], ['nao', 'Não destaca']]))),
+    h('div', { class: 'grid3' },
+      campo('Vende produtos monofásicos (PIS/COFINS)', pfIn('monofasicos', 'ex.: bebidas frias, combustível, cosméticos'), true),
+      campo('Vende produtos com ICMS-ST', pfIn('st_vende', 'ex.: bebidas, peças, materiais de construção'), true),
+      campo('Contribuinte do IPI', pfSel('ipi', [['', 'Pelo tipo de atividade'], ['sim', 'Sim'], ['nao', 'Não']]))),
+    h('div', { class: 'grid3' },
+      campo('Emite para consumidor final (NFC-e)', pfSel('nfce', [['', 'Não informado'], ['sim', 'Sim'], ['nao', 'Não']])),
+      campo('UFs com que mais opera', pfIn('ufs', 'ex.: PB, PE, SP'), true),
+      campo('Observações para as análises', pfIn('obs', 'o que a auditoria precisa saber'), true)));
+  const pfAberto = { v: false };
+  const pfCab = h('button', { type: 'button', class: 'pfcab', onclick: () => { pfAberto.v = !pfAberto.v; pfCab.classList.toggle('aberto', pfAberto.v); pfWrap.classList.toggle('aberto', pfAberto.v); } },
+    h('span', null, h('b', null, 'Perfil fiscal para análises'), h('small', null, 'Melhora a Auditoria e o SPED: CNAEs, PIS/COFINS, transferências, monofásicos e ST')), h('span', { class: 'seta' }, '›'));
+  const pfWrap = h('div', { class: 'subgrp pfwrap' }, h('div', { class: 'subin' }, pfCorpo));
+
+  return h('form', { onsubmit: salvar, novalidate: true },
+    h('div', { class: 'head' },
+      h('div', null, h('h1', null, novo ? 'Cadastrar empresa' : 'Cadastro da empresa'), h('div', { class: 'sub' }, novo ? 'Os dados ficam visíveis só para você.' : `${e.razao} · ${e.estabelecimento || ''}`)),
+      h('div', { style: { display: 'flex', gap: '8px' } }, h('button', { type: 'button', class: 'btn ghost', id: 'btn-cartao', title: 'PDF do Comprovante de Inscrição e de Situação Cadastral', onclick: () => cartaoInp.click() }, 'Importar Cartão CNPJ'), cartaoInp,
+        aoCancelar ? h('button', { type: 'button', class: 'btn ghost', onclick: aoCancelar }, 'Cancelar') : null, btnSalvar)),
+    erroGeral, cartaoMsg,
+    h('div', { class: 'card' }, h('h3', null, 'Identificação'),
+      h('div', { class: 'grid3' }, campo('Razão social', razaoIn), campo('Estabelecimento', estIn, true),
+        h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'CNPJ'), cnpjIn, erroCnpj)),
+      escritorios.length ? h('div', { class: 'grid3' }, campo('Escritório', (() => { const s = h('select', { class: 'input', onchange: (ev) => { e.escritorio_id = ev.target.value || null; } }, h('option', { value: '' }, 'Geral (sem escritório)'), ...escritorios.map((x) => h('option', { value: x.id }, x.nome))); s.value = e.escritorio_id || ''; return s; })(), true)) : null,
+      h('div', { class: 'grid4' }, campo('Inscrição estadual', inp('ie', ''), true), campo('CNAE principal', cnaeIn, true), campo('UF', ufSel), campo('Regime de apuração', regSel))),
+    h('div', { class: 'card' }, h('h3', null, 'Perfil de atividade'),
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Tipo de atividade'), tiposBox,
+        perfilAjuda),
+      campo('Sobre a empresa — ajuda o sistema a separar insumo, uso e consumo, imobilizado e revenda', sobreTa),
+      perfilCampos),
+    h('div', { class: 'card' }, h('h3', null, 'Segmento e manual fiscal'), segBox),
+    h('div', { class: 'card' }, h('h3', null, 'Departamentos'), h('div', { class: 'small muted', style: { marginBottom: '10px' } }, novo ? 'Onde esta empresa vai aparecer.' : 'Em quais departamentos esta empresa aparece.'), depBox),
+    h('div', { class: 'card pfcard' }, pfCab, pfWrap),
+    h('div', { class: 'card' }, h('h3', null, 'Parâmetros'),
+      h('div', { class: 'grid3' },
+        h('div', { style: { border: '1px solid var(--line)', borderRadius: '10px', padding: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' } },
+          h('div', null, h('b', { style: { fontSize: '12px' } }, 'Regime especial (TARE, FAIN…)'), h('div', { class: 'small muted' }, novo ? 'Depois de cadastrar, importe o termo em Empresa › Regime especial' : `${(regimes || []).length} termo(s) cadastrado(s)`)),
+          !novo && abrirRegime ? h('button', { type: 'button', class: 'btn ghost sm', onclick: abrirRegime }, 'Abrir') : null),
+        h('div', { style: { border: '1px solid var(--line)', borderRadius: '10px', padding: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' } },
+          h('div', null, h('b', { style: { fontSize: '12px' } }, 'Crédito do imobilizado'), h('div', { class: 'small muted' }, 'Padrão da empresa · a lei prevê CIAP 1/48')), seg),
+        h('div', { style: { border: '1px solid var(--line)', borderRadius: '10px', padding: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' } },
+          h('div', null, h('b', { style: { fontSize: '12px' } }, 'Vencimento do ISS retido'), h('div', { class: 'small muted' }, 'Dia do mês seguinte, conforme a lei do município')),
+          h('input', { class: 'input num', style: { width: '80px' }, type: 'number', min: '1', max: '31', placeholder: 'dia', value: e.iss_dia ?? '', oninput: (ev) => { const v = parseInt(ev.target.value, 10); e.iss_dia = v >= 1 && v <= 31 ? v : null; } })))),
+    !novo && aoExcluir ? h('div', { style: { marginTop: '22px', display: 'flex', justifyContent: 'flex-end' } }, h('button', { type: 'button', class: 'btn danger', onclick: excluir }, 'Excluir empresa')) : null,
+  );
+}
