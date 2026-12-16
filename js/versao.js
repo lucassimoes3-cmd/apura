@@ -1,6 +1,9 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.15.2';
+export const VERSAO = '1.15.3';
 export const NOVIDADES = [
+  { versao: '1.15.3', data: '2026-12-15', itens: [
+    'Ponto: o card da competência e o demonstrativo mostram “Falta marcar funcionária” em vermelho, com o botão “Marcar agora” que abre direto as pendências',
+  ] },
   { versao: '1.15.2', data: '2026-12-15', itens: [
     'Ponto: editar o cartão dia a dia (batidas, ocorrência, feriado) e os totais, com justificativa e histórico do valor original; a análise é refeita na hora',
     'Ponto: ajuste manual de indenização (incluir ou retirar feriado ou par de domingos), separado do cálculo automático',

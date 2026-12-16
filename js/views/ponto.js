@@ -13,6 +13,7 @@ const compDoFim = (fim) => (fim ? fim.slice(0, 7) : '');
 const resolvida = (o) => o.status !== 'pendente';
 const CLASSIFICAR = 'Classificar funcionária';
 // fechamentos salvos antes da 1.14.2: "Classificar funcionária" justificada não marcava a pessoa — a pergunta volta
+const faltaClassificar = (dados) => (dados?.oc || []).some((o) => o.tipo === CLASSIFICAR);
 const reabrirClassificacao = (oc) => { let n = 0; for (const o of oc || []) if (o.tipo === CLASSIFICAR && o.status !== 'pendente') { o.status = 'pendente'; o.just = ''; o.hist = [...(o.hist || []), { quando: new Date().toISOString(), quem: 'apura.', status: 'pendente', just: 'reaberta: marque Mulher ou Homem para calcular os domingos' }]; n++; } return n; };
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -110,11 +111,12 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     if (salvo && reabrirClassificacao(F.oc)) { F.reaberta = true; if (F.status === 'concluida') F.status = 'rascunho'; }
   }
   if (S.pontoTrabalho) { F.tela = 'trabalho'; S.pontoTrabalho = false; }
+  if (S.pontoAba) { F.aba = S.pontoAba; F.filtro = 'abertas'; S.pontoAba = null; }
 
   // ---------------------------------------------------------------- lista de competências
   async function entrada() {
     F.tela = 'lista';
-    const el = await landingModulo({ S, modulo: 'ponto', titulo: 'Auditoria de ponto', sub: 'Importe os cartões do Secullum: o apura. confere batidas, folgas, domingos e feriados, lê a linha TOTAIS e gera o Excel para a folha. Fechamento de 21 a 20.',
+    const el = await landingModulo({ alerta: (r) => (faltaClassificar(r.dados) ? 'Falta marcar funcionária' : null), S, modulo: 'ponto', titulo: 'Auditoria de ponto', sub: 'Importe os cartões do Secullum: o apura. confere batidas, folgas, domingos e feriados, lê a linha TOTAIS e gera o Excel para a folha. Fechamento de 21 a 20.',
       cabecalho, novo: () => { F.tela = 'trabalho'; desenha(); }, abrir: (reg) => abrirDemo(reg), vazio: 'Nenhum fechamento de ponto nesta empresa.' });
     raiz.replaceChildren(el);
   }
@@ -127,7 +129,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const det = detalheDemo(dados, cad.funcionarias);
     const pagina = demonstrativo({ emp, comp, modulo: 'Auditoria de ponto', reg, voltar: entrada, continuar,
       arquivos: reg.status === 'concluida' ? [['Excel desta empresa', () => { if (comp === S.comp) excel(); else toast('Abra a competência para baixar o Excel.'); }], ['Excel de várias empresas', () => { if (comp === S.comp) excelGrupo(); else toast('Abra a competência para gerar o Excel.'); }]] : [],
-      extra: [det.el] });
+      extra: [det.el], alerta: faltaClassificar(dados) ? { titulo: 'Falta marcar funcionária', texto: 'Há funcionário sem a marcação Mulher/Homem; os domingos não foram calculados para ele. Marque e valide de novo antes de usar a planilha.', acao: ['Marcar agora', () => { F.aba = 'pend'; F.filtro = 'abertas'; S.pontoAba = 'pend'; continuar(); }] } : null });
     // cards do topo clicáveis: abrem o detalhe correspondente
     const destino = ['fer', 'dom', 'func', 'pend', 'func', 'func', 'func'];
     pagina.querySelectorAll('.dk').forEach((el, i) => { el.classList.add('clic'); el.title = 'Ver o detalhe'; el.onclick = () => det.ir(destino[i] || 'func'); });
