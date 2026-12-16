@@ -49,7 +49,7 @@ export async function pacoteFechamento({ S, emp, comp, itens = [] }) {
   for (const m of ordem) {
     const lista = aps.filter((a) => modDe(a) === m && a.status === 'concluida' && !a.resultado?.semMovimento);
     for (const a of (m === 'fronteira' ? lista : lista.slice(0, 1))) {
-      const reg = a.resultado?.demo ? a : { ...a, resultado: { ...a.resultado, demo: demoFronteira(a) } };
+      const reg = m === 'fronteira' ? { ...a, resultado: { ...a.resultado, demo: demoFronteira(a) || a.resultado?.demo } } : a.resultado?.demo ? a : { ...a, resultado: { ...a.resultado, demo: demoFronteira(a) } };
       if (!reg.resultado.demo) continue;
       secs.push(h('section', { class: 'pk-sec' }, demonstrativo({ emp, comp, modulo: NM[m], reg })));
     }
@@ -70,13 +70,44 @@ export async function pacoteFechamento({ S, emp, comp, itens = [] }) {
   imprimir(h('div', { class: 'pacote' }, capa, ...secs), `Pacote de fechamento ${compBarra(comp)} - ${emp.razao}`);
 }
 
-// faturas do Fronteira concluídas antes da 1.8.0 não têm "demo": monta a partir do resultado
+// demonstrativo da Fronteira: cobrado, devido (pedido), resultado da revisão e valor final a pagar
 export function demoFronteira(a) {
   const r = a.resultado || {}; const rec = r.receitas || {};
-  const tot = (k) => Object.values(rec).reduce((t, x) => t + (Number(x[k]) || 0), 0);
-  const cob = Math.round(tot('cobrado') * 100), dev = Math.round(tot('devido') * 100);
-  const cont = Math.round(Object.values(rec).reduce((t, x) => t + (x.contestavel != null ? Number(x.contestavel) || 0 : Math.max(0, (Number(x.cobrado) || 0) - (Number(x.devido) || 0))), 0) * 100);
+  const L = Object.entries(rec);
+  const c2 = (v) => Math.round((Number(v) || 0) * 100);
+  const contDe = (x) => (x.contestavel != null ? Number(x.contestavel) || 0 : Math.max(0, (Number(x.cobrado) || 0) - (Number(x.devido) || 0)));
+  const respondida = (x) => x.revisao && x.revisao.status !== 'enviada' && x.revisao.valor_final != null;
+  const finalDe = (x) => (respondida(x) ? (Number(x.cobrado) || 0) - Number(x.revisao.valor_final) : x.guia || x.cobrado ? (Number(x.cobrado) || 0) - contDe(x) : Number(x.devido) || 0);
+  const tot = (f) => L.reduce((t, [, x]) => t + f(x), 0);
+  const cob = c2(tot((x) => x.cobrado)), dev = c2(tot((x) => x.devido)), cont = c2(tot(contDe));
   if (!cob && !dev) return null;
-  return { titulo: 'Fronteira', kpis: [{ rotulo: 'A contestar', valor: cont, destaque: true }, { rotulo: 'Cobrado pela SEFAZ', valor: cob }, { rotulo: 'Devido pelo cálculo', valor: dev }, { rotulo: 'Notas', valor: r.notas || a.dados?.notas?.length || 0, tipo: 'num' }],
-    grafico: { titulo: 'Cobrado × devido por receita', itens: Object.entries(rec).flatMap(([k, x]) => [{ rotulo: k + ' cobrado', valor: Math.round((x.cobrado || 0) * 100), cor: '#B5C0D0' }, { rotulo: k + ' devido', valor: Math.round((x.devido || 0) * 100) }]) } };
+  const algumaResp = L.some(([, x]) => respondida(x)); const aguardando = L.some(([, x]) => x.revisao?.status === 'enviada');
+  const fin = c2(tot(finalDe)), reconh = c2(tot((x) => (respondida(x) ? Number(x.revisao.valor_final) : 0)));
+  const nNotas = r.notas || a.dados?.notas?.length || 0;
+  const ROT = { deferida: 'Deferida', parcial: 'Deferida em parte', indeferida: 'Indeferida' };
+  const kpis = algumaResp
+    ? [{ rotulo: 'Cobrado pela SEFAZ', valor: cob, sub: 'valor inicial da fatura' }, { rotulo: 'Devido pelo cálculo', valor: dev, sub: 'valor pedido na revisão' },
+      { rotulo: 'Reconhecido na revisão', valor: reconh, sub: `de ${(cont / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} contestados` }, { rotulo: 'A pagar (final)', valor: fin, destaque: true, sub: L.map(([k, x]) => respondida(x) ? `${k}: ${ROT[x.revisao.status] || ''}` : '').filter(Boolean).join(' · ') }]
+    : [{ rotulo: 'Cobrado pela SEFAZ', valor: cob, sub: 'valor inicial da fatura' }, { rotulo: 'Devido pelo cálculo', valor: dev, sub: aguardando ? 'valor pedido na revisão' : '' },
+      { rotulo: 'A contestar', valor: cont, destaque: !aguardando, sub: aguardando ? 'aguardando resposta da SEFAZ' : '' }, aguardando ? { rotulo: 'A pagar (se deferida)', valor: c2(tot((x) => (Number(x.cobrado) || 0) - contDe(x))), destaque: true, sub: 'até a resposta da SEFAZ' } : { rotulo: 'Notas', valor: nNotas, tipo: 'num' }];
+  const graf = L.flatMap(([k, x]) => [{ rotulo: k + ' cobrado', valor: c2(x.cobrado), cor: '#B5C0D0' }, { rotulo: k + ' devido (pedido)', valor: c2(x.devido) },
+    ...(respondida(x) ? [{ rotulo: k + ' final a pagar', valor: c2(finalDe(x)), cor: '#E0A12B' }] : [])]);
+  const quando = a.atualizado_em || a.criado_em;
+  const eventos = [{ texto: `Fatura conferida e concluída${nNotas ? ` (${nNotas} notas)` : ''}`, quando: L.map(([k, x]) => x.quando || a.dados?.concluidos?.[k]?.quando).filter(Boolean).sort()[0] || quando }];
+  const fm = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const decisoes = [];
+  for (const [k, x] of L) {
+    const rv = x.revisao; if (!rv) continue;
+    eventos.push({ texto: `Revisão da receita ${k} enviada à SEFAZ${rv.protocolo ? ' · protocolo ' + rv.protocolo : ''} · pedido ${fm(rv.valor ?? contDe(x))}`, quando: rv.enviada_em || null });
+    if (respondida(x)) eventos.push({ texto: `Resposta da SEFAZ: ${ROT[rv.status] || rv.status} · reconhecido ${fm(rv.valor_final)} · a pagar ${fm(finalDe(x))}`, quando: rv.respondida_em || null });
+    const pn = rv.porNota || [];
+    for (const n of pn.filter((n) => n.resultado === 'indeferida')) decisoes.push({ texto: `NF ${n.numero} · ${n.emit || ''} — indeferida`, base: `pedido ${fm(n.pedido)} não reconhecido (volta para a guia)` });
+    for (const n of pn.filter((n) => n.resultado === 'alterado')) {
+      const dif = Math.round(((n.pedido || 0) - (n.reconhecido || 0)) * 100) / 100;
+      decisoes.push({ texto: `NF ${n.numero} · ${n.emit || ''} — valor alterado pelo auditor para ${fm(n.valorAuditor)}`, base: (n.reconhecido || 0) < 0 ? `auditor aumentou a cobrança em ${fm(-n.reconhecido)}; pedido de ${fm(n.pedido)} não reconhecido` : `reconhecido ${fm(n.reconhecido)} de ${fm(n.pedido)} pedidos (${fm(dif)} voltam para a guia)` });
+    }
+    const def = pn.filter((n) => n.resultado === 'deferida');
+    if (def.length) decisoes.push({ texto: `${def.length} nota(s) deferida(s)`, base: `reconhecido ${fm(def.reduce((t, n) => t + (n.pedido || 0), 0))}` });
+  }
+  return { titulo: 'Fronteira', kpis, grafico: { titulo: algumaResp ? 'Cobrado × pedido × final por receita' : 'Cobrado × devido por receita', itens: graf }, eventos: eventos.filter((e) => e.quando), decisoes, decisoesTitulo: 'Resultado da revisão' };
 }

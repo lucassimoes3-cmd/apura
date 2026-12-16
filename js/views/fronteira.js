@@ -167,7 +167,7 @@ export async function viewFronteira(ctx) {
       ocupada(a) ? h('span', { class: 'pill blue' }, `${a.editando_nome || 'Outra pessoa'} está editando`) : null,
       h('span', { class: 'pill ' + st.cor }, st.nome),
       st.aguardando && !travada ? h('button', { class: 'btn primary xs so-pc fr-resp', title: 'Registrar o resultado da revisão (nota a nota)', onclick: (e) => { e.stopPropagation(); abrirFatura(a, revisaoPendente(a)); } }, 'Registrar resposta') : null,
-      a.status === 'concluida' && demoFronteira(a) ? h('button', { class: 'btn ghost xs so-pc', title: 'Demonstrativo desta fatura', onclick: (e) => { e.stopPropagation(); raiz.replaceChildren(demonstrativo({ emp, comp: S.comp, modulo: 'Fronteira', reg: { ...a, resultado: { ...a.resultado, demo: { ...demoFronteira(a), eventos: [{ texto: 'Fatura conferida e concluída', quando: a.atualizado_em || a.criado_em }] } } }, voltar: telaLista, continuar: () => abrirFatura(a) })); } }, 'Demonstrativo') : null,
+      a.status === 'concluida' && demoFronteira(a) ? h('button', { class: 'btn ghost xs so-pc', title: 'Demonstrativo desta fatura', onclick: (e) => { e.stopPropagation(); raiz.replaceChildren(demonstrativo({ emp, comp: S.comp, modulo: 'Fronteira', reg: { ...a, resultado: { ...a.resultado, demo: demoFronteira(a) } }, voltar: telaLista, continuar: () => abrirFatura(a) })); } }, 'Demonstrativo') : null,
       travada ? null : h('button', { class: 'x so-pc', title: 'Excluir fatura', onclick: async (e) => { e.stopPropagation(); await excluirFatura(a); } }, '×'));
   }
   async function excluirFatura(a) {
@@ -1258,7 +1258,8 @@ export function resumoFatura(a) {
   const conc = Object.values(r.receitas || {});
   const soma = (k) => conc.reduce((t, x) => t + (x[k] || 0), 0);
   const valores = guias.length
-    ? [['Cobrado', conc.length ? soma('cobrado') : guias.reduce((t, g) => t + (g.total || 0), 0)], ...(conc.length ? [['Devido', soma('devido')], ['A contestar', soma('contestavel'), 'var(--amber-t)']] : [])]
+    ? [['Cobrado', conc.length ? soma('cobrado') : guias.reduce((t, g) => t + (g.total || 0), 0)], ...(conc.length ? [['Devido', soma('devido')], ['A contestar', soma('contestavel'), 'var(--amber-t)']] : []),
+      ...(conc.some((x) => x.revisao && x.revisao.status !== 'enviada' && x.revisao.valor_final != null) ? [['A pagar', conc.reduce((t, x) => t + (x.revisao && x.revisao.status !== 'enviada' && x.revisao.valor_final != null ? (x.cobrado || 0) - x.revisao.valor_final : (x.cobrado || 0) - (x.contestavel || 0)), 0), 'var(--b-d)']] : [])]
     : conc.length ? [['A recolher', soma('devido')]] : [];
   const nNotas = d.notas?.length;
   return { titulo, sub: `${nNotas ? nNotas + ' notas · ' : ''}${a.status === 'concluida' ? 'concluída' : 'em andamento'} · ${quando}`, valores, receitas: recs };

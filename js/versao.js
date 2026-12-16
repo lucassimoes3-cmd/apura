@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.17.4';
+export const VERSAO = '1.17.5';
 export const NOVIDADES = [
+  { versao: '1.17.5', data: '2026-12-16', itens: [
+    'Fronteira · demonstrativo: mostra o valor inicial cobrado pela SEFAZ, o devido pelo cálculo (pedido), o reconhecido na revisão e o valor final a pagar em destaque',
+    'Fronteira · demonstrativo: gráfico cobrado × pedido × final, “Resultado da revisão” nota a nota (indeferidas e alteradas com o motivo) e linha do tempo com envio e resposta da SEFAZ; vale também para o PDF e o pacote de fechamento',
+    'Fronteira: a lista de faturas mostra o “A pagar” final depois da resposta da revisão',
+  ] },
   { versao: '1.17.4', data: '2026-12-16', itens: [
     'Fronteira · resposta da revisão: no “Valor alterado”, o valor que o auditor manteve conta como está — se ficou ACIMA do cobrado, o aumento entra na nova guia (mostra “Auditor aumentou a cobrança em R$ …”)',
     'Fronteira · resposta da revisão: botão “Aplicar valor” em cada nota alterada, linha com o efeito da nota na guia, indeferidas e alteradas no topo da lista e busca por NF ou fornecedor',
