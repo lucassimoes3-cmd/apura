@@ -1,6 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.16.4';
+export const VERSAO = '1.16.5';
 export const NOVIDADES = [
+  { versao: '1.16.5', data: '2026-12-16', itens: [
+    'Ponto: impeditivas só para batidas em número ímpar, folgas a mais na semana e falta da marcação Mulher/Homem; o resto vira alerta “Conferir” (2 ou 8 batidas, dia sem marcação, folga faltando, ocorrência não reconhecida, batida manual, falta, identificação e linha TOTAIS)',
+    'Ponto: DECLARAÇÃO e FOLGABH reconhecidas; dias com folga, atestado, declaração ou feriado não geram pendência',
+    'Ponto: cargos de gerente sem auditoria de batidas — feriado trabalhado (R$ 70) e domingos consecutivos das funcionárias (R$ 70) continuam',
+    'Ponto: pendências agrupadas por funcionário, com “Aprovar todas de [pessoa]”; sai o lote geral',
+    'Fechamentos já importados recebem as regras novas sozinhos ao abrir, mantendo o que já foi tratado',
+  ] },
   { versao: '1.16.4', data: '2026-12-16', itens: [
     'Ponto: tratamento de pendências em lote — filtro por tipo (ex.: todas as “Dia sem marcação”), selecionar todas e “Tratar selecionadas” com uma decisão e uma justificativa para todas; cada uma fica no histórico com quem tratou e quando',
   ] },

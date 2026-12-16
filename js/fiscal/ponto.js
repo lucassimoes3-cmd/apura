@@ -99,12 +99,13 @@ export function lerSecullum(paginas, arquivo = '') {
 
 // ------------------------------------------------------------------ regras
 export const REGRAS = {
+  semControle: /GERENTE/i, // cargos sem auditoria de batidas (CLT, art. 62, II) — indenizações continuam
   mudancaFolgas: '2026-12-14', // até 13/12: 1 folga por semana (6x1); a partir de 14/12: 2 (5x2)
   valorDomingos: 70, // a cada 2 domingos trabalhados em sequência
   valorFeriado: 70,
   cargosAtendimento: /ATENDENTE DE LOJA|ATENDENTE DE LANCHONETE|FRENTE DE LOJA/i,
 };
-const SEM_TRABALHO = /^(FOLGA|ATESTAD|ATESTADO|F[ÉE]RIAS|AFAST|LICEN|DSR|COMPENS|ABONO|FERIADO|FALTA)/;
+const SEM_TRABALHO = /^(FOLGA|ATESTAD|ATESTADO|DECLARA|F[ÉE]RIAS|AFAST|LICEN|DSR|COMPENS|ABONO|FERIADO|FER\b|FALTA)/;
 let seq = 0; const id = () => 'oc' + Date.now().toString(36) + (seq++).toString(36);
 
 /**
@@ -123,17 +124,18 @@ export function auditar(c, ctx = {}) {
   const add = (o) => oc.push({ id: id(), status: 'pendente', just: '', hist: [], ...o });
   const base = { func: chaveFunc(c), nome: c.nome, cargo: c.funcao };
   // identificação
-  if (!c.empresa || !c.cnpj) add({ ...base, data: '', tipo: 'Empresa', impeditiva: true, desc: 'Não foi possível identificar a empresa ou o CNPJ no cartão.', info: c.empresa || '—', acao: 'Confira o cabeçalho do cartão.' });
-  if (!c.nome) add({ ...base, data: '', tipo: 'Funcionário', impeditiva: true, desc: 'Nome do funcionário não identificado.', info: '—', acao: 'Confira o cartão.' });
+  if (!c.empresa || !c.cnpj) add({ ...base, data: '', tipo: 'Empresa', impeditiva: false, desc: 'Não foi possível identificar a empresa ou o CNPJ no cartão.', info: c.empresa || '—', acao: 'Confira o cabeçalho do cartão.' });
+  if (!c.nome) add({ ...base, data: '', tipo: 'Funcionário', impeditiva: false, desc: 'Nome do funcionário não identificado.', info: '—', acao: 'Confira o cartão.' });
   // dias
-  for (const d of c.dias) {
+  const semControle = REGRAS.semControle.test(c.funcao || '');
+  for (const d of semControle ? [] : c.dias) {
     if (c.admissao && d.data < c.admissao) continue;
     const n = d.marcas.length; const ocorr = d.ocorr;
     const info = [d.marcas.map((m) => m.h + (m.manual ? '*' : '')).join(' '), ocorr].filter(Boolean).join(' · ') || 'sem marcação';
     if (n % 2 === 1) add({ ...base, data: d.data, tipo: 'Batidas ímpares', impeditiva: true, desc: `${n} batida(s) no dia: a quantidade precisa ser par (4 ou 6).`, info, acao: 'Corrija a marcação no Secullum ou justifique.' });
-    else if (n && n !== 4 && n !== 6 && !ocorr) add({ ...base, data: d.data, tipo: 'Quantidade de batidas', impeditiva: true, desc: `${n} batidas no dia: o esperado é 4 ou 6.`, info, acao: 'Confira a jornada do dia.' });
-    if (!n && !ocorr && !d.fer) add({ ...base, data: d.data, tipo: 'Dia sem marcação', impeditiva: true, desc: 'Dia sem batidas e sem ocorrência (folga, atestado, férias).', info, acao: 'Confira se houve falta, folga ou atestado não lançado.' });
-    if (ocorr && !SEM_TRABALHO.test(ocorr)) add({ ...base, data: d.data, tipo: 'Ocorrência não reconhecida', impeditiva: true, desc: `Ocorrência "${ocorr}" não reconhecida pelo apura.`, info, acao: 'Confira e justifique.' });
+    else if (n && n !== 4 && n !== 6 && !ocorr) add({ ...base, data: d.data, tipo: 'Quantidade de batidas', impeditiva: false, desc: `${n} batidas no dia: o esperado é 4 ou 6.`, info, acao: 'Confira a jornada do dia.' });
+    if (!n && !ocorr && !d.fer) add({ ...base, data: d.data, tipo: 'Dia sem marcação', impeditiva: false, desc: 'Dia sem batidas e sem ocorrência (folga, atestado, férias).', info, acao: 'Confira se houve falta, folga ou atestado não lançado.' });
+    if (ocorr && !SEM_TRABALHO.test(ocorr)) add({ ...base, data: d.data, tipo: 'Ocorrência não reconhecida', impeditiva: false, desc: `Ocorrência "${ocorr}" não reconhecida pelo apura.`, info, acao: 'Confira e justifique.' });
     if (/^FALTA/.test(ocorr) && !n) add({ ...base, data: d.data, tipo: 'Falta no dia', impeditiva: false, desc: 'Falta lançada no cartão. Confira o desconto na folha (dia e DSR).', info, acao: 'Confira se há atestado ou abono; se não, desconte.' });
     for (const m of d.marcas.filter((x) => x.manual)) add({ ...base, data: d.data, tipo: 'Batida manual', impeditiva: false, desc: `Batida ${m.h} lançada manualmente (*).`, info, acao: 'Confira o motivo do lançamento manual.' });
   }
@@ -141,7 +143,7 @@ export function auditar(c, ctx = {}) {
   // a semana que cruza o dia 20 começa num fechamento e termina no outro: os dias do mês anterior (ctx.cauda) completam a semana
   const cauda = (ctx.cauda || []).filter((d) => c.ini && d.data < c.ini);
   const porData = new Map([...cauda, ...c.dias].map((d) => [d.data, d]));
-  if (c.ini && c.fim) {
+  if (c.ini && c.fim && !semControle) {
     let seg = c.ini; while (diaSemana(seg) !== 1) seg = somaDias(seg, 1);
     if (cauda.length && seg !== c.ini) { const ant = somaDias(seg, -7); if (porData.has(ant)) seg = ant; }
     for (; somaDias(seg, 6) <= c.fim; seg = somaDias(seg, 7)) {
@@ -152,8 +154,8 @@ export function auditar(c, ctx = {}) {
       const justif = ds.filter((d) => /^(ATESTAD|F[ÉE]RIAS|AFAST|LICEN)/.test(d.ocorr)).length;
       const precisa = seg >= REGRAS.mudancaFolgas ? 2 : 1; const regra = precisa === 2 ? '5x2 (2 folgas)' : '6x1 (1 folga)';
       const sem = `${dataBr(seg)} a ${dataBr(somaDias(seg, 6))}`;
-      if (folgas < precisa) add({ ...base, data: seg, tipo: folgas ? 'Folga a menos na semana' : 'Semana sem folga', impeditiva: !justif, desc: `Semana ${sem}: ${folgas} folga(s); a regra do período é ${regra}.${justif ? ` Há ${justif} dia(s) de atestado/férias: confira.` : ''}`, info: ds.map((d) => (d.marcas.length ? 'T' : d.ocorr ? d.ocorr.slice(0, 3) : '·')).join(' '), acao: 'Confira a escala ou justifique.' });
-      else if (folgas > precisa) add({ ...base, data: seg, tipo: 'Folgas a mais na semana', impeditiva: false, desc: `Semana ${sem}: ${folgas} folgas; a regra do período é ${regra}.`, info: '', acao: 'Confira (não é necessariamente irregular).' });
+      if (folgas < precisa) add({ ...base, data: seg, tipo: folgas ? 'Folga a menos na semana' : 'Semana sem folga', impeditiva: false, desc: `Semana ${sem}: ${folgas} folga(s); a regra do período é ${regra}.${justif ? ` Há ${justif} dia(s) de atestado/férias: confira.` : ''}`, info: ds.map((d) => (d.marcas.length ? 'T' : d.ocorr ? d.ocorr.slice(0, 3) : '·')).join(' '), acao: 'Confira a escala ou justifique.' });
+      else if (folgas > precisa) add({ ...base, data: seg, tipo: 'Folgas a mais na semana', impeditiva: true, desc: `Semana ${sem}: ${folgas} folgas; a regra do período é ${regra}.`, info: ds.filter((d) => /^FOLGA/.test(d.ocorr) && !d.marcas.length).map((d) => dataBr(d.data)).join(', '), acao: 'Corrija no Secullum ou justifique.' });
     }
   }
   // feriados trabalhados (FER com pelo menos uma batida): R$ 70 cada
@@ -180,9 +182,9 @@ export function auditar(c, ctx = {}) {
   }
   // linha TOTAIS: só valores positivos de EX100%, SALDO e NOT.TOT
   const t = c.totais;
-  if (!t) add({ ...base, data: '', tipo: 'Linha TOTAIS', impeditiva: true, desc: 'A linha TOTAIS não foi encontrada no cartão.', info: '', acao: 'Confira o arquivo (pode estar incompleto).' });
+  if (!t) add({ ...base, data: '', tipo: 'Linha TOTAIS', impeditiva: false, desc: 'A linha TOTAIS não foi encontrada no cartão.', info: '', acao: 'Confira o arquivo (pode estar incompleto).' });
   const pos = (s) => { const m = paraMin(s); return m !== null && m > 0 ? m : null; };
-  if (t) for (const [k, rot] of [['ex100', 'EX100%'], ['saldo', 'SALDO'], ['not', 'NOT.TOT.']]) if (t[k] && paraMin(t[k]) === null) add({ ...base, data: '', tipo: 'Linha TOTAIS', impeditiva: true, desc: `Valor de ${rot} ilegível na linha TOTAIS.`, info: t[k], acao: 'Confira o arquivo.' });
+  if (t) for (const [k, rot] of [['ex100', 'EX100%'], ['saldo', 'SALDO'], ['not', 'NOT.TOT.']]) if (t[k] && paraMin(t[k]) === null) add({ ...base, data: '', tipo: 'Linha TOTAIS', impeditiva: false, desc: `Valor de ${rot} ilegível na linha TOTAIS.`, info: t[k], acao: 'Confira o arquivo.' });
   const resumo = { cauda: caudaDe(c), ex100: t ? pos(t.ex100) : null, saldo: t ? pos(t.saldo) : null, not: t ? pos(t.not) : null, ex50: t ? pos(t.ex50) : null, carry: carryOut,
     feriados: ind.filter((x) => x.tipo === 'Feriado trabalhado').length, indFeriados: ind.filter((x) => x.tipo === 'Feriado trabalhado').reduce((s, x) => s + x.valor, 0),
     domPares: ind.filter((x) => x.tipo === 'Domingos consecutivos').length, indDomingos: ind.filter((x) => x.tipo === 'Domingos consecutivos').reduce((s, x) => s + x.valor, 0) };

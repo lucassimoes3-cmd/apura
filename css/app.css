@@ -1421,3 +1421,4 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .ptmc { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; min-width: 0; } .ptmc input { width: 16px; height: 16px; }
 .ptmul.sel { background: #F3F5FF; }
 .tbl tr.selr td { background: #F3F5FF; }
+.ptgrupo { margin-top: 10px; } .ptgh { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; background: #F7F8FA; border-bottom: 1px solid var(--line2); flex-wrap: wrap; } .ptgh small { font-size: 12.5px; }
