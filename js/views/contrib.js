@@ -2,7 +2,7 @@
 // Vale para todos os segmentos (regras da Biblioteca fiscal) e para Real e Presumido.
 import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerArquivos } from '../fiscal/leitura.js';
-import { decodificar, codificar, lerContrib, base, baseDeXmls, lerFiscalResumo, analisar, calcular, opcoesPadrao, gerar, resumoDe, brl } from '../fiscal/contrib.js';
+import { decodificar, codificar, lerContrib, base, baseDeXmls, lerFiscalResumo, esqueletoContrib, analisar, calcular, opcoesPadrao, gerar, resumoDe, brl } from '../fiscal/contrib.js';
 import { REGRAS, NCM_PC, segmento } from '../fiscal/biblioteca.js';
 import { baixar } from '../fiscal/xlsx.js';
 import { landingModulo, demonstrativo, contar, evento, cardConsertar } from './modulo.js';
@@ -22,14 +22,14 @@ export async function viewContrib({ S, cabecalho }) {
     if (reg.status === 'concluida' && !continuar) return desenha(demoDe(reg));
     // retoma: o TXT guardado + as escolhas
     const comp = String(reg.competencia).slice(0, 7);
-    const bytes = await S.store.lerArquivo(emp.id, 'contrib', comp).catch(() => null);
+    const gerado = !!reg.dados?.gerado; const bytes = await S.store.lerArquivo(emp.id, gerado ? 'contrib_gerado' : 'contrib', comp).catch(() => null);
     if (!bytes) { toast('O arquivo desta competência não está disponível. Importe o TXT novamente; as escolhas serão reaplicadas.'); SESS[emp.id + '|' + comp] = { reg, P: reg.dados?.P }; return desenha(await telaImportar()); }
-    await carregar(bytes, reg.dados?.arquivo || 'efd.txt', { reg, P: reg.dados?.P });
+    await carregar(bytes, reg.dados?.arquivo || 'efd.txt', { reg, P: reg.dados?.P, gerado });
   };
   const demoDe = (reg) => demonstrativo({ emp, comp: String(reg.competencia).slice(0, 7), modulo: 'SPED Contribuições', reg,
     voltar: () => viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)),
     continuar: () => abrirReg(reg, { continuar: true }),
-    arquivos: [['TXT original', async () => { const b = await S.store.lerArquivo(emp.id, 'contrib', String(reg.competencia).slice(0, 7)); if (b) baixar(new Blob([b]), reg.dados?.arquivo || 'efd-contribuicoes.txt'); else toast('Arquivo não guardado.'); }],
+    arquivos: reg.dados?.gerado ? [['TXT gerado', async () => { const b = await S.store.lerArquivo(emp.id, 'contrib_gerado', String(reg.competencia).slice(0, 7)); if (!b) return toast('Arquivo não guardado.'); const { texto, enc } = decodificar(b); const sp = lerContrib(texto); const bb = base(sp, { xml: reg.dados?.xml || null, fiscal: reg.dados?.fiscal || null, seg, gerado: true }); const P = reg.dados?.P || opcoesPadrao(sp, bb, emp); const g = gerar(sp, bb, P, seg); baixar(new Blob([codificar(g.linhas.join('\r\n') + '\r\n', enc)]), 'EFD-Contribuicoes-' + String(reg.competencia).slice(0, 7) + '.txt'); }]] : [['TXT original', async () => { const b = await S.store.lerArquivo(emp.id, 'contrib', String(reg.competencia).slice(0, 7)); if (b) baixar(new Blob([b]), reg.dados?.arquivo || 'efd-contribuicoes.txt'); else toast('Arquivo não guardado.'); }],
       ['TXT corrigido', async () => { const b = await S.store.lerArquivo(emp.id, 'contrib', String(reg.competencia).slice(0, 7)); if (!b) return toast('Arquivo não guardado.'); const { texto, enc } = decodificar(b); const sp = lerContrib(texto); const bb = base(sp, { xml: reg.dados?.xml || null, fiscal: reg.dados?.fiscal || null, seg }); const P = reg.dados?.P || opcoesPadrao(sp, bb, emp); const g = gerar(sp, bb, P, seg); baixar(new Blob([codificar(g.linhas.join('\r\n') + '\r\n', enc)]), 'EFD-Contribuicoes-corrigida-' + compBarra(String(reg.competencia).slice(0, 7)).replace('/', '-') + '.txt'); }]] });
 
   async function telaImportar() {
@@ -53,7 +53,7 @@ export async function viewContrib({ S, cabecalho }) {
       !emp.perfil_fiscal?.segmento ? h('div', { class: 'msg warn slim', style: { marginTop: '14px' } }, 'Informe o segmento da empresa no Perfil da empresa para o apura aplicar as regras certas do manual.') : null);
   }
 
-  async function carregar(bytes, nome, { reg, P: P0, xmls = [], fiscalBytes = null, fiscal: fiscal0 = null, xml: xml0 = null } = {}) {
+  async function carregar(bytes, nome, { reg, P: P0, xmls = [], fiscalBytes = null, fiscal: fiscal0 = null, xml: xml0 = null, gerado = false } = {}) {
     let sp, b; const { texto, enc } = decodificar(bytes);
     try { sp = lerContrib(texto); } catch (e) { toast(e.message); return; }
     if (sp.cnpj && emp.cnpj && sp.cnpj.slice(0, 8) !== String(emp.cnpj).replace(/\D/g, '').slice(0, 8)) toast('Atenção: o CNPJ do arquivo é de outra empresa.');
@@ -64,14 +64,15 @@ export async function viewContrib({ S, cabecalho }) {
       if (fiscal && sp.cnpj && fiscal.cnpj && fiscal.cnpj.slice(0, 8) !== sp.cnpj.slice(0, 8)) { toast('O SPED Fiscal é de outra empresa: não foi usado.'); fiscal = null; }
       else if (fiscal && fiscal.fim && sp.fim && fiscal.fim !== sp.fim) { toast('O SPED Fiscal é de outra competência: não foi usado.'); fiscal = null; }
     }
-    b = base(sp, { xml, fiscal, seg });
+    b = base(sp, { xml, fiscal, seg, gerado });
     const an = analisar(sp, b, emp, seg);
     const P = { ...an.P, ...(P0 || {}), separar: { ...an.P.separar, ...(P0?.separar || {}) }, manual: { ...an.P.manual, ...(P0?.manual || {}) } };
     const comp = sp.comp;
-    const F = SESS[emp.id + '|' + comp] = { sp, b, an, P, nome, enc, bytes, reg, xml, fiscal, comp, status: reg?.status, aplicar: Object.fromEntries(an.achados.filter((a) => a.corrige).map((a) => [a.id, a.grav === 'erro' || a.grav === 'atencao'])), eventos: reg?.resultado?.demo?.eventos || [] };
-    if (!reg || xmls.length || fiscalBytes) F.eventos.push(evento(`EFD-Contribuições importada (${b.docs} documentos de saída)${xmls.length ? ` com ${xmls.length} XMLs` : ''}${fiscalBytes && fiscal ? ' e o SPED Fiscal' : ''}`, S.perfil?.nome));
+    const F = SESS[emp.id + '|' + comp] = { sp, b, an, P, nome, enc, bytes, reg, xml, fiscal, comp, gerado, status: reg?.status, aplicar: Object.fromEntries(an.achados.filter((a) => a.corrige).map((a) => [a.id, a.grav === 'erro' || a.grav === 'atencao'])), eventos: reg?.resultado?.demo?.eventos || [] };
+    if (gerado && !reg) F.eventos.push(evento(`EFD-Contribuições montada a partir do SPED Fiscal (${fiscal?.docs || 0} documentos de saída)${xmls.length ? ` com ${xmls.length} XMLs` : ''}`, S.perfil?.nome));
+    else if (!reg || xmls.length || fiscalBytes) F.eventos.push(evento(`EFD-Contribuições importada (${b.docs} documentos de saída)${xmls.length ? ` com ${xmls.length} XMLs` : ''}${fiscalBytes && fiscal ? ' e o SPED Fiscal' : ''}`, S.perfil?.nome));
     // guarda o TXT (últimas 3 competências) e o rascunho
-    S.store.guardarArquivo(emp.id, 'contrib', comp, bytes).catch((e) => toast(e.message));
+    S.store.guardarArquivo(emp.id, gerado ? 'contrib_gerado' : 'contrib', comp, bytes).catch((e) => toast(e.message));
     await salvarRascunho(F);
     desenha(trabalho(F));
   }
@@ -82,18 +83,19 @@ export async function viewContrib({ S, cabecalho }) {
     const demo = demoInfo(F, calc);
     try {
       const r = await S.store.salvarApuracao({ id: F.reg?.id, empresa_id: emp.id, competencia: F.comp + '-01', modo: 'manual', status,
-        dados: { modulo: 'contrib', arquivo: F.nome, P: F.P, xml: F.xml ? { porClasse: F.xml.porClasse, porClasseCfop: F.xml.porClasseCfop, taxa: F.xml.taxa, notasTaxa: F.xml.notasTaxa, total: F.xml.total, bruto: F.xml.bruto, notas: F.xml.notas, canceladas: F.xml.canceladas, ncmAjustes: (F.xml.ncmAjustes || []).slice(0, 30) } : null, fiscal: F.fiscal || null },
+        dados: { modulo: 'contrib', gerado: !!F.gerado, arquivo: F.nome, P: F.P, xml: F.xml ? { porClasse: F.xml.porClasse, porClasseCfop: F.xml.porClasseCfop, taxa: F.xml.taxa, notasTaxa: F.xml.notasTaxa, total: F.xml.total, bruto: F.xml.bruto, notas: F.xml.notas, canceladas: F.xml.canceladas, ncmAjustes: (F.xml.ncmAjustes || []).slice(0, 30) } : null, fiscal: F.fiscal || null },
         resultado: { contrib: resumoDe(F.sp, F.b, calc), demo, receita: calc.receita, total: calc.total } });
-      F.reg = { ...(F.reg || {}), id: r.id, status, competencia: F.comp + '-01', resultado: { demo }, dados: { P: F.P } };
+      F.reg = { ...(F.reg || {}), id: r.id, status, competencia: F.comp + '-01', resultado: { demo }, dados: { P: F.P, gerado: !!F.gerado, arquivo: F.nome, xml: F.xml || null, fiscal: F.fiscal || null } };
     } catch (e) { void e; }
   }
   function demoInfo(F, calc) {
-    const kpis = [{ rotulo: 'PIS + COFINS do mês', valor: calc.total, destaque: true }, { rotulo: 'Antes (declarado)', valor: F.b.pisDecl + F.b.cofDecl }, { rotulo: 'Receita tributada', valor: calc.tributavel }, { rotulo: 'ICMS fora da base', valor: calc.icmsExcl }];
-    const antesDepois = [{ rotulo: 'PIS (M210)', antes: F.b.pisDecl, depois: calc.pisTotal }, { rotulo: 'COFINS (M610)', antes: F.b.cofDecl, depois: calc.cofTotal }];
-    for (const [cl, val] of Object.entries(calc.classes)) antesDepois.push({ rotulo: NCM_PC[cl].nome.split(' (')[0] + ` · CST ${NCM_PC[cl].cst}`, antes: 'não separadas', depois: val, tipo: 'moeda' });
+    const kpis = [{ rotulo: 'PIS + COFINS do mês', valor: calc.total, destaque: true }, F.gerado ? { rotulo: 'Receita das saídas', valor: calc.receitaBruta } : { rotulo: 'Antes (declarado)', valor: F.b.pisDecl + F.b.cofDecl }, { rotulo: 'Receita tributada', valor: calc.tributavel }, { rotulo: 'ICMS fora da base', valor: calc.icmsExcl }];
+    const antesDepois = F.gerado ? [{ rotulo: 'Base de cálculo', antes: calc.receitaBruta, depois: calc.bc }] : [{ rotulo: 'PIS (M210)', antes: F.b.pisDecl, depois: calc.pisTotal }, { rotulo: 'COFINS (M610)', antes: F.b.cofDecl, depois: calc.cofTotal }];
+    for (const [cl, val] of Object.entries(calc.classes)) antesDepois.push({ rotulo: NCM_PC[cl].nome.split(' (')[0] + ` · CST ${NCM_PC[cl].cst}`, antes: F.gerado ? 'na receita' : 'não separadas', depois: val, tipo: 'moeda' });
     if (calc.taxa) antesDepois.push({ rotulo: 'Taxa de serviço / gorjeta', antes: 'na receita', depois: calc.taxa });
     const itens = [{ rotulo: 'Tributada (CST 01)', valor: calc.tributavel - calc.icmsExcl }, ...Object.entries(calc.classes).map(([cl, val]) => ({ rotulo: NCM_PC[cl].nome.split(' (')[0], valor: val })), { rotulo: 'ICMS excluído', valor: calc.icmsExcl, cor: '#B5C0D0' }, ...(calc.taxa ? [{ rotulo: 'Taxa de serviço', valor: calc.taxa, cor: '#E0A12B' }] : [])];
     const decisoes = [];
+    if (F.gerado) decisoes.push({ texto: 'EFD-Contribuições montada pelo apura. a partir do SPED Fiscal', base: 'Receita das saídas (C190) e ICMS a recolher (E110/E116)' });
     decisoes.push({ texto: F.P.modo === 'consolidado' ? 'Escrituração consolidada (F550), regime de competência' : 'Escrituração detalhada (documentos corrigidos)', base: 'Guia Prático da EFD-Contribuições' });
     decisoes.push({ texto: { destacado: 'ICMS destacado excluído da base', efetivo: 'Só o ICMS efetivo (carga de 2,4%) excluído da base', recolher: `ICMS a recolher do SPED Fiscal (${brl(calc.icmsExcl)}) excluído da base`, informado: `ICMS informado (${brl(calc.icmsExcl)}) excluído da base`, nenhum: 'ICMS mantido na base' }[F.P.icms], base: regra('comercio.tema69')?.base });
     if (F.P.fonteXml) decisoes.push({ texto: `Receita apurada pelos XMLs das notas de saída (${F.xml?.notas || ''} notas)`, base: 'Itens de cada NFC-e/NF-e: NCM, CFOP e descrição' });
@@ -110,10 +112,10 @@ export async function viewContrib({ S, cabecalho }) {
       let xmls = [];
       if (outros.length) { toast(`Lendo ${outros.length} arquivo(s)…`); xmls = (await lerArquivos(outros, () => {})).notas; }
       if (!fiscalBytes && !xmls.length) { toast('Nenhum SPED Fiscal ou XML reconhecido.'); return; }
-      await carregar(F.bytes, F.nome, { reg: F.reg, xmls, fiscalBytes, fiscal: F.fiscal, xml: xmls.length ? null : F.xml });
+      await carregar(F.bytes, F.nome, { reg: F.reg, xmls, fiscalBytes, fiscal: F.fiscal, xml: xmls.length ? null : F.xml, gerado: F.gerado });
       toast(`${fiscalBytes ? 'SPED Fiscal' : ''}${fiscalBytes && xmls.length ? ' e ' : ''}${xmls.length ? xmls.length + ' XMLs' : ''} incluído(s) no cálculo.`);
     } });
-    const falta = [!F.fiscal ? 'SPED Fiscal' : null, !F.xml ? 'XMLs' : null].filter(Boolean);
+    const falta = [!F.fiscal && !F.gerado ? 'SPED Fiscal' : null, !F.xml ? 'XMLs' : null].filter(Boolean);
     return h('button', { class: 'btn ghost sm', id: 'cx-anexar', title: 'Incluir o SPED Fiscal do mês e/ou os XMLs das notas de saída', onclick: () => inp.click() }, inp, falta.length ? '+ ' + falta.join(' e ') : '+ Anexar arquivos');
   }
   function trabalho(F) {
@@ -123,9 +125,9 @@ export async function viewContrib({ S, cabecalho }) {
     const atualizar = (animar) => {
       const calc = calcular(sp, b, F.P, seg);
       if (animar) contar(kDepois, calc.total); else kDepois.textContent = brl(calc.total);
-      kAntes.textContent = brl(b.pisDecl + b.cofDecl);
-      const dif = calc.total - (b.pisDecl + b.cofDecl); kDif.textContent = (dif >= 0 ? '+ ' : '− ') + brl(Math.abs(dif)); kDif.className = 'pill ' + (dif > 0 ? 'amber' : 'green');
-      const linhas = [['Receita bruta', b.receita, calc.receitaBruta], ['Taxa de serviço fora', 0, calc.taxa], ['Sai da base (CST 04/06)', 0, calc.fora], ['ICMS excluído', 0, calc.icmsExcl], ['Base de cálculo', null, calc.bc], ['PIS (M210)', b.pisDecl, calc.pisTotal], ['COFINS (M610)', b.cofDecl, calc.cofTotal]];
+      kAntes.textContent = brl(F.gerado ? calc.receitaBruta : b.pisDecl + b.cofDecl);
+      const dif = calc.total - (b.pisDecl + b.cofDecl); kDif.textContent = F.gerado ? `PIS ${brl(calc.pisTotal)} · COFINS ${brl(calc.cofTotal)}` : (dif >= 0 ? '+ ' : '− ') + brl(Math.abs(dif)); kDif.className = 'pill ' + (F.gerado ? '' : dif > 0 ? 'amber' : 'green');
+      const linhas = F.gerado ? [['Receita das saídas', null, calc.receitaBruta], ['Taxa de serviço fora', null, calc.taxa], ['Sai da base (CST 04/06)', null, calc.fora], ['ICMS excluído', null, calc.icmsExcl], ['Base de cálculo', null, calc.bc], ['PIS (M210)', null, calc.pisTotal], ['COFINS (M610)', null, calc.cofTotal]] : [['Receita bruta', b.receita, calc.receitaBruta], ['Taxa de serviço fora', 0, calc.taxa], ['Sai da base (CST 04/06)', 0, calc.fora], ['ICMS excluído', 0, calc.icmsExcl], ['Base de cálculo', null, calc.bc], ['PIS (M210)', b.pisDecl, calc.pisTotal], ['COFINS (M610)', b.cofDecl, calc.cofTotal]];
       tabAD.replaceChildren(...linhas.map(([r, a, d]) => h('tr', null, h('td', null, r), h('td', { class: 'ant' }, a === null ? '—' : brl(a)), h('td', { class: 'seta' }, '→'), h('td', { class: 'dep' }, brl(d)))));
       clearTimeout(F.t); F.t = setTimeout(() => salvarRascunho(F), 600);
     };
@@ -150,11 +152,11 @@ export async function viewContrib({ S, cabecalho }) {
           !a.corrige && a.grav !== 'sugestao' && a.grav !== 'ok' && a.grav !== 'atencao' ? h('span', { class: 'pill' }, 'Corrigir na origem') : null),
         h('div', { class: 'cxb' }, escolhas(a), ...(a.regra ? porque(a.regra) || [] : [])));
     });
-    const modo = sp.cumulativo ? h('div', { class: 'card cxmodo' }, h('b', null, 'Forma de escriturar'), h('div', { class: 'ops' }, radio('modo', 'consolidado', 'Consolidado (F550)', 'Uma linha por CST; separa bebidas e monofásicos. Recomendado no Presumido.'), radio('modo', 'detalhado', 'Detalhado (corrige cada documento)', 'Mantém as notas; não separa por produto.'))) : null;
+    const modo = sp.cumulativo && !F.gerado ? h('div', { class: 'card cxmodo' }, h('b', null, 'Forma de escriturar'), h('div', { class: 'ops' }, radio('modo', 'consolidado', 'Consolidado (F550)', 'Uma linha por CST; separa bebidas e monofásicos. Recomendado no Presumido.'), radio('modo', 'detalhado', 'Detalhado (corrige cada documento)', 'Mantém as notas; não separa por produto.'))) : null;
     const lc = h('label', { class: 'card cxlc' }, h('input', { type: 'checkbox', checked: !!F.P.lc224, onchange: (e) => { F.P.lc224 = e.target.checked; atualizar(true); } }), h('div', null, h('b', null, 'Redução linear da LC 224/2025'), h('small', null, 'Cobra 10% das alíquotas cheias sobre o que tem alíquota zero ou monofásico (M220/M620). Conferir se o seu incentivo está sujeito.')), ...(porque('comercio.lc224') || []));
     const btnGerar = h('button', { class: 'btn primary', id: 'cx-gerar', onclick: async () => {
       const g = gerar(sp, b, F.P, seg);
-      const txtG = g.linhas.join('\r\n') + '\r\n'; const nomeG = 'EFD-Contribuicoes-corrigida-' + compBarra(F.comp).replace('/', '-') + '.txt';
+      const txtG = g.linhas.join('\r\n') + '\r\n'; const nomeG = (F.gerado ? 'EFD-Contribuicoes-' : 'EFD-Contribuicoes-corrigida-') + compBarra(F.comp).replace('/', '-') + '.txt';
       // 1.9.0: conferência do PVA antes de concluir
       const dec = await conferenciaPva({ texto: txtG, tipo: 'contrib', emp });
       if (dec === 'cancelar') return;
@@ -164,24 +166,57 @@ export async function viewContrib({ S, cabecalho }) {
         return;
       }
       baixar(new Blob([codificar(txtG, F.enc)]), nomeG);
-      F.eventos.push(evento('TXT corrigido gerado', S.perfil?.nome));
+      F.eventos.push(evento(F.gerado ? 'TXT exportado e competência concluída' : 'TXT corrigido gerado', S.perfil?.nome));
       await salvarRascunho(F, 'concluida');
-      S.store.registrar(emp.id, 'contrib', 'EFD-Contribuições corrigida', { texto: `PIS+COFINS ${brl(b.pisDecl + b.cofDecl)} → ${brl(g.calc.total)}` }).catch(() => {});
-      toast('TXT corrigido gerado. Valide no PVA antes de transmitir.');
-    } }, 'Gerar TXT corrigido');
+      S.store.registrar(emp.id, 'contrib', F.gerado ? 'EFD-Contribuições gerada do SPED Fiscal' : 'EFD-Contribuições corrigida', { texto: F.gerado ? `PIS+COFINS ${brl(g.calc.total)}` : `PIS+COFINS ${brl(b.pisDecl + b.cofDecl)} → ${brl(g.calc.total)}` }).catch(() => {});
+      toast(F.gerado ? 'EFD-Contribuições exportada e concluída. Valide no PVA antes de transmitir.' : 'TXT corrigido gerado. Valide no PVA antes de transmitir.');
+      if (F.gerado) { delete SESS[emp.id + '|' + F.comp]; desenha(demoDe(F.reg)); }
+    } }, F.gerado ? 'Exportar TXT e concluir' : 'Gerar TXT corrigido');
     const pg = h('div', { class: 'vin' },
-      cabecalho('SPED Contribuições', `${compLonga(F.comp)} · ${sp.nome} · ${sp.cumulativo ? 'cumulativo (Presumido)' : 'não cumulativo (Real)'} · ${b.docs} documentos`, [anexar(F), h('button', { class: 'btn ghost sm', onclick: () => { delete SESS[emp.id + '|' + F.comp]; viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); } }, '← Competências'), h('button', { class: 'btn ghost sm', onclick: async () => { delete SESS[emp.id + '|' + F.comp]; desenha(await telaImportar()); } }, 'Recomeçar')]),
-      h('div', { class: 'cxkpis' }, h('div', { class: 'kpi2' }, h('small', null, 'Antes (declarado)'), kAntes), h('div', { class: 'kpi2 big' }, h('small', null, 'Depois (com o que você marcou)'), kDepois, kDif), h('div', { class: 'kpi2' }, h('small', null, 'Erros e avisos'), h('strong', null, String(an.achados.filter((a) => a.grav !== 'sugestao' && a.grav !== 'ok').length)))),
+      cabecalho(F.gerado ? 'Gerar SPED Contribuições' : 'SPED Contribuições', F.gerado ? `${compLonga(F.comp)} · ${sp.nome} · montada a partir do SPED Fiscal (${F.fiscal?.docs || 0} documentos de saída)` : `${compLonga(F.comp)} · ${sp.nome} · ${sp.cumulativo ? 'cumulativo (Presumido)' : 'não cumulativo (Real)'} · ${b.docs} documentos`, [anexar(F), h('button', { class: 'btn ghost sm', onclick: () => { delete SESS[emp.id + '|' + F.comp]; viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); } }, '← Competências'), h('button', { class: 'btn ghost sm', onclick: async () => { delete SESS[emp.id + '|' + F.comp]; desenha(await telaImportar()); } }, 'Recomeçar')]),
+      h('div', { class: 'cxkpis' }, h('div', { class: 'kpi2' }, h('small', null, F.gerado ? 'Receita das saídas' : 'Antes (declarado)'), kAntes), h('div', { class: 'kpi2 big' }, h('small', null, F.gerado ? 'PIS + COFINS a recolher' : 'Depois (com o que você marcou)'), kDepois, kDif), h('div', { class: 'kpi2' }, h('small', null, 'Erros e avisos'), h('strong', null, String(an.achados.filter((a) => a.grav !== 'sugestao' && a.grav !== 'ok').length)))),
       h('div', { class: 'cxwrap' }, h('div', { class: 'cxl' }, ...lista, modo, lc),
         h('div', { class: 'cxr' }, h('div', { class: 'card sticky' }, h('b', null, 'Antes × depois'), h('table', { class: 'dad' }, tabAD), h('div', { class: 'small muted', style: { margin: '10px 0' } }, 'O TXT corrigido refaz o bloco M (e o F, no consolidado) e reconta os registros. Valide no PVA antes de transmitir.'), btnGerar))));
     atualizar(true);
     return pg;
   }
 
+  // 1.19.0: construir a EFD-Contribuições a partir do SPED Fiscal (Lucro Presumido)
+  async function telaGerar() {
+    const inp = h('input', { type: 'file', accept: '.txt,.xml,.zip', multiple: true, style: { display: 'none' }, onchange: (e) => receber(e.target.files) });
+    const st = h('div', { class: 'small muted', style: { marginTop: '8px' } });
+    async function receber(files) {
+      const l = [...files]; let fiscalBytes = null; const outros = l.filter((f) => !/\.txt$/i.test(f.name));
+      for (const f of l.filter((x) => /\.txt$/i.test(x.name))) { const bb = new Uint8Array(await f.arrayBuffer()); if (ehFiscal(bb)) fiscalBytes = bb; }
+      if (!fiscalBytes) { st.textContent = 'Inclua o TXT do SPED Fiscal (EFD ICMS/IPI) do mês. Os XMLs são opcionais.'; return; }
+      let fiscal;
+      try { fiscal = lerFiscalResumo(decodificar(fiscalBytes).texto); } catch (e) { st.textContent = e.message; return; }
+      const cnpjEmp = String(emp.cnpj || '').replace(/\D/g, '');
+      if (cnpjEmp && fiscal.cnpj && fiscal.cnpj.slice(0, 8) !== cnpjEmp.slice(0, 8)) { st.textContent = 'O SPED Fiscal é de outra empresa (CNPJ diferente).'; return; }
+      if (!fiscal.saidas) { st.textContent = 'O SPED Fiscal não tem notas de saída no período: não há receita para o PIS/COFINS.'; return; }
+      st.replaceChildren(h('div', { class: 'prog' }, h('i', { style: { width: '10%' } })), h('span', null, 'Montando a EFD-Contribuições…'));
+      let xmls = [];
+      if (outros.length) { const bar = st.querySelector('.prog i'); const r = await lerArquivos(outros, (n, t) => { bar.style.width = Math.round(10 + 80 * n / t) + '%'; st.lastChild.textContent = `Lendo XMLs ${n} de ${t}…`; }); xmls = r.notas; }
+      const contador = await S.store.preench('contador').catch(() => null);
+      const texto = esqueletoContrib({ fiscal, emp, contador });
+      const comp = `${fiscal.fim.slice(4, 8)}-${fiscal.fim.slice(2, 4)}`;
+      if (!contador?.nome) toast('Dados do contador (0100) não preenchidos: complete em “Preenchimento para geração de declarações”.');
+      await carregar(codificar(texto, 'latin1'), 'EFD-Contribuicoes-' + comp + '.txt', { xmls, fiscal, gerado: true });
+    }
+    const drop = h('div', { class: 'drop', id: 'cg-drop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); receber(e.dataTransfer.files); } },
+      icon('upload', 28), h('b', null, 'Solte aqui o SPED Fiscal do mês'), h('span', null, 'Junto, se tiver, os XMLs das notas de saída (NFC-e/NF-e) ou um .zip: com eles o apura. separa bebidas frias, monofásicos e a taxa de serviço item a item.'), inp);
+    return h('div', { class: 'vin' }, cabecalho('Gerar SPED Contribuições', `${compLonga(S.comp)} · a partir do SPED Fiscal · Lucro Presumido (cumulativo)`, [h('button', { class: 'btn ghost sm', onclick: () => viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)) }, '← Voltar')]),
+      emp.regime && !/presumido/i.test(emp.regime) ? h('div', { class: 'msg warn slim', style: { marginBottom: '14px' } }, `Esta empresa está cadastrada como ${emp.regime}. Por enquanto a geração cobre o Lucro Presumido (cumulativo); no Lucro Real faltam os créditos das entradas.`) : null,
+      drop, st,
+      h('div', { class: 'card', style: { marginTop: '16px', padding: '18px 22px' } }, h('b', null, 'Como funciona'),
+        h('ol', { class: 'small', style: { margin: '10px 0 0 18px', lineHeight: '1.9' } }, h('li', null, 'O apura. lê a receita das saídas (C190) e o ICMS a recolher (E110/E116) do SPED Fiscal.'), h('li', null, 'Você escolhe: taxa de serviço, bebidas frias e monofásicos, ICMS a excluir e LC 224/2025.'), h('li', null, 'Exporta o TXT (F550 + bloco M) e a competência fica concluída, com o demonstrativo salvo.'))));
+  }
+  const cardGerar = () => h('button', { class: 'mcard conserto', type: 'button', id: 'card-gerar', onclick: async () => desenha(await telaGerar()) }, h('span', { class: 'mplus' }, icon('sped', 18)), h('b', null, 'Gerar a partir do SPED Fiscal'), h('small', null, 'Importe o SPED Fiscal (e os XMLs, se tiver), escolha as opções e exporte a EFD-Contribuições pronta.'));
+
   const aberto = SESS[k]?.sp && SESS[k].status !== 'concluida' ? SESS[k] : null;
   if (aberto) desenha(trabalho(aberto));
   else desenha(await landingModulo({ S, modulo: 'contrib', titulo: 'SPED Contribuições', sub: 'PIS e COFINS conferidos e corrigidos, com o porquê de cada ajuste', cabecalho,
     novo: async () => desenha(await telaImportar()), abrir: (reg, o) => abrirReg(reg, o), vazio: 'Nenhuma EFD-Contribuições conferida ainda.',
-    cardsExtra: [cardConsertar(async () => desenha(await viewConsertar({ S, cabecalho, tipo: 'contrib', voltar: () => { viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); } })))] }));
+    cardsExtra: [cardGerar(), cardConsertar(async () => desenha(await viewConsertar({ S, cabecalho, tipo: 'contrib', voltar: () => { viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)); } })))] }));
   return raiz;
 }

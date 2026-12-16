@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.18.2';
+export const VERSAO = '1.19.0';
 export const NOVIDADES = [
+  { versao: '1.19.0', data: '2026-12-16', itens: [
+    'SPED Contribuições: novo “Gerar a partir do SPED Fiscal” — importe o SPED Fiscal (e os XMLs, se tiver), escolha taxa de serviço, bebidas frias e monofásicos, ICMS a excluir e LC 224/2025, e exporte a EFD-Contribuições pronta (Lucro Presumido, consolidada no F550)',
+    'Ao exportar, a competência fica concluída com o demonstrativo e o TXT gerado guardado para baixar de novo',
+    'Os dados do contador (0100) vêm do Preenchimento para geração de declarações',
+  ] },
   { versao: '1.18.2', data: '2026-12-16', itens: [
     'SPED Contribuições: reconhece o arquivo que já veio tratado (F550 com CST 04/06, exclusão e LC 224) e mostra “Arquivo já tratado · nada a corrigir”, sem diferença falsa',
     'SPED Contribuições: aceita o SPED Fiscal do mês junto — o ICMS a recolher (E110/E116) sai da base, com opção de informar outro valor',

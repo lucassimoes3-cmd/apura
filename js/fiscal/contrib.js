@@ -98,7 +98,7 @@ export function lerFiscalResumo(texto) {
   const regs = texto.split(/\r?\n/).filter((l) => l.startsWith('|')).map((l) => l.split('|'));
   const r0 = regs.find((r) => r[1] === '0000');
   if (!r0 || !regs.some((r) => r[1] === 'E110' || r[1] === 'C190')) throw new Error('Este arquivo não parece um SPED Fiscal (EFD ICMS/IPI).');
-  const out = { cnpj: r0[7], ini: r0[4], fim: r0[5], icmsRecolher: 0, saidas: 0, porCfopCst: {}, cst41: 0, cst60: 0 };
+  const out = { cnpj: r0[7], ini: r0[4], fim: r0[5], nome: r0[6], uf: r0[9], ie: r0[10], codMun: r0[11], im: r0[12] || '', icmsRecolher: 0, saidas: 0, porCfopCst: {}, cst41: 0, cst60: 0, docs: 0 };
   const e110 = regs.find((r) => r[1] === 'E110'); if (e110) out.icmsRecolher = c(e110[13]);
   let doc = null;
   for (const r of regs) {
@@ -106,11 +106,30 @@ export function lerFiscalResumo(texto) {
     else if (r[1] === 'C190' && doc && doc[2] === '1' && !['02', '03', '04', '05'].includes(doc[6])) {
       const cfop = r[3]; if (!/^[56]/.test(cfop) || /^[56](20[1-9]|41[0-2]|55[3-6]|90[0-9]|91[0-9]|949)$/.test(cfop)) continue;
       const cst = String(r[2]).slice(-2); const val = c(r[5]);
-      out.saidas += val; const kk = cfop + '/' + cst; out.porCfopCst[kk] = (out.porCfopCst[kk] || 0) + val;
+      out.saidas += val; out.docsSet = out.docsSet || new Set(); out.docsSet.add(doc); const kk = cfop + '/' + cst; out.porCfopCst[kk] = (out.porCfopCst[kk] || 0) + val;
       if (cst === '41') out.cst41 += val; if (cst === '60') out.cst60 += val;
     }
   }
+  out.docs = out.docsSet ? out.docsSet.size : 0; delete out.docsSet;
   return out;
+}
+// 1.19.0: EFD-Contribuições construída a partir do SPED Fiscal (Lucro Presumido, cumulativo, consolidado no F550).
+// Monta só a estrutura (0000, 0100, 0110, 0140 e blocos vazios); o F e o M saem do cálculo, como na correção.
+export function esqueletoContrib({ fiscal, emp = {}, contador = {} }) {
+  const d = (x) => String(x || '').replace(/\D/g, '');
+  const tipos = emp.tipos || [];
+  const ativ = tipos.includes('industria') ? '0' : (tipos.length === 1 && tipos[0] === 'servicos') ? '1' : '2';
+  const ct = contador || {};
+  const lin = [
+    L('0000', '006', '0', '', '', fiscal.ini, fiscal.fim, fiscal.nome || emp.razao || '', d(fiscal.cnpj || emp.cnpj), fiscal.uf || emp.uf || '', fiscal.codMun || '', '', '00', ativ),
+    L('0001', '0'),
+    L('0100', ct.nome || '', d(ct.cpf), ct.crc || '', d(ct.cnpj), d(ct.cep), ct.end || '', ct.num || '', ct.compl || '', ct.bairro || '', d(ct.fone), '', ct.email || '', d(ct.cod_mun)),
+    L('0110', '2', '', '1', '2'),
+    L('0140', '', fiscal.nome || emp.razao || '', d(fiscal.cnpj || emp.cnpj), fiscal.uf || emp.uf || '', d(fiscal.ie || emp.ie), fiscal.codMun || '', d(fiscal.im), ''),
+    L('0990', '6'), L('A001', '1'), L('A990', '2'), L('C001', '1'), L('C990', '2'), L('D001', '1'), L('D990', '2'),
+    L('F001', '1'), L('F990', '2'), L('I001', '1'), L('I990', '2'), L('M001', '1'), L('M990', '2'), L('P001', '1'), L('P990', '2'), L('1001', '1'), L('1990', '2'),
+  ];
+  return lin.join('\r\n') + '\r\n';
 }
 // arquivo que já veio tratado: receitas fora da base no F550 (CST 04/06/07...), exclusão no próprio F550 e LC 224 no M220/M620
 function classeDoF550(f, seg) {
@@ -122,7 +141,7 @@ function classeDoF550(f, seg) {
   if (f.cstPis === '04') return cadeia(seg).includes('autopecas') ? 'monofasico_auto' : 'monofasico_farma';
   return f.cfop === '5405' || f.cfop === '6405' ? 'bebidas_frias' : (cadeia(seg).includes('restaurante') ? 'bebidas_frias' : 'alimentos_zero');
 }
-export function base(sp, { xml = null, fiscal = null, seg = '' } = {}) {
+export function base(sp, { xml = null, fiscal = null, seg = '', gerado = false } = {}) {
   const b = { receita: 0, porCfop: {}, porCst: {}, icmsDestacado: 0, taxaSped: 0, docs: 0, canceladas: 0, pisDecl: 0, cofDecl: 0, cstErrado: 0, c175Soma: { pis: 0, cof: 0 } };
   for (const d of sp.docs) {
     if (!ehSaida(d)) continue;
@@ -153,7 +172,7 @@ export function base(sp, { xml = null, fiscal = null, seg = '' } = {}) {
   b.pisDecl = m210.reduce((a, x) => a + c(x.r[16] ?? x.r[13]), 0);
   b.cofDecl = m610.reduce((a, x) => a + c(x.r[16] ?? x.r[13]), 0);
   b.m200 = sp.m.M200?.[0]?.r; b.m600 = sp.m.M600?.[0]?.r;
-  b.xml = xml; b.fiscal = fiscal;
+  b.xml = xml; b.fiscal = fiscal; b.gerado = gerado;
   return b;
 }
 
@@ -170,6 +189,7 @@ export function opcoesPadrao(sp, b, emp) {
     taxa: 'excluir',
     taxaValor: b.xml?.taxa || b.taxaSped || 0,
     fonteXml: temXml,
+    fonteFiscal: !temXml && !!b.gerado && !!b.fiscal?.saidas,
     separar: { bebidas_frias: true, monofasico_farma: true, monofasico_auto: true, alimentos_zero: true },
     manual: tratado ? { bebidas_frias: 0, monofasico_farma: 0, monofasico_auto: 0, alimentos_zero: 0, ...b.f550.fora } : { bebidas_frias: 0, monofasico_farma: 0, monofasico_auto: 0, alimentos_zero: 0 },
     lc224: !!b.f550?.lc224 || (String(sp.fim || '').slice(4) >= '2026' && (Object.values(b.xml?.porClasse || {}).some((x) => x > 0) || Object.keys(b.f550?.fora || {}).length > 0)),
@@ -183,7 +203,7 @@ const ALIQ = (cumul) => (cumul ? { pis: 0.65, cof: 3 } : { pis: 1.65, cof: 7.6 }
 // calcula tudo com as opções escolhidas (é o "depois" do antes × depois)
 export function calcular(sp, b, P, seg) {
   const a = ALIQ(sp.cumulativo);
-  const receitaBruta = P.fonteXml && b.xml?.bruto ? b.xml.bruto : b.receita;
+  const receitaBruta = P.fonteXml && b.xml?.bruto ? b.xml.bruto : (P.fonteFiscal && b.fiscal?.saidas) ? b.fiscal.saidas : b.receita;
   const taxa = P.taxa === 'excluir' ? Math.min(P.taxaValor || 0, receitaBruta) : 0;
   const receita = receitaBruta - taxa;
   // classes que saem da base (por XML ou valor informado)
@@ -217,7 +237,7 @@ export function analisar(sp, b, emp, seg) {
   if (b.cstErrado > 0) add({ id: 'cst_receita', titulo: 'Receita tributada com CST de "outras operações"', detalhe: `${brl(b.cstErrado)} com CST 49/99 e base zero. Venda de mercadoria é CST 01, salvo monofásico (04) ou alíquota zero (06).`, impacto: Math.round(b.cstErrado * (calc.a.pis + calc.a.cof) / 100), regra: 'comercio.st_nao_cst05', corrige: true });
   if ((b.porCfop['5405'] || 0) > 0 && (b.porCst['99'] || b.porCst['49'] || b.porCst['05'] || b.porCst['07'] || b.porCst['08'])) add({ id: 'st_isento', grav: 'atencao', titulo: 'Vendas com ST de ICMS fora da base', detalhe: `CFOP 5405: ${brl(b.porCfop['5405'])}. ST de ICMS não torna a receita isenta de PIS/COFINS.`, regra: 'comercio.st_nao_cst05', corrige: true });
   const cls = b.xml?.porClasse || {};
-  for (const [k, val] of Object.entries(cls)) if (val > 0 && Math.abs((b.f550?.fora?.[k] || 0) - val) > 100) add({ id: 'classe_' + k, grav: 'atencao', titulo: NCM_PC[k].nome + ' sem separação', detalhe: `${brl(val)} identificados pelos NCMs dos XMLs. Sai da base com CST ${NCM_PC[k].cst}.`, impacto: -Math.round(val * (calc.a.pis + calc.a.cof) / 100), regra: k === 'bebidas_frias' ? 'restaurante.bebidas_frias' : k === 'monofasico_farma' ? 'farmacia.monofasico' : k === 'monofasico_auto' ? 'autopecas.monofasico' : 'supermercado.alimentos_zero', corrige: true });
+  for (const [k, val] of Object.entries(cls)) if (val > 0 && Math.abs((b.f550?.fora?.[k] || 0) - val) > 100) add({ id: 'classe_' + k, grav: 'atencao', titulo: NCM_PC[k].nome + (b.gerado ? ' separadas pelos XMLs' : ' sem separação'), detalhe: `${brl(val)} identificados pelos NCMs dos XMLs. Sai da base com CST ${NCM_PC[k].cst}.`, impacto: -Math.round(val * (calc.a.pis + calc.a.cof) / 100), regra: k === 'bebidas_frias' ? 'restaurante.bebidas_frias' : k === 'monofasico_farma' ? 'farmacia.monofasico' : k === 'monofasico_auto' ? 'autopecas.monofasico' : 'supermercado.alimentos_zero', corrige: true });
   if (!b.xml && cadeia(seg).some((s) => ['restaurante', 'supermercado', 'farmacia', 'autopecas'].includes(s))) add({ id: 'sem_xml', grav: 'sugestao', titulo: 'Sem os XMLs para separar por produto', detalhe: 'Importe os XMLs das notas de saída (NFC-e/NF-e) para o apura separar bebidas frias, monofásicos e alimentos com alíquota zero. Ou informe os valores à mão.', regra: 'restaurante.bebidas_frias' });
   if (b.icmsDestacado > 0) add({ id: 'icms_base', grav: 'atencao', titulo: 'ICMS dentro da base do PIS/COFINS', detalhe: `ICMS destacado nas saídas: ${brl(b.icmsDestacado)}.${P.beneficio24 ? ` No benefício de 2,4% o efetivo seria cerca de ${brl(calc.icmsEfetivo)}.` : ''}`, regra: 'comercio.tema69', corrige: true, escolha: 'icms' });
   const taxa = b.xml?.taxa || b.taxaSped;
@@ -255,7 +275,7 @@ export function analisar(sp, b, emp, seg) {
 }
 
 // ------------------------------------------------------------ gerar o TXT corrigido
-const L = (...f) => '|' + f.join('|') + '|';
+function L(...f) { return '|' + f.join('|') + '|'; }
 function recontar(linhas) {
   // fechamentos de bloco e 9900/9990/9999
   const corpo = linhas.filter((l) => !/^\|(9900|9990|9999)\|/.test(l));
@@ -331,7 +351,7 @@ export function gerar(sp, b, P, seg, { decisoes = {} } = {}) {
   const fLinhas = [];
   if (consolidado) {
     fLinhas.push(L('F001', '0'), L('F010', sp.cnpj));
-    const info = 'Ajustado no apura.';
+    const info = b.gerado ? 'Gerado pelo apura. a partir do SPED Fiscal' : 'Ajustado no apura.';
     fLinhas.push(L('F550', v(k.tributavel), '01', v(k.icmsExcl), v(k.bc), aP, v(k.pis), '01', v(k.icmsExcl), v(k.bc), aC, v(k.cof), '65', '', '', info));
     for (const [cl, val] of Object.entries(k.classes)) {
       const d = NCM_PC[cl];
