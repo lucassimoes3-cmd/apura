@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.16.1';
+export const VERSAO = '1.16.2';
 export const NOVIDADES = [
+  { versao: '1.16.2', data: '2026-12-15', itens: [
+    'Integração folha: lê e gera Excel 97-2003 (.xls), o formato do Domínio; o arquivo sai no mesmo layout da “Relação de valores para folha de pagamento”',
+    'Modelo do Domínio: títulos em duas linhas (nome + código da rubrica), linhas “S” e TOTAL reconhecidas (o TOTAL é recalculado), funcionário novo entra antes do “S”, competência do cabeçalho atualizada',
+    'Vínculo automático com nome cortado pelo Domínio (31 letras); horas em decimal, Domingos e Feriados em R$ e saldo positivo em Horas Extras 50% já vêm sugeridos',
+    'Funcionários: importação aceita também .xls',
+  ] },
   { versao: '1.16.1', data: '2026-12-15', itens: [
     'Integração folha: botão “Copiar configuração de outra empresa” — traz o sistema, o layout e as colunas ligadas (sem os funcionários e sem a razão social da outra empresa)',
     'Integração folha: sem funcionários no modelo, dá para digitar o código de cada funcionário no vínculo e na conferência',

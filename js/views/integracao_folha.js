@@ -4,7 +4,7 @@ import { h, toast, fmtMoeda, fmtCNPJ, compLonga, compBarra, confirmar } from '..
 import { abrirModal } from './fronteira.js';
 import { baixar } from '../fiscal/xlsx.js';
 import { chaveFunc } from '../fiscal/ponto.js';
-import { SISTEMAS, CAMPOS, nomeCampo, sugerirMapa, lerModelo, funcionariosDoModelo, vincular, montarArquivo } from '../dp/folha.js';
+import { SISTEMAS, CAMPOS, nomeCampo, sugerirMapa, montarCabecalho, lerModelo, funcionariosDoModelo, vincular, montarArquivo } from '../dp/folha.js';
 
 // ------------------------------------------------------------------ configuração guardada (apuracoes, competência fixa)
 export async function carregarConfigFolha(store, empId) {
@@ -28,7 +28,7 @@ export async function viewIntegracaoFolha({ S, cabecalho }) {
   const regs = await store.modulosFeitos(emp.id, 'ponto').catch(() => []);
   const ult = regs[0]; const pessoas = [];
   { const vistos = new Set(); for (const c of ult?.dados?.cartoes || []) { const fk = chaveFunc(c); if (!vistos.has(fk)) { vistos.add(fk); pessoas.push({ fk, nome: c.nome, cpf: c.cpf, cargo: c.funcao }); } } }
-  const inp = h('input', { type: 'file', accept: '.xlsx,.csv', style: { display: 'none' }, onchange: () => trocarModelo(inp.files[0]) });
+  const inp = h('input', { type: 'file', accept: '.xls,.xlsx,.csv', style: { display: 'none' }, onchange: () => trocarModelo(inp.files[0]) });
 
   async function trocarModelo(file) {
     if (!file) return;
@@ -36,7 +36,7 @@ export async function viewIntegracaoFolha({ S, cabecalho }) {
       const m = await lerModelo(file);
       if (m.tipo === 'csv') { const t = await file.text(); const l0 = t.split(/\r?\n/)[0] || ''; m.sep = (l0.match(/;/g) || []).length >= (l0.match(/,/g) || []).length ? ';' : ','; }
       const velho = Object.fromEntries((cfg.modelo?.cab || []).map((t, i) => [t, cfg.mapa[i]]));
-      const sug = sugerirMapa(m.cab);
+      const sug = sugerirMapa(m.cab, { decimal: m.tipo === 'xls' || cfg.sistema === 'dominio' });
       cfg.modelo = m; cfg.mapa = m.cab.map((t, i) => velho[t] || sug[i]);
       await salvarConfigFolha(store, emp.id, cfg); await store.registrar?.(emp.id, 'dp', 'Planilha modelo da folha enviada', { texto: `${nomeSistema(cfg)} · ${file.name}` }).catch(() => {});
       toast('Modelo lido. Confira as colunas.'); desenha();
@@ -68,7 +68,7 @@ export async function viewIntegracaoFolha({ S, cabecalho }) {
     const vinc = m ? vincular(pessoas, doModelo, cfg.vinculos) : [];
     const ok = configurada(cfg);
     const selSis = h('select', { class: 'input', id: 'fo-sistema', style: { maxWidth: '240px' }, onchange: async (e) => { cfg.sistema = e.target.value; await salvarConfigFolha(store, emp.id, cfg); desenha(); } }, ...Object.entries(SISTEMAS).map(([k, t]) => h('option', { value: k, selected: cfg.sistema === k }, t)));
-    const exemplo = (i) => { const l = m.linhas.slice(m.iCab + 1).find((r) => String(r[i] || '').trim()); return l ? String(l[i]) : ''; };
+    const exemplo = (i) => { const l = m.linhas.slice(m.iDados ?? m.iCab + 1).find((r) => String(r[i] || '').trim()); return l ? String(l[i]) : ''; };
     const colunas = !m ? null : h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
       h('thead', null, h('tr', null, h('th', null, 'Coluna do modelo'), h('th', null, 'Exemplo'), h('th', null, 'Recebe do apura.'))),
       h('tbody', null, ...m.cab.map((t, i) => { const mp = cfg.mapa[i] || { campo: '' };
@@ -90,7 +90,7 @@ export async function viewIntegracaoFolha({ S, cabecalho }) {
       cabecalho('Integração com a folha', `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)} · liga o ponto validado ao seu sistema de folha`, [h('button', { class: 'btn ghost', id: 'fo-copiar', onclick: copiarDeOutra }, 'Copiar configuração de outra empresa'), h('button', { class: 'btn ' + (m ? 'ghost' : 'primary'), id: 'fo-modelo', onclick: () => inp.click() }, m ? 'Trocar planilha modelo' : 'Enviar planilha modelo')]), inp,
       h('div', { class: 'nfks' },
         h('div', { class: 'nfk' }, h('small', null, 'Sistema de folha'), h('b', null, nomeSistema(cfg)), h('em', null, 'escolha abaixo')),
-        h('div', { class: 'nfk ' + (m ? 'ok' : 'alerta') }, h('small', null, 'Planilha modelo'), h('b', null, m ? 'Enviada' : 'Falta enviar'), h('em', null, m ? m.arquivo : 'Excel ou CSV do sistema')),
+        h('div', { class: 'nfk ' + (m ? 'ok' : 'alerta') }, h('small', null, 'Planilha modelo'), h('b', null, m ? 'Enviada' : 'Falta enviar'), h('em', null, m ? m.arquivo : '.xls (Excel 97-2003), .xlsx ou CSV')),
         h('div', { class: 'nfk ' + (ok ? 'ok' : m ? 'alerta' : '') }, h('small', null, 'Colunas'), h('b', null, m ? `${cfg.mapa.filter((x) => x?.campo).length} ligada(s)` : '—'), h('em', null, ok ? 'código ligado' : 'ligue a coluna do código')),
         h('div', { class: 'nfk' }, h('small', null, 'Funcionários no modelo'), h('b', null, String(doModelo.length)), h('em', null, 'linhas com código ou nome')),
         h('div', { class: 'nfk ' + (vinc.some((v) => !v.conf) ? 'alerta' : vinc.length ? 'ok' : '') }, h('small', null, 'Vínculos'), h('b', null, vinc.length ? `${vinc.filter((v) => v.conf).length} de ${vinc.length}` : '—'), h('em', null, 'ponto ↔ folha'))),
@@ -98,9 +98,9 @@ export async function viewIntegracaoFolha({ S, cabecalho }) {
       h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', null, '2. Planilha modelo'), m
         ? h('div', null, h('p', { class: 'small' }, `${m.arquivo} · ${m.cab.length} coluna(s) · formato ${m.tipo.toUpperCase()}. O arquivo gerado mantém este layout, inclusive as linhas de cima (razão social, cabeçalho).`),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, h('span', { class: 'small' }, 'Os títulos das colunas estão na linha'),
-            h('select', { class: 'input sm2', id: 'fo-linha', style: { maxWidth: '360px' }, onchange: async (e) => { const i = Number(e.target.value); m.iCab = i; m.cab = m.linhas[i].map((t, j) => String(t).trim() || `Coluna ${String.fromCharCode(65 + (j % 26))}`); cfg.mapa = sugerirMapa(m.cab); await salvarConfigFolha(store, emp.id, cfg); desenha(); } },
+            h('select', { class: 'input sm2', id: 'fo-linha', style: { maxWidth: '360px' }, onchange: async (e) => { cfg.modelo = montarCabecalho(m, Number(e.target.value)); cfg.mapa = sugerirMapa(cfg.modelo.cab, { decimal: m.tipo === 'xls' || cfg.sistema === 'dominio' }); await salvarConfigFolha(store, emp.id, cfg); desenha(); } },
               ...m.linhas.slice(0, Math.min(12, m.linhas.length)).map((l, i) => h('option', { value: i, selected: i === m.iCab }, `${i + 1}: ${l.filter((x) => String(x).trim()).join(' | ').slice(0, 70)}`)))))
-        : h('p', { class: 'small muted' }, 'Envie a planilha que vocês importam no sistema de folha (de preferência já com o código e o nome dos funcionários). O apura. lê os títulos e você diz o que vai em cada coluna.')),
+        : h('p', { class: 'small muted' }, 'Envie a planilha que vocês importam no sistema de folha (Excel 97-2003 .xls, Excel .xlsx ou CSV) (de preferência já com o código e o nome dos funcionários). O apura. lê os títulos e você diz o que vai em cada coluna.')),
       ...(m ? [h('h3', { style: { margin: '18px 0 8px' } }, '3. O que vai em cada coluna'), h('p', { class: 'small muted' }, 'Sugestão feita pelos títulos — confira. Colunas em “deixar como está” saem iguais ao modelo.'), colunas,
         h('h3', { style: { margin: '18px 0 8px' } }, '4. Vínculo dos funcionários'), h('p', { class: 'small muted' }, `Funcionários do último ponto importado${ult ? ` (${compLonga(String(ult.competencia).slice(0, 7))})` : ''}. O vínculo fica guardado para os próximos meses.`), vinculos] : []));
     void quem;
@@ -123,7 +123,7 @@ export async function integrarPonto({ S, emp, comp, cons, abrirConfig, aoGerar }
   const doModelo = funcionariosDoModelo(cfg.modelo, cfg.mapa);
   const vinc = vincular(cons, doModelo, cfg.vinculos);
   const cols = cfg.mapa.map((m, i) => ({ i, m })).filter(({ m }) => m?.campo && !['codigo', 'nome', 'cpf', 'cargo', 'competencia', 'cnpj', 'fixo'].includes(m.campo));
-  const mostra = (x, campo) => { const v = { ex100: x.ex100, saldo: x.saldo, not: x.not, ex100_dec: x.ex100, saldo_dec: x.saldo, not_dec: x.not }[campo]; if (v !== undefined) return v ? `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}` : '—';
+  const mostra = (x, campo) => { if (/_dec$/.test(campo)) { const mm = x[campo.replace('_dec', '')]; return mm ? (Math.round((mm / 60) * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '—'; } const v = { ex100: x.ex100, saldo: x.saldo, not: x.not }[campo]; if (v !== undefined) return v ? `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}` : '—';
     const n = { indFer: x.indFer, indDom: x.indDom, indTotal: (x.indFer || 0) + (x.indDom || 0) }[campo]; if (n !== undefined) return n ? fmtMoeda(n) : '—'; const q = { feriados: x.feriados, domPares: x.domPares }[campo]; return q || '—'; };
   const escolhas = Object.fromEntries(vinc.map((v) => [v.fk, v.conf ? v.codigo : '']));
   const corpo = h('div');

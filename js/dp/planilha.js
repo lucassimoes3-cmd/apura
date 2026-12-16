@@ -1,10 +1,12 @@
 // leitura simples de planilha (.xlsx: primeira aba; ou .csv) — devolve linhas de texto
 import { lerZip } from '../fiscal/leitura.js';
+import { lerXls, ehXls } from './xls.js';
 const txt = (b) => new TextDecoder().decode(b);
 const colIdx = (ref) => { const l = ref.replace(/\d+/g, ''); let n = 0; for (const c of l) n = n * 26 + (c.charCodeAt(0) - 64); return n - 1; };
 const xmlDec = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 export async function lerPlanilha(file, { vazias = false } = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (ehXls(bytes)) { const l = lerXls(bytes); return vazias ? l : l.filter((r) => r.some((x) => String(x).trim())); }
   if (/\.csv$/i.test(file.name) || bytes[0] !== 0x50) {
     let t = new TextDecoder('utf-8').decode(bytes); if (t.includes('�')) t = new TextDecoder('latin1').decode(bytes);
     const sep = (t.split('\n')[0].match(/;/g) || []).length >= (t.split('\n')[0].match(/,/g) || []).length ? ';' : ',';

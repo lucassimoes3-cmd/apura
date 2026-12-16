@@ -36,7 +36,7 @@ export async function viewFuncionarios({ S, cabecalho }) {
       h('button', { class: 'btn ghost', id: 'fu-ponto', onclick: importarPonto }, icon('clock', 14), ' Importar do Ponto'),
       h('button', { class: 'btn ghost', id: 'fu-planilha', onclick: () => inpPl.click() }, icon('baixar', 14), ' Importar planilha'),
       h('button', { class: 'btn primary', id: 'fu-novo', onclick: () => editar(null) }, '+ Cadastrar funcionário')];
-    const inpPl = h('input', { type: 'file', accept: '.xlsx,.csv', style: { display: 'none' }, onchange: () => importarPlanilha(inpPl.files[0]) });
+    const inpPl = h('input', { type: 'file', accept: '.xls,.xlsx,.csv', style: { display: 'none' }, onchange: () => importarPlanilha(inpPl.files[0]) });
     const busca = h('input', { class: 'input', placeholder: 'Buscar por nome, CPF ou cargo', value: F.busca, style: { maxWidth: '280px' }, oninput: (e) => { F.busca = e.target.value; corpo.replaceChildren(telaAba()); } });
     const seg = h('div', { class: 'seg' }, ...[['ativos', `Ativos (${ativos.length})`], ['ferias', 'Férias'], ['demitidos', `Demitidos (${dem.length})`]].map(([a, t]) => h('button', { id: 'fu-aba-' + a, class: F.aba === a ? 'on' : '', onclick: () => { F.aba = a; desenha(); } }, t)));
     const corpo = h('div');
