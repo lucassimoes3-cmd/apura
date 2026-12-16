@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.17.3';
+export const VERSAO = '1.17.4';
 export const NOVIDADES = [
+  { versao: '1.17.4', data: '2026-12-16', itens: [
+    'Fronteira · resposta da revisão: no “Valor alterado”, o valor que o auditor manteve conta como está — se ficou ACIMA do cobrado, o aumento entra na nova guia (mostra “Auditor aumentou a cobrança em R$ …”)',
+    'Fronteira · resposta da revisão: botão “Aplicar valor” em cada nota alterada, linha com o efeito da nota na guia, indeferidas e alteradas no topo da lista e busca por NF ou fornecedor',
+    'Fronteira: faturas com revisão pendente mostram “Aguardando resposta da SEFAZ” e o botão “Registrar resposta” direto na lista de faturas e também na fatura aberta',
+  ] },
   { versao: '1.17.3', data: '2026-12-16', itens: [
     'NFS-e: barra de progresso “Lendo X de Y arquivos” ao importar e resumo no final (quantas tomadas e prestadas entraram, repetidas e arquivos não reconhecidos com o motivo)',
     'NFS-e: salvamento automático — as notas ficam guardadas como “Em andamento” a cada importação e entram no painel de impostos; “Concluir competência” continua gerando guias e demonstrativo',

@@ -166,6 +166,7 @@ export async function viewFronteira(ctx) {
       h('div', { class: 'fc-v' }, ...r.valores.map(([t, v, cor]) => h('div', null, h('span', { class: 'small muted' }, t + ' '), h('b', { class: 'num', style: cor ? { color: cor } : null }, fmtMoeda(v))))),
       ocupada(a) ? h('span', { class: 'pill blue' }, `${a.editando_nome || 'Outra pessoa'} está editando`) : null,
       h('span', { class: 'pill ' + st.cor }, st.nome),
+      st.aguardando && !travada ? h('button', { class: 'btn primary xs so-pc fr-resp', title: 'Registrar o resultado da revisão (nota a nota)', onclick: (e) => { e.stopPropagation(); abrirFatura(a, revisaoPendente(a)); } }, 'Registrar resposta') : null,
       a.status === 'concluida' && demoFronteira(a) ? h('button', { class: 'btn ghost xs so-pc', title: 'Demonstrativo desta fatura', onclick: (e) => { e.stopPropagation(); raiz.replaceChildren(demonstrativo({ emp, comp: S.comp, modulo: 'Fronteira', reg: { ...a, resultado: { ...a.resultado, demo: { ...demoFronteira(a), eventos: [{ texto: 'Fatura conferida e concluída', quando: a.atualizado_em || a.criado_em }] } } }, voltar: telaLista, continuar: () => abrirFatura(a) })); } }, 'Demonstrativo') : null,
       travada ? null : h('button', { class: 'x so-pc', title: 'Excluir fatura', onclick: async (e) => { e.stopPropagation(); await excluirFatura(a); } }, '×'));
   }
@@ -204,7 +205,7 @@ export async function viewFronteira(ctx) {
     if (!F.receitaDefinida) { F.receita = ''; F.receitaDefinida = true; }   // cálculo manual: a receita é sempre informada pelo usuário
     editor(F, k);
   }
-  function abrirFatura(a) {
+  function abrirFatura(a, pedirRevisao) {
     const k = a.id;
     if (!ESTADOS[k]) {
       const d = a.dados || {};
@@ -219,6 +220,7 @@ export async function viewFronteira(ctx) {
     F.ro = ocupada(a) ? { nome: a.editando_nome || 'Outra pessoa', min: Math.max(1, Math.round((Date.now() - new Date(a.editando_em).getTime()) / 60000)) } : null;
     travada = travadaComp || !!F.ro;
     if (!F.ro) pegar(a.id);
+    F.pedirRevisao = pedirRevisao || null;
     editor(F, k);
   }
   // fatura concluída em versão anterior (só o resumo foi guardado)
@@ -1101,7 +1103,7 @@ export async function viewFronteira(ctx) {
     return b;
   }
   // ---- acompanhamento da revisão enviada à SEFAZ
-  const ROT_REV = { enviada: ['Revisão enviada', 'blue'], deferida: ['Revisão deferida', 'green'], parcial: ['Deferida em parte', 'amber'], indeferida: ['Revisão indeferida', 'red'] };
+  const ROT_REV = { enviada: ['Aguardando resposta da SEFAZ', 'blue'], deferida: ['Revisão deferida', 'green'], parcial: ['Deferida em parte', 'amber'], indeferida: ['Revisão indeferida', 'red'] };
   function pillRevisao(rv) { if (!rv) return null; const [t, c] = ROT_REV[rv.status] || ['Revisão', 'gray']; return h('span', { class: 'pill ' + c }, t + (rv.status !== 'enviada' && rv.valor_final != null ? ' · ' + fmtMoeda(rv.valor_final) : '')); }
   async function gravarRevisao(receita, rv) {
     F.concluidos[receita].revisao = rv;
@@ -1136,27 +1138,39 @@ export async function viewFronteira(ctx) {
   function respostaPorNota(receita, c, rv, notasRev) {
     const ant = new Map((rv.porNota || []).map((x) => [String(x.numero) + '|' + (x.cnpj || ''), x]));
     const L = notasRev.map((n) => { const a = ant.get(String(n.numero) + '|' + (n.cnpj || '')); return { ...n, pedido: r2(n.dif || 0), resultado: a?.resultado || 'deferida', valorAuditor: a?.valorAuditor ?? null }; });
-    const reconhecido = (x) => (x.resultado === 'deferida' ? x.pedido : x.resultado === 'indeferida' ? 0 : r2(Math.max(0, Math.min(x.pedido, (x.cobrado ?? (x.devido + x.pedido)) - (x.valorAuditor ?? 0)))));
+    const cobradoN = (x) => r2(x.cobrado ?? ((x.devido || 0) + x.pedido));
+    // valor alterado: o reconhecido é o cobrado menos o que o auditor manteve; se ele manteve MAIS que o cobrado, a diferença entra na nova guia
+    const reconhecido = (x) => (x.resultado === 'deferida' ? x.pedido : x.resultado === 'indeferida' ? 0 : x.valorAuditor == null || isNaN(x.valorAuditor) ? 0 : r2(cobradoN(x) - x.valorAuditor));
+    const efeito = (x) => { if (x.resultado !== 'alterado' || x.valorAuditor == null || isNaN(x.valorAuditor)) return null; const rec = reconhecido(x);
+      return rec < 0 ? ['red', `Auditor aumentou a cobrança em ${fmtMoeda(-rec)} · entra na nova guia`] : rec < x.pedido ? ['amber', `Reconhecido ${fmtMoeda(rec)} de ${fmtMoeda(x.pedido)} pedidos · ${fmtMoeda(r2(x.pedido - rec))} voltam para a guia`] : ['green', `Reconhecido ${fmtMoeda(rec)}`]; };
     const data = h('input', { class: 'input', type: 'date', value: (rv.respondida_em || new Date().toISOString().slice(0, 10)) });
     let parecer = null; const arq = h('input', { type: 'file', accept: '.pdf', class: 'input', onchange: async () => { const f = arq.files[0]; if (f) parecer = { nome: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }; } });
-    const tot = h('div', { class: 'rvtot' }); const corpo = h('div', { class: 'rvlista' });
+    const peso = (x) => (x.resultado === 'deferida' ? 1 : 0); L.sort((a, b) => peso(a) - peso(b));
+    const tot = h('div', { class: 'rvtot' }); const corpo = h('div', { class: 'rvlista' }); let busca = '';
+    const campoBusca = h('input', { class: 'input', id: 'rv-busca', placeholder: 'Buscar NF ou fornecedor…', oninput: (ev) => { busca = ev.target.value.trim().toLowerCase(); desenhaL(); } });
     const situacao = () => (L.every((x) => x.resultado === 'deferida') ? 'deferida' : L.every((x) => x.resultado === 'indeferida') ? 'indeferida' : 'parcial');
     const atualiza = () => {
       const ped = r2(L.reduce((t, x) => t + x.pedido, 0)); const rec = r2(L.reduce((t, x) => t + reconhecido(x), 0)); const st = situacao();
+      const aum = r2(L.reduce((t, x) => t + Math.max(0, -reconhecido(x)), 0)); tot.title = aum ? `Inclui ${fmtMoeda(aum)} de aumento feito pelo auditor` : '';
       tot.replaceChildren(h('div', null, h('small', null, 'Pedido'), h('b', null, fmtMoeda(ped))), h('div', null, h('small', null, 'Reconhecido'), h('b', null, fmtMoeda(rec))),
         h('div', null, h('small', null, 'Nova guia a pagar'), h('b', null, fmtMoeda(r2((c.cobrado || 0) - rec)))), h('div', null, h('small', null, 'Situação'), h('span', { class: 'pill ' + ROT_REV[st][1] }, ROT_REV[st][0])));
     };
-    const desenhaL = () => corpo.replaceChildren(...L.map((x, i) => {
-      const inp = h('input', { class: 'input num', placeholder: 'ICMS devido', value: x.valorAuditor != null ? semR(x.valorAuditor) : '', oninput: (ev) => { x.valorAuditor = numBR(ev.target.value); atualiza(); } });
+    const desenhaL = () => corpo.replaceChildren(...L.map((x, i) => [x, i]).filter(([x]) => !busca || String(x.numero).includes(busca) || (x.emit || '').toLowerCase().includes(busca)).map(([x, i]) => {
+      const linhaEf = h('div', { class: 'rvef' });
+      const mostraEf = () => { const e = efeito(x); linhaEf.replaceChildren(...(e ? [h('span', { class: 'pill ' + e[0] }, e[1])] : [])); };
+      const aplicar = () => { x.valorAuditor = numBR(inp.value); x.aplicado = true; mostraEf(); atualiza(); ok.classList.add('on'); toast(`NF ${x.numero}: valor do auditor aplicado.`); };
+      const inp = h('input', { class: 'input num', placeholder: 'ICMS devido', value: x.valorAuditor != null ? semR(x.valorAuditor) : '', oninput: (ev) => { x.valorAuditor = numBR(ev.target.value); ok.classList.remove('on'); mostraEf(); atualiza(); }, onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); aplicar(); } } });
+      const ok = h('button', { type: 'button', class: 'btn sm rvok' + (x.valorAuditor != null ? ' on' : ''), id: 'rv-aplicar-' + i, onclick: aplicar }, h('span', { class: 'ck' }, '✓ '), 'Aplicar valor');
+      mostraEf();
       return h('div', { class: 'rvn ' + x.resultado, id: 'rvn-' + i },
         h('div', { class: 'rvi' }, h('b', null, 'NF ' + x.numero), h('small', null, `${x.emit || ''} · pedido ${fmtMoeda(x.pedido)}`)),
         h('div', { class: 'seg' }, ...[['deferida', 'Deferida'], ['indeferida', 'Indeferida integralmente'], ['alterado', 'Valor alterado']].map(([k, t]) => h('button', { type: 'button', class: x.resultado === k ? 'on' : '', onclick: () => { x.resultado = k; desenhaL(); atualiza(); } }, t))),
-        x.resultado === 'alterado' ? h('label', { class: 'rvv' }, h('small', null, 'ICMS que o auditor considerou devido'), inp) : h('span', { class: 'rvr num' }, fmtMoeda(reconhecido(x))));
+        x.resultado === 'alterado' ? h('div', { class: 'rvv' }, h('small', null, `ICMS que o auditor manteve (cobrado ${fmtMoeda(cobradoN(x))})`), h('div', { class: 'rvvl' }, inp, ok), linhaEf) : h('span', { class: 'rvr num' }, fmtMoeda(reconhecido(x))));
     }));
     desenhaL(); atualiza();
     const fechar = abrirModal('Resultado da revisão', [
       h('p', { class: 'small muted' }, `Enviada em ${fmtData(rv.enviada_em)}${rv.protocolo ? ' · protocolo ' + rv.protocolo : ''}. Todas as notas começam como deferidas: marque apenas as que não passaram.`),
-      tot, corpo, h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data da resposta'), data), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Parecer do auditor (PDF, opcional)'), arq))],
+      tot, L.length > 6 ? h('div', { class: 'rvbusca' }, campoBusca, h('span', { class: 'small muted' }, `${L.length} notas · indeferidas e alteradas aparecem primeiro`)) : null, corpo, h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data da resposta'), data), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Parecer do auditor (PDF, opcional)'), arq))],
     [['Desfazer envio', async () => { fechar(); await gravarRevisao(receita, null); }], ['Salvar resultado', async () => {
       if (L.some((x) => x.resultado === 'alterado' && (x.valorAuditor == null || isNaN(x.valorAuditor)))) { toast('Informe o ICMS devido nas notas com valor alterado.'); return; }
       fechar();
@@ -1195,7 +1209,7 @@ export async function viewFronteira(ctx) {
         h('button', { class: 'btn ghost sm', onclick: () => relacao(receita, linhasDe(receita), c.guia) }, 'Emitir relação'),
         c.guia && c.contestavel > 0.05 ? h('button', { class: 'btn ghost sm', onclick: () => relacaoRetirados(receita, linhasDe(receita), c.guia, c.revisao) }, 'Relação de retirados') : null,
         c.guia && c.contestavel > 0.05 ? h('button', { class: 'btn ghost sm', onclick: () => sugestaoRevisao({ ...c.guia, receita }, confDe(receita)) }, 'Sugestão de revisão') : null,
-        c.guia && c.contestavel > 0.05 && !travada ? h('button', { class: 'btn ghost sm', id: 'fr-rev', onclick: () => modalRevisao(receita) }, c.revisao ? (c.revisao.status === 'enviada' ? 'Registrar resposta' : 'Alterar resposta') : 'Marcar revisão enviada') : null,
+        c.guia && c.contestavel > 0.05 && !travada ? h('button', { class: 'btn sm ' + (c.revisao?.status === 'enviada' ? 'primary' : 'ghost'), id: 'fr-rev', onclick: () => modalRevisao(receita) }, c.revisao ? (c.revisao.status === 'enviada' ? 'Registrar resposta' : 'Alterar resposta') : 'Marcar revisão enviada') : null,
         !c.guia && !travada ? h('button', { class: 'btn ghost sm', onclick: () => editarVenc(receita) }, c.venc ? 'Editar vencimento' : 'Informar vencimento') : null,
         botaoLembrar(receita),
         h('button', { class: 'btn ghost sm', onclick: () => ctx.abrir?.(emp.id, 'resumo') }, 'Ver resumo da empresa'),
@@ -1211,6 +1225,7 @@ export async function viewFronteira(ctx) {
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { class: 'btn ghost sm', onclick: () => relacao(receita, linhasDe(receita), c.guia) }, 'Emitir relação'),
         c.guia && c.contestavel > 0.05 ? h('button', { class: 'btn ghost sm', onclick: () => relacaoRetirados(receita, linhasDe(receita), c.guia, c.revisao) }, 'Relação de retirados') : null,
+        c.guia && c.contestavel > 0.05 && !travada ? h('button', { class: 'btn sm ' + (c.revisao?.status === 'enviada' ? 'primary' : 'ghost'), id: 'fr-rev2', onclick: () => modalRevisao(receita) }, c.revisao ? (c.revisao.status === 'enviada' ? 'Registrar resposta' : 'Alterar resposta') : 'Marcar revisão enviada') : null,
         h('button', { class: 'btn ghost sm', onclick: () => { F.expandido[receita] = false; redesenha(); } }, 'Recolher')));
   }
   const numBR = (t) => Number(String(t || '0').replace(/\./g, '').replace(',', '.')) || 0;
@@ -1219,6 +1234,7 @@ export async function viewFronteira(ctx) {
   function carregarExemplo() { adicionar(exemploFicticio(emp, S.comp), true); redesenha(); toast('Arquivos de exemplo carregados (dados fictícios).'); }
 
   redesenha();
+  if (F.pedirRevisao && F.concluidos?.[F.pedirRevisao]) { const rec = F.pedirRevisao; F.pedirRevisao = null; setTimeout(() => modalRevisao(rec), 60); }
   }
 }
 
@@ -1247,11 +1263,12 @@ export function resumoFatura(a) {
   const nNotas = d.notas?.length;
   return { titulo, sub: `${nNotas ? nNotas + ' notas · ' : ''}${a.status === 'concluida' ? 'concluída' : 'em andamento'} · ${quando}`, valores, receitas: recs };
 }
+function revisaoPendente(a) { return Object.entries(a.resultado?.receitas || {}).find(([, x]) => x.revisao?.status === 'enviada')?.[0] || null; }
 export function statusFatura(a) {
   const r = a.resultado || {};
   if (!r.receitas && !a.dados?.notas?.length && a.status === 'concluida') return { nome: 'Concluída', cor: 'green', ic: '✓' };
   const rvs = Object.values(r.receitas || {}).map((x) => x.revisao).filter(Boolean);
-  if (rvs.some((x) => x.status === 'enviada')) return { nome: 'Revisão enviada', cor: 'blue', ic: '↗' };
+  if (rvs.some((x) => x.status === 'enviada')) return { nome: 'Aguardando resposta da SEFAZ', cor: 'blue', ic: '↗', aguardando: true };
   if (rvs.length) { const k = rvs.some((x) => x.status === 'parcial') ? ['Deferida em parte', 'amber'] : rvs.every((x) => x.status === 'indeferida') ? ['Revisão indeferida', 'red'] : ['Revisão deferida', 'green']; return { nome: k[0], cor: k[1], ic: '✓' }; }
   if (a.status === 'concluida') return { nome: 'Concluída', cor: 'green', ic: '✓' };
   return { nome: 'Em andamento', cor: 'amber', ic: '…' };
