@@ -1,6 +1,9 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.17.0';
+export const VERSAO = '1.17.1';
 export const NOVIDADES = [
+  { versao: '1.17.1', data: '2026-12-16', itens: [
+    'Visão “Geral”: mostra todas as empresas de todos os escritórios (com o nome do escritório ao lado); cada escritório continua mostrando só as suas',
+  ] },
   { versao: '1.17.0', data: '2026-12-16', itens: [
     'Painel do escritório: bloco “Impostos do mês” — retenções federais (1708, 5952, 1162), ISS retido e ICMS (SPED e Fronteira) por estabelecimento e pelo total do grupo (matriz + filiais); empresas diferentes nunca são somadas',
     'Impostos: cada valor abre as notas que o formam; filtro por tributo; vencimento e situação das guias',

@@ -1439,3 +1439,4 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .impdif { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; background: #FDECEA; color: #C0392B; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; }
 .impt { margin: 0; border: 0; border-radius: 0; } .impt .tg { background: #F3F5FF; } .impt td .small.ok { color: #1E8E5A; } .impv { cursor: pointer; color: inherit; border-bottom: 1px dashed var(--line); } .impv:hover { color: var(--b-d); }
 @media (max-width: 900px) { .impg { grid-template-columns: 1fr; } .impfed { text-align: left; } .impks { grid-template-columns: 1fr; } }
+.esctag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #EEF1FF; color: var(--b-d, #2F3E9E); font-size: 11px; font-weight: 500; vertical-align: 1px; }

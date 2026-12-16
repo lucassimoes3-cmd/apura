@@ -311,7 +311,8 @@ async function carregarEmpresas() {
     return { ...e, compartilhada, meuEscritorio: compartilhada ? (p?.escritorio_id || null) : (e.escritorio_id || null) };
   });
   if (S.escritorio && !escs.some((x) => x.id === S.escritorio)) S.escritorio = null;
-  S.empresas = S.todasEmpresas.filter((e) => (e.meuEscritorio || null) === (S.escritorio || null) && empresaNoDepto(e, S.depto));
+  // Geral (sem escritório escolhido): todas as empresas de todos os escritórios
+  S.empresas = S.todasEmpresas.filter((e) => (!S.escritorio || (e.meuEscritorio || null) === S.escritorio) && empresaNoDepto(e, S.depto));
 }
 // tudo que o painel, a agenda e as pendências precisam (só as empresas do escritório escolhido)
 async function carregarDados() {
@@ -334,7 +335,7 @@ async function carregarDados() {
     const tem = g.apuracao_id ? aps.some((a) => a.id === g.apuracao_id) : aps.some((a) => !a.receita || a.receita === g.receita);
     return tem ? g : { ...g, semFatura: true };
   });
-  const atividades = atv.filter((a) => atividadeNoDepto(a, S.depto) && ((a.escritorio_id || null) === (S.escritorio || null) || (a.alcance?.empresas || []).some((id) => ids.includes(id))));
+  const atividades = atv.filter((a) => atividadeNoDepto(a, S.depto) && (!S.escritorio || (a.escritorio_id || null) === S.escritorio || (a.alcance?.empresas || []).some((id) => ids.includes(id))));
   const ocs = ocorrencias(atividades, emps, comps, feitas);
   const fiscal = S.depto === 'fiscal';
   const obrig = fiscal ? itensDeObrigacoes(emps, comps, atividades) : [];
@@ -804,7 +805,7 @@ function carteira(D, { limite, completa } = {}) {
       return h('div', { class: 'crow' + (filial ? ' fil' : '') + (ctx ? ' ctx' : ''), tabindex: '0', role: 'button', onclick: () => abrirEmpresa(e.id), onkeydown: (ev) => { if (ev.key === 'Enter') abrirEmpresa(e.id); } },
         filial ? h('span', { class: 'ram' }, '└') : filhos ? h('button', { class: 'eseta' + (ab ? ' on' : ''), title: ab ? 'Fechar filiais' : 'Abrir filiais', onclick: (ev) => { ev.stopPropagation(); ab ? abertos.delete(raiz) : abertos.add(raiz); try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); } catch { /* */ } desenha(); } }, '▸') : h('span', { class: 'eseta vazio' }),
         h('div', { class: 'mm' + (filial ? ' l' : '') }, iniciais(e.razao)),
-        h('div', { class: 'cn' }, h('b', { class: 'pn' }, filial ? (e.estabelecimento || 'Filial ' + e.cnpj.slice(8, 12)) : e.razao, e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null),
+        h('div', { class: 'cn' }, h('b', { class: 'pn' }, filial ? (e.estabelecimento || 'Filial ' + e.cnpj.slice(8, 12)) : e.razao, e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null, !S.escritorio && !filial && e.meuEscritorio ? h('span', { class: 'esctag' }, S.escritorios?.find((x) => x.id === e.meuEscritorio)?.nome || 'Escritório') : null),
           h('small', { class: 'pn' }, [filial ? 'Filial' : (e.estabelecimento || (ehMatriz(e) ? 'Matriz' : 'Filial')), fmtCNPJ(e.cnpj), filhos ? `${filhos} filia${filhos === 1 ? 'l' : 'is'}` : ''].filter(Boolean).join(' · '))),
         completa ? h('span', { class: 'ci small muted pn' }, [e.uf, rotulosTipo(e.tipos).join(', '), e.regime].filter(Boolean).join(' · ')) : null,
         completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, x.nome[0]))) : null,
@@ -884,7 +885,7 @@ function agendaSemana(D) {
 
 // ---------------------------------------------------------------- Empresas
 function viewEmpresas(D) {
-  return h('div', null, cabecalho('Empresas', S.escritorio ? `Empresas do escritório ${nomeEscritorio()}` : 'Todas as empresas que não estão em um escritório',
+  return h('div', null, cabecalho('Empresas', S.escritorio ? `Empresas do escritório ${nomeEscritorio()}` : 'Todas as empresas de todos os escritórios',
     [seletorComp(desenhaEsc), h('button', { class: 'btn ghost so-pc', id: 'btn-codigo', onclick: entrarComCodigo }, '⇄ Entrar com código'), h('button', { class: 'btn primary so-pc', id: 'btn-nova', onclick: novaEmpresa }, '+ Cadastrar empresa')]),
   carteira(D, { completa: true }));
 }
