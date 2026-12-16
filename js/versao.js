@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.15.1';
+export const VERSAO = '1.15.2';
 export const NOVIDADES = [
+  { versao: '1.15.2', data: '2026-12-15', itens: [
+    'Ponto: editar o cartão dia a dia (batidas, ocorrência, feriado) e os totais, com justificativa e histórico do valor original; a análise é refeita na hora',
+    'Ponto: ajuste manual de indenização (incluir ou retirar feriado ou par de domingos), separado do cálculo automático',
+    'Ponto: excluir um cartão do fechamento e excluir o fechamento do mês inteiro',
+  ] },
   { versao: '1.15.1', data: '2026-12-15', itens: [
     'Ponto: fechamentos salvos antes da 1.14.2 com “Classificar funcionária” justificada voltam a pedir a marcação (Mulher ou Homem), com aviso na tela; os domingos passam a ser calculados ao marcar',
     'Ponto: ao reimportar, a pendência de classificação não herda justificativa antiga; o Excel de várias empresas não inclui empresa com marcação pendente',

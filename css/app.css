@@ -1414,3 +1414,4 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .fgrid2 .field small { display: block; font-size: 11.5px; margin-top: 3px; }
 .rstab td, .rstab th { padding: 8px 10px; } .rsdoc .nfhero .r { text-align: right; } .rsprev { margin-top: 6px; }
 .rstab td.r, .rstab th.r { white-space: nowrap; }
+.ptedit { max-height: 46vh; overflow: auto; } .ptedit .input.sm2 { padding: 5px 8px; font-size: 13px; min-width: 0; } .ptedit td { padding: 5px 8px; } .ptedit tr.editado td { background: #EEF3FF; }

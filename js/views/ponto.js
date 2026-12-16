@@ -17,15 +17,15 @@ const reabrirClassificacao = (oc) => { let n = 0; for (const o of oc || []) if (
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 // indenizações em dois blocos (feriados e domingos), cada um com subtotal
-function blocosIndenizacao(ind) {
+function blocosIndenizacao(ind, remover) {
   const bloco = (titulo, tipo, vazio) => {
     const l = ind.filter((x) => (tipo === 'fer' ? x.tipo === 'Feriado trabalhado' : x.tipo !== 'Feriado trabalhado')).sort((a, b) => a.nome.localeCompare(b.nome) || a.data.localeCompare(b.data));
     const tot = l.reduce((s, x) => s + x.valor, 0);
     return h('div', { class: 'ptbloco', id: 'pt-b-' + tipo }, h('div', { class: 'ptbh' }, h('h3', null, titulo), h('b', null, fmtMoeda(tot))),
       !l.length ? h('div', { class: 'small muted', style: { padding: '6px 0 4px' } }, vazio) : h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
         h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Data'), h('th', null, 'Detalhe'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Status'))),
-        h('tbody', null, ...l.map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', { class: 'num' }, dataBr(x.data)), h('td', { class: 'small' }, x.detalhe), h('td', { class: 'r num' }, fmtMoeda(x.valor)), h('td', null, h('span', { class: 'pill ' + (x.status === 'liberado' ? 'green' : 'amber') }, x.status === 'liberado' ? 'Liberado' : 'A validar'))))),
-        h('tfoot', null, h('tr', null, h('td', { colspan: 3 }, h('b', null, `Subtotal · ${l.length} ${tipo === 'fer' ? 'feriado(s)' : 'par(es)'}`)), h('td', { class: 'r num' }, h('b', null, fmtMoeda(tot))), h('td'))))));
+        h('tbody', null, ...l.map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', { class: 'num' }, dataBr(x.data)), h('td', { class: 'small' }, x.ajuste ? h('span', { class: 'pill blue' }, 'ajuste') : null, ' ', x.detalhe, x.ajuste && remover ? h('a', { style: { marginLeft: '6px' }, onclick: () => remover(x.id) }, 'remover') : null), h('td', { class: 'r num' }, fmtMoeda(x.valor)), h('td', null, h('span', { class: 'pill ' + (x.status === 'liberado' ? 'green' : 'amber') }, x.status === 'liberado' ? 'Liberado' : 'A validar'))))),
+        h('tfoot', null, h('tr', null, h('td', { colspan: 3 }, h('b', null, `Subtotal · ${l.reduce((n, x) => n + (x.ajuste ? Math.sign(x.valor) : 1), 0)} ${tipo === 'fer' ? 'feriado(s)' : 'par(es)'}`)), h('td', { class: 'r num' }, h('b', null, fmtMoeda(tot))), h('td'))))));
   };
   return [bloco('Feriados trabalhados', 'fer', 'Nenhum feriado trabalhado no fechamento.'), bloco('Domingos consecutivos', 'dom', 'Nenhum par de domingos seguidos (ou ninguém marcado como funcionária).')];
 }
@@ -55,7 +55,7 @@ function detalheDemo(dados, funcionarias = {}) {
         h('thead', null, h('tr', null, h('th', null, 'Data'), h('th', null, 'Dia'), h('th', null, 'Batidas'), h('th', null, 'Ocorrência'))),
         h('tbody', null, ...dias.map((d) => { const dw = new Date(d.data + 'T12:00:00').getDay();
           return h('tr', { class: d.fer ? 'fer' : dw === 0 ? 'dom' : /^FOLGA/.test(d.ocorr) ? 'folga' : '' }, h('td', { class: 'num' }, dataBr(d.data)), h('td', null, d.fer ? 'Feriado' : DIAS[dw]),
-            h('td', { class: 'num' }, ...d.marcas.map((m) => h('span', { class: 'ptm' + (m.manual ? ' man' : '') }, m.h + (m.manual ? '*' : '')))), h('td', { class: 'small' }, d.ocorr || '')); })))),
+            h('td', { class: 'num' }, ...d.marcas.map((m) => h('span', { class: 'ptm' + (m.manual ? ' man' : '') }, m.h + (m.manual ? '*' : '')))), h('td', { class: 'small' }, d.ocorr || '', d.editado ? h('span', { class: 'pill blue', style: { marginLeft: '6px' } }, 'editado') : null)); })))),
         h('div', { class: 'small muted', style: { marginTop: '6px' } }, '* batida lançada manualmente · fundo azul: feriado · fundo cinza: domingo · fundo verde: folga'))], [], true);
   };
   const desenha = () => {
@@ -106,7 +106,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   if (!F.carregado) {
     F.carregado = true;
     const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
-    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, validacao: salvo.dados.validacao || null, importadoEm: salvo.dados.importadoEm || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
+    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, ajustes: salvo.dados.ajustes || [], validacao: salvo.dados.validacao || null, importadoEm: salvo.dados.importadoEm || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
     if (salvo && reabrirClassificacao(F.oc)) { F.reaberta = true; if (F.status === 'concluida') F.status = 'rascunho'; }
   }
   if (S.pontoTrabalho) { F.tela = 'trabalho'; S.pontoTrabalho = false; }
@@ -167,7 +167,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const ant = (await store.faturas(emp.id, prevComp(S.comp) + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
     const carryAnt = ant?.resultado?.carry || {}; const caudaAnt = ant?.resultado?.caudas || {};
     const velhasO = new Map(F.oc.map((o) => [`${o.func}|${o.data}|${o.tipo}`, o]));
-    const velhasI = new Map(F.ind.map((o) => [`${o.func}|${o.data}|${o.tipo}`, o]));
+    const velhasI = new Map(F.ind.map((o) => [`${o.func}|${o.data}|${o.tipo}${o.ajuste ? '|aj' : ''}`, o]));
     const oc = []; const ind = []; F.resumos = {};
     for (const c of F.cartoes) {
       const fk = chaveFunc(c);
@@ -176,6 +176,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
       for (const o of a.indenizacoes) { const v = velhasI.get(`${o.func}|${o.data}|${o.tipo}`); ind.push(v ? { ...o, id: v.id, status: v.status } : o); }
       F.resumos[fk] = a.resumo;
     }
+    for (const a of F.ajustes || []) if (F.cartoes.some((c) => chaveFunc(c) === a.func)) ind.push({ ...a, ajuste: true, qtd: a.valor < 0 ? -1 : 1, detalhe: `Ajuste manual (${a.valor < 0 ? 'retirado' : 'incluído'}): ${a.just} · ${a.quem}`, status: velhasI.get(`${a.func}|${a.data}|${a.tipo}|aj`)?.status || 'pendente' });
     F.oc = oc; F.ind = ind;
     await salvar(F.status === 'concluida' ? 'concluida' : 'rascunho');
     if (!silencioso) toast('Análise refeita.');
@@ -213,7 +214,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     return { ...ap, competencia: S.comp + '-01', status, dados: dadosAtuais(), resultado, atualizado_em: F.salvoEm };
   }
   function dadosAtuais() {
-    return { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind, resumos: F.resumos || null, validacao: F.validacao || null, importadoEm: F.importadoEm || null };
+    return { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind, ajustes: F.ajustes || [], resumos: F.resumos || null, validacao: F.validacao || null, importadoEm: F.importadoEm || null };
   }
 
   // ---------------------------------------------------------------- tela de trabalho
@@ -253,7 +254,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     raiz.replaceChildren(
       h('div', { class: 'head' }, h('div', null, h('button', { class: 'btn ghost sm nfvolta', onclick: entrada }, '← Competências'), h('h1', null, 'Auditoria de ponto · ' + compLonga(S.comp)),
         h('div', { class: 'sub' }, `Fechamento ${per} · modelo Secullum RH`, F.salvoEm ? h('span', { class: 'small', style: { marginLeft: '10px', color: 'var(--mut2)' } }, 'Salvo em ' + new Date(F.salvoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : null)),
-        F.cartoes.length ? seg : null),
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, F.cartoes.length ? seg : null, F.apId ? h('button', { class: 'btn ghost sm', id: 'pt-excluir', onclick: excluirFechamento }, 'Excluir fechamento') : null)),
       ...(painel ? [painel] : []), drop, ...avisos, corpo, ...(barra ? [barra] : []));
   }
 
@@ -295,15 +296,104 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   function telaInd() {
     return h('div', null,
       h('div', { class: 'msg info slim', style: { marginTop: '12px' } }, `Feriado trabalhado (Fer com batida): ${fmtMoeda(REGRAS.valorFeriado)} cada. Domingos (funcionárias): ${fmtMoeda(REGRAS.valorDomingos)} a cada 2 domingos trabalhados em sequência; folga no domingo recomeça a contagem.`),
-      ...blocosIndenizacao(F.ind));
+      h('div', { style: { display: 'flex', justifyContent: 'flex-end', marginTop: '8px' } }, h('button', { class: 'btn ghost sm', id: 'pt-ajuste', onclick: ajustarIndenizacao }, '+ Ajuste manual')),
+      ...blocosIndenizacao(F.ind, removerAjuste));
   }
   // ---------------------------------------------------------------- funcionários (o que vai para a folha)
   function telaFunc(lst) {
     const hh = (m) => (m ? fmtHora(m) : '');
     return h('div', { class: 'tcard nftab', style: { marginTop: '14px' } }, h('table', { class: 'tbl res' },
-      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Cargo'), h('th', null, 'Regra dos domingos'), h('th', { class: 'r' }, 'HE 100%'), h('th', { class: 'r' }, 'Saldo positivo'), h('th', { class: 'r' }, 'Adic. noturno'), h('th', { class: 'r' }, 'Feriados'), h('th', { class: 'r' }, 'Ind. feriados'), h('th', { class: 'r' }, 'Pares de domingos'), h('th', { class: 'r' }, 'Ind. domingos'))),
+      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Cargo'), h('th', null, 'Regra dos domingos'), h('th', { class: 'r' }, 'HE 100%'), h('th', { class: 'r' }, 'Saldo positivo'), h('th', { class: 'r' }, 'Adic. noturno'), h('th', { class: 'r' }, 'Feriados'), h('th', { class: 'r' }, 'Ind. feriados'), h('th', { class: 'r' }, 'Pares de domingos'), h('th', { class: 'r' }, 'Ind. domingos'), h('th'))),
       h('tbody', null, ...lst.map((x) => h('tr', null, h('td', null, h('b', null, x.nome)), h('td', { class: 'small' }, x.cargo), h('td', null, ((v) => h('span', { class: 'pill ' + (v === true ? 'green' : v === false ? 'gray' : 'amber') }, v === true ? 'Sim' : v === false ? 'Não' : 'A marcar'))(cad?.funcionarias?.[x.fk])), h('td', { class: 'r num' }, hh(x.ex100)), h('td', { class: 'r num' }, hh(x.saldo)), h('td', { class: 'r num' }, hh(x.not)),
-        h('td', { class: 'r num' }, x.feriados || ''), h('td', { class: 'r num' }, x.indFer ? fmtMoeda(x.indFer) : ''), h('td', { class: 'r num' }, x.domPares || ''), h('td', { class: 'r num' }, x.indDom ? fmtMoeda(x.indDom) : ''))))));
+        h('td', { class: 'r num' }, x.feriados || ''), h('td', { class: 'r num' }, x.indFer ? fmtMoeda(x.indFer) : ''), h('td', { class: 'r num' }, x.domPares || ''), h('td', { class: 'r num' }, x.indDom ? fmtMoeda(x.indDom) : ''),
+        h('td', { class: 'r', style: { whiteSpace: 'nowrap' } }, x.obs ? h('span', { class: 'pill blue', title: x.obs }, 'editado') : null, ' ', h('button', { class: 'btn ghost sm', onclick: () => editarCartao(x.fk) }, 'Editar'), ' ', h('button', { class: 'btn ghost sm', onclick: () => excluirCartao(x.fk, x.nome) }, 'Excluir')))))));
+  }
+  // ---------------------------------------------------------------- editar o cartão (dias e totais) e excluir
+  function editarCartao(fk) {
+    const cs = F.cartoes.filter((c) => chaveFunc(c) === fk); if (!cs.length) return;
+    const linhas = []; const ID = (i) => `ed${i}`;
+    const txtMarcas = (d) => d.marcas.map((m) => m.h + (m.manual ? '*' : '')).join(' ');
+    const OCS = ['', 'FOLGA', 'ATESTAD', 'FALTA', 'FERIAS', 'ABONO', 'DSR'];
+    cs.forEach((c, ci) => c.dias.forEach((d, di) => linhas.push({ ci, di, d, bat: h('input', { class: 'input sm2', value: txtMarcas(d), placeholder: '08:00 12:00 13:00 17:00' }),
+      oc: h('select', { class: 'input sm2' }, ...[...new Set([...OCS, d.ocorr || ''])].map((o) => h('option', { value: o, selected: (d.ocorr || '') === o }, o || '—'))),
+      fer: h('input', { type: 'checkbox', checked: !!d.fer }) })));
+    const c0 = cs[0]; const t = c0.totais || {};
+    const tot = { ex100: h('input', { class: 'input', value: t.ex100 || '', placeholder: 'hh:mm' }), saldo: h('input', { class: 'input', value: t.saldo || '', placeholder: 'hh:mm' }), not: h('input', { class: 'input', value: t.not || '', placeholder: 'hh:mm' }) };
+    const just = h('textarea', { class: 'input', rows: 2, placeholder: 'Ex.: batida corrigida conforme folha de ponto assinada; Secullum exportou errado' });
+    const DS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const fechar = abrirModal(`Editar cartão · ${c0.nome}`, [
+      h('p', { class: 'small muted' }, 'Corrija as batidas (separadas por espaço; batida manual com *), a ocorrência do dia e os totais. O apura. refaz a análise e guarda o valor original no histórico.'),
+      h('div', { class: 'tcard ptedit' }, h('table', { class: 'tbl res' }, h('thead', null, h('tr', null, h('th', null, 'Data'), h('th', null, 'Batidas'), h('th', null, 'Ocorrência'), h('th', null, 'Feriado'))),
+        h('tbody', null, ...linhas.map((l) => h('tr', { class: l.d.editado ? 'editado' : '' }, h('td', { class: 'num' }, `${dataBr(l.d.data)} ${DS[new Date(l.d.data + 'T12:00:00').getDay()]}`), h('td', null, l.bat), h('td', null, l.oc), h('td', null, l.fer)))))),
+      h('div', { class: 'nfb' }, h('h4', null, 'Totais (linha TOTAIS)'), h('div', { class: 'fgrid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'HE 100%'), tot.ex100), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Saldo'), tot.saldo), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Adicional noturno (NOT.TOT)'), tot.not))),
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Justificativa (obrigatória)'), just)],
+    [['Salvar e refazer a análise', async () => {
+      const j = just.value.trim();
+      const mud = []; const quando = new Date().toISOString();
+      for (const l of linhas) {
+        const toks = l.bat.value.trim().split(/[\s,;]+/).filter(Boolean);
+        if (toks.some((x) => !/^\d{1,2}:\d{2}\*?$/.test(x))) { toast(`${dataBr(l.d.data)}: use o formato 08:00 (manual: 08:00*).`); return; }
+        const novas = toks.map((x) => ({ h: x.replace('*', '').padStart(5, '0'), manual: x.endsWith('*') }));
+        const antes = { marcas: txtMarcas(l.d), ocorr: l.d.ocorr || '', fer: !!l.d.fer };
+        const depois = { marcas: novas.map((m) => m.h + (m.manual ? '*' : '')).join(' '), ocorr: l.oc.value, fer: l.fer.checked };
+        if (antes.marcas !== depois.marcas || antes.ocorr !== depois.ocorr || antes.fer !== depois.fer) mud.push({ l, antes, depois, novas });
+      }
+      const tNovo = { ex100: tot.ex100.value.trim(), saldo: tot.saldo.value.trim(), not: tot.not.value.trim() };
+      for (const [k, v] of Object.entries(tNovo)) if (v && paraMin(v) === null) { toast(`Total "${k}": use o formato hh:mm.`); return; }
+      const mudTot = ['ex100', 'saldo', 'not'].some((k) => (t[k] || '') !== tNovo[k]);
+      if (!mud.length && !mudTot) { fechar(); return; }
+      if (!j) { toast('Escreva a justificativa da edição.'); return; }
+      for (const { l, antes, depois, novas } of mud) {
+        const c = cs[l.ci]; const d = c.dias[l.di];
+        d.marcas = novas; d.ocorr = depois.ocorr; d.fer = depois.fer; d.editado = true;
+        c.edicoes = [...(c.edicoes || []), { data: d.data, antes, depois, just: j, quem, quando }];
+      }
+      if (mudTot) { c0.totaisAjuste = { just: j, quem, quando, original: c0.totaisAjuste?.original || { ...t } }; c0.totais = { ...t, ...tNovo }; }
+      fechar(); await reprocessar(true); toast(`${mud.length} dia(s)${mudTot ? ' e os totais' : ''} alterado(s). Análise refeita.`);
+    }, 'primary']], true);
+  }
+  async function excluirCartao(fk, nome) {
+    if (!(await confirmar({ titulo: `Excluir o cartão de ${nome}?`, texto: 'Tira o cartão deste fechamento, com as pendências, indenizações e ajustes dele. Para trazer de volta, importe o PDF de novo.', ok: 'Excluir cartão' }))) return;
+    F.cartoes = F.cartoes.filter((c) => chaveFunc(c) !== fk); F.ajustes = (F.ajustes || []).filter((a) => a.func !== fk);
+    await store.registrar?.(emp.id, 'ponto', 'Cartão excluído do fechamento', { texto: `${nome} · ${compLonga(S.comp)}` }).catch(() => {});
+    await reprocessar(true); toast('Cartão excluído.');
+  }
+  async function excluirFechamento() {
+    if (!(await confirmar({ titulo: `Excluir o fechamento de ${compLonga(S.comp)}?`, texto: 'Apaga todos os cartões, pendências, justificativas, indenizações e ajustes deste mês. Os outros meses e a marcação de funcionárias continuam. Não dá para desfazer.', ok: 'Excluir fechamento' }))) return;
+    try {
+      if (F.apId) await store.excluirApuracao(F.apId);
+      await store.registrar?.(emp.id, 'ponto', 'Fechamento de ponto excluído', { texto: `${compLonga(S.comp)} · ${F.cartoes.length} cartão(ões)` }).catch(() => {});
+      delete ESTADOS[k]; toast('Fechamento excluído.');
+      Object.assign(F, { tela: 'lista', cartoes: [], oc: [], ind: [], ajustes: [], outros: [], erros: [], apId: null, status: null, resultado: null, resumos: null, validacao: null });
+      await entrada();
+    } catch (e) { toast(e.message); }
+  }
+  // ---------------------------------------------------------------- ajuste manual de indenização
+  function ajustarIndenizacao() {
+    const pessoas = []; const vistos = new Set();
+    for (const c of F.cartoes) { const fk = chaveFunc(c); if (!vistos.has(fk)) { vistos.add(fk); pessoas.push({ fk, nome: c.nome, cargo: c.funcao }); } }
+    const pes = h('select', { class: 'input' }, ...pessoas.map((p) => h('option', { value: p.fk }, p.nome)));
+    const tipo = h('select', { class: 'input' }, h('option', { value: 'Feriado trabalhado' }, 'Feriado trabalhado'), h('option', { value: 'Domingos consecutivos' }, 'Domingos consecutivos (par)'));
+    const op = h('select', { class: 'input' }, h('option', { value: '1' }, 'Incluir'), h('option', { value: '-1' }, 'Retirar'));
+    const data = h('input', { class: 'input', type: 'date', value: F.cartoes[0]?.fim || '' });
+    const valor = h('input', { class: 'input', value: '70,00', inputmode: 'decimal' });
+    const just = h('textarea', { class: 'input', rows: 2, placeholder: 'Ex.: feriado municipal não marcado no Secullum' });
+    const fechar = abrirModal('Ajuste manual de indenização', [h('div', { class: 'fgrid2' },
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Funcionário'), pes), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Tipo'), tipo),
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Operação'), op), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data'), data),
+      h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Valor (R$)'), valor)), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Justificativa (obrigatória)'), just),
+      h('p', { class: 'small muted' }, 'O ajuste aparece separado do cálculo automático no detalhamento, no demonstrativo e no Excel.')],
+    [['Salvar ajuste', async () => {
+      const v = Number(String(valor.value).replace(/\./g, '').replace(',', '.'));
+      if (!(v > 0)) { toast('Informe o valor.'); return; } if (!data.value) { toast('Informe a data.'); return; } if (!just.value.trim()) { toast('Escreva a justificativa.'); return; }
+      const p = pessoas.find((x) => x.fk === pes.value);
+      F.ajustes = [...(F.ajustes || []), { id: 'aj' + Date.now(), func: p.fk, nome: p.nome, cargo: p.cargo, tipo: tipo.value, data: data.value, valor: v * Number(op.value), just: just.value.trim(), quem, quando: new Date().toISOString() }];
+      fechar(); await reprocessar(true); toast('Ajuste incluído.');
+    }, 'primary']]);
+  }
+  async function removerAjuste(id) {
+    if (!(await confirmar({ titulo: 'Remover este ajuste manual?', texto: 'O valor volta a ser só o do cálculo automático.', ok: 'Remover' }))) return;
+    F.ajustes = (F.ajustes || []).filter((a) => a.id !== id); await reprocessar(true); toast('Ajuste removido.');
   }
   // ---------------------------------------------------------------- funcionárias (regra dos domingos)
   function telaMulheres() {
@@ -383,7 +473,8 @@ function consolidar(cartoes, ind, resumos, funcionarias = {}) {
     x.ex100 += r.ex100 || 0; x.saldo += r.saldo || 0; x.not += r.not || 0; x.carry = r.carry || 0;
     m.set(fk, x);
   }
-  for (const i of ind) { const x = m.get(i.func); if (!x) continue; if (i.tipo === 'Feriado trabalhado') { x.feriados++; x.indFer += i.valor; } else { x.domPares++; x.indDom += i.valor; } }
+  for (const i of ind) { const x = m.get(i.func); if (!x) continue; const q = i.ajuste ? Math.sign(i.valor) : 1; if (i.tipo === 'Feriado trabalhado') { x.feriados += q; x.indFer += i.valor; } else { x.domPares += q; x.indDom += i.valor; } }
+  for (const c of cartoes) { const x = m.get(chaveFunc(c)); if (!x) continue; const obs = []; if (c.totaisAjuste) obs.push(`Totais ajustados manualmente: ${c.totaisAjuste.just}`); const ed = (c.edicoes || []).length; if (ed) obs.push(`Cartão editado no apura. (${ed} alteração(ões))`); x.obs = [x.obs, ...obs].filter(Boolean).join(' · '); }
   return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome));
 }
 function planilhaPonto(blocos, periodo) {
@@ -398,8 +489,8 @@ function planilhaPonto(blocos, periodo) {
       { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Pares de domingos', tipo: 'numero', largura: 12 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Status da auditoria', largura: 18 }],
     linhas: blocos.map(({ emp, cons, ind, liberada }) => [nomeEmp(emp), fmtCNPJ(emp.cnpj), cons.length, H(soma(cons, 'ex100')), H(soma(cons, 'saldo')), H(soma(cons, 'not')), soma(cons, 'feriados'), soma(cons, 'indFer'), soma(cons, 'domPares'), soma(cons, 'indDom'), liberada ? 'Validada e liberada' : 'Em auditoria']) };
   const abas = blocos.map(({ emp, cons }) => { const n = cons.length; return { nome: nomeAba(emp), titulo: `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)}`,
-    colunas: [{ titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 26 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 }, { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Domingos consecutivos (pares)', tipo: 'numero', largura: 14 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }],
-    linhas: [...cons.map((x) => [x.nome, x.cargo, H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '']),
+    colunas: [{ titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 26 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 }, { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Domingos consecutivos (pares)', tipo: 'numero', largura: 14 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Observação', largura: 44 }],
+    linhas: [...cons.map((x) => [x.nome, x.cargo, H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '', x.obs || '']),
       ...(n ? [['Total', '', ...['C', 'D', 'E'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'totalhora' })), ...['F', 'G', 'H', 'I'].map((c) => ({ f: `SUM(${c}4:${c}${3 + n})`, s: 'total' }))]] : [])] }; });
   const det = { nome: 'Detalhamento indenizações', titulo: 'De onde vem cada valor',
     colunas: [{ titulo: 'Empresa', largura: 34 }, { titulo: 'Funcionário', largura: 32 }, { titulo: 'Tipo', largura: 22 }, { titulo: 'Data', largura: 11 }, { titulo: 'Quantidade', tipo: 'numero', largura: 10 }, { titulo: 'Detalhe', largura: 46 }, { titulo: 'Valor', tipo: 'moeda', largura: 12 }, { titulo: 'Status', largura: 12 }],
