@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.15.4';
+export const VERSAO = '1.16.0';
 export const NOVIDADES = [
+  { versao: '1.16.0', data: '2026-12-15', itens: [
+    'DP: Integração com a folha — escolha o sistema (Domínio), envie a planilha modelo, ligue cada coluna ao que vem do ponto e vincule os funcionários (código, CPF ou nome, com sugestões para confirmar); tudo fica guardado por empresa',
+    'Ponto: botão “Integrar ao Domínio” depois de validar — conferência dos vínculos e valores e geração do arquivo no mesmo layout do modelo (Excel ou CSV), já preenchido',
+    'Ponto: “Integrar ao sistema de folha” no Excel de várias empresas gera um arquivo por empresa, cada uma com a sua configuração',
+  ] },
   { versao: '1.15.4', data: '2026-12-15', itens: [
     'Janelas com rolagem em todo o sistema: título e botões ficam fixos, e o conteúdo desce mesmo em telas menores (ficha do funcionário, cartão do período, rescisão, editar cartão)',
     'Ponto: o Resumo geral do Excel traz uma linha por funcionário (empresa, CNPJ, nome e cargo) e o total de cada empresa logo abaixo dela',

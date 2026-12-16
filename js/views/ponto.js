@@ -5,6 +5,7 @@ import { textoDoPdf } from '../fiscal/leitura.js';
 import { lerSecullum, auditar, caudaDe, chaveFunc, fmtHora, paraMin, dataBr, REGRAS } from '../fiscal/ponto.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { landingModulo, demonstrativo } from './modulo.js';
+import { integrarPonto, integrarVarias, carregarConfigFolha, nomeSistema } from './integracao_folha.js';
 import { abrirModal } from './fronteira.js';
 
 const ESTADOS = {};
@@ -107,9 +108,10 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
   if (!F.carregado) {
     F.carregado = true;
     const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
-    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, ajustes: salvo.dados.ajustes || [], validacao: salvo.dados.validacao || null, importadoEm: salvo.dados.importadoEm || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
+    if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, ajustes: salvo.dados.ajustes || [], integracoes: salvo.dados.integracoes || [], validacao: salvo.dados.validacao || null, importadoEm: salvo.dados.importadoEm || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
     if (salvo && reabrirClassificacao(F.oc)) { F.reaberta = true; if (F.status === 'concluida') F.status = 'rascunho'; }
   }
+  F.sisFolha = nomeSistema(await carregarConfigFolha(store, emp.id).catch(() => null));
   if (S.pontoTrabalho) { F.tela = 'trabalho'; S.pontoTrabalho = false; }
   if (S.pontoAba) { F.aba = S.pontoAba; F.filtro = 'abertas'; S.pontoAba = null; }
 
@@ -128,7 +130,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const continuar = () => { if (comp === S.comp) { F.tela = 'trabalho'; desenha(); } else { S.comp = comp; S.pontoTrabalho = true; abrirEmp?.(emp.id, 'ponto'); } };
     const det = detalheDemo(dados, cad.funcionarias);
     const pagina = demonstrativo({ emp, comp, modulo: 'Auditoria de ponto', reg, voltar: entrada, continuar,
-      arquivos: reg.status === 'concluida' ? [['Excel desta empresa', () => { if (comp === S.comp) excel(); else toast('Abra a competência para baixar o Excel.'); }], ['Excel de várias empresas', () => { if (comp === S.comp) excelGrupo(); else toast('Abra a competência para gerar o Excel.'); }]] : [],
+      arquivos: reg.status === 'concluida' ? [['Excel desta empresa', () => { if (comp === S.comp) excel(); else toast('Abra a competência para baixar o Excel.'); }], ['Excel de várias empresas', () => { if (comp === S.comp) excelGrupo(); else toast('Abra a competência para gerar o Excel.'); }], [`Integrar ao ${F.sisFolha}`, () => { if (comp === S.comp) integrar(); else toast('Abra a competência para integrar.'); }]] : [],
       extra: [det.el], alerta: faltaClassificar(dados) ? { titulo: 'Falta marcar funcionária', texto: 'Há funcionário sem a marcação Mulher/Homem; os domingos não foram calculados para ele. Marque e valide de novo antes de usar a planilha.', acao: ['Marcar agora', () => { F.aba = 'pend'; F.filtro = 'abertas'; S.pontoAba = 'pend'; continuar(); }] } : null });
     // cards do topo clicáveis: abrem o detalhe correspondente
     const destino = ['fer', 'dom', 'func', 'pend', 'func', 'func', 'func'];
@@ -204,7 +206,8 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const hhT = (k) => fmtHora(lst.reduce((s, x) => s + x[k], 0)) || '00:00';
     const eventos = [{ texto: `${F.cartoes.length} cartão(ões) importado(s) e auditado(s)`, quem: '', quando: F.importadoEm || new Date().toISOString() },
       ...(tratadas.length ? [{ texto: `${tratadas.length} pendência(s) tratada(s)`, quem: '', quando: tratadas.flatMap((o) => o.hist || []).map((x) => x.quando).sort().pop() || new Date().toISOString() }] : []),
-      ...(F.validacao ? [{ texto: 'Planilha validada e liberada', quem: F.validacao.quem, quando: F.validacao.quando }] : [])];
+      ...(F.validacao ? [{ texto: 'Planilha validada e liberada', quem: F.validacao.quem, quando: F.validacao.quando }] : []),
+      ...(F.integracoes || []).map((x) => ({ texto: `Integrado ao ${x.sistema} · ${x.preenchidos} funcionário(s)`, quem: x.quem, quando: x.quando }))];
     const resultado = { caudas, funcionarios: lst.length, impeditivas: impeditivasAbertas().length, conferencias: F.oc.filter((o) => !o.impeditiva && !resolvida(o)).length, indenizacoes: totInd, feriados: vFer, domingos: vDom, carry,
       demo: { titulo: 'Auditoria de ponto', kpis: [{ rotulo: 'Feriados trabalhados', valor: Math.round(vFer * 100), destaque: true, sub: `${fer.length} feriado(s)` }, { rotulo: 'Domingos consecutivos', valor: Math.round(vDom * 100), destaque: true, sub: `${dom.length} par(es)` },
         { rotulo: 'Funcionários', valor: lst.length, tipo: 'num', sub: `${F.cartoes.length} cartão(ões)` }, { rotulo: 'Pendências tratadas', valor: tratadas.length, tipo: 'num', sub: `de ${F.oc.length}` },
@@ -216,7 +219,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     return { ...ap, competencia: S.comp + '-01', status, dados: dadosAtuais(), resultado, atualizado_em: F.salvoEm };
   }
   function dadosAtuais() {
-    return { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind, ajustes: F.ajustes || [], resumos: F.resumos || null, validacao: F.validacao || null, importadoEm: F.importadoEm || null };
+    return { modulo: 'ponto', cartoes: F.cartoes, oc: F.oc, ind: F.ind, ajustes: F.ajustes || [], integracoes: F.integracoes || [], resumos: F.resumos || null, validacao: F.validacao || null, importadoEm: F.importadoEm || null };
   }
 
   // ---------------------------------------------------------------- tela de trabalho
@@ -250,6 +253,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const liberada = F.status === 'concluida';
     const barra = F.cartoes.length ? h('div', { class: 'acts-end sticky' },
       h('button', { class: 'btn ghost', id: 'pt-reproc', onclick: () => reprocessar(false) }, '↻ Reprocessar análise'),
+      ...(liberada ? [h('button', { class: 'btn ghost', id: 'pt-integrar', onclick: integrar }, `Integrar ao ${F.sisFolha}`)] : []),
       h('button', { class: 'btn ghost', id: 'pt-grupo', onclick: excelGrupo }, icon('baixar', 14), ' Excel de várias empresas'),
       h('button', { class: 'btn ghost', id: 'pt-excel', title: imp ? 'Resolva as pendências impeditivas para gerar o Excel' : '', onclick: () => (imp ? toast(`Resolva ou justifique as ${imp} pendência(s) impeditiva(s) para gerar o Excel.`) : excel()) }, icon('baixar', 14), ' Excel desta empresa'),
       h('button', { class: 'btn primary', id: 'pt-liberar', onclick: liberar }, liberada ? 'Atualizar e ver o demonstrativo' : 'Validar e liberar planilha')) : null;
@@ -424,6 +428,12 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     baixar(planilhaPonto([{ emp, cons: consolidado(), ind: F.ind, oc: F.oc, liberada: F.status === 'concluida' }], per), `Ponto ${compBarra(S.comp).replace('/', '-')} ${emp.razao.slice(0, 30)}.xlsx`.replace(/[^\p{L}\p{N} ._-]/gu, ''));
   }
   // Excel de várias empresas (grupo): cada empresa no seu ponto já liberado; nada é somado entre empresas
+  function integrar() {
+    if (impeditivasAbertas().length) { toast('Resolva as pendências impeditivas antes de integrar.'); return; }
+    if (F.status !== 'concluida') { toast('Valide e libere a planilha antes de integrar.'); return; }
+    integrarPonto({ S, emp, comp: S.comp, cons: consolidado(), abrirConfig: () => abrirEmp?.(emp.id, 'folha'),
+      aoGerar: async (x) => { F.integracoes = [...(F.integracoes || []), { ...x, quem, quando: new Date().toISOString() }]; await salvar('concluida'); } });
+  }
   async function excelGrupo() {
     const lst = (S.empresas || []).slice().sort((a, b) => a.razao.localeCompare(b.razao) || a.cnpj.localeCompare(b.cnpj));
     const raiz = emp.cnpj.slice(0, 8);
@@ -443,7 +453,13 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
         ...lst.map(chk));
     };
     const fechar = abrirModal(`Excel de várias empresas · ${compLonga(S.comp)}`, [h('p', { class: 'small muted' }, 'Marque as empresas. Entram só as que têm o ponto do mês validado e liberado. Cada empresa fica na sua aba; os valores não são somados entre empresas.'), corpo],
-      [['Gerar Excel', async () => {
+      [['Integrar ao sistema de folha', async () => {
+        const esc = lst.filter((e) => sel.has(e.id) && info.get(e.id)?.ok);
+        if (!esc.length) { toast('Marque pelo menos uma empresa liberada.'); return; }
+        const blocos = esc.map((e) => { const d = info.get(e.id).reg.dados; return { emp: e, cons: consolidar(d.cartoes || [], d.ind || [], d.resumos) }; });
+        const r = await integrarVarias({ S, blocos, comp: S.comp });
+        fechar(); toast(`${r.gerados} arquivo(s) gerado(s)${r.sem.length ? ` · sem integração configurada: ${r.sem.join(', ')}` : ''}.`);
+      }], ['Gerar Excel', async () => {
         const esc = lst.filter((e) => sel.has(e.id) && info.get(e.id)?.ok);
         if (!esc.length) { toast('Marque pelo menos uma empresa liberada.'); return; }
         const blocos = esc.map((e) => { const d = info.get(e.id).reg.dados; return { emp: e, cons: consolidar(d.cartoes || [], d.ind || [], d.resumos), ind: d.ind || [], oc: d.oc || [], liberada: true }; });
