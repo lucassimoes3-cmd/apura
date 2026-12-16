@@ -365,14 +365,59 @@ const CFOP_VENDA = new Set([...GRUPOS_DEB.venda_ind, ...GRUPOS_DEB.venda_terc]);
 const CFOP_DEVCOMP = new Set([...GRUPOS_DEB.dev_comp_ind, ...GRUPOS_DEB.dev_comp_com]);
 const natDe = (cf) => (GRUPOS_CRED.comercializacao.includes(cf) ? '01' : GRUPOS_CRED.dev_ind.includes(cf) || GRUPOS_CRED.dev_com.includes(cf) ? '12' : GRUPOS_CRED.fretes.includes(cf) ? '14' : '02');
 
-export async function consertarContrib(file, P, K, onProg = () => {}) {
+// o TextDecoder 'latin1' é na verdade windows-1252: volta cada caractere ao byte original
+const CP1252 = { 0x20ac: 0x80, 0x201a: 0x82, 0x192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x2c6: 0x88, 0x2030: 0x89, 0x160: 0x8a, 0x2039: 0x8b, 0x152: 0x8c, 0x17d: 0x8e, 0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x2dc: 0x98, 0x2122: 0x99, 0x161: 0x9a, 0x203a: 0x9b, 0x153: 0x9c, 0x17e: 0x9e, 0x178: 0x9f };
+const paraBytes = (l) => (/[^\x00-\xff]/.test(l) ? l.replace(/[^\x00-\xff]/g, (c) => String.fromCharCode(CP1252[c.charCodeAt(0)] ?? 63)) : l);
+// texto do Domínio com acento quebrado: UTF-8 dentro do arquivo ISO (Ã + byte) e o caractere SUB (0x1A) no lugar de Ç/Ã
+export function limparTexto(l) {
+  if (!/[\x00-\x08\x0b\x0c\x0e-\x1f\x80-\xff]/.test(l)) return l;
+  return l.replace(/\xC3\x1A(.)?/g, (m, nx, off, str) => (nx === 'O' && str[off - 1] !== 'A' ? 'Ã' : 'Ç') + (nx || ''))
+    .replace(/[\xC2\xC3]([\x80-\xBF])/g, (m, b, off, str) => String.fromCharCode(((m.charCodeAt(0) & 0x1f) << 6) | (b.charCodeAt(0) & 0x3f)))
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
+}
+// 1ª leitura rápida: município de cada estabelecimento, participantes sem CNPJ/CPF, contas contábeis usadas por estabelecimento e as contas do 0500
+async function prepassContrib(file, onProg) {
+  const X = { mun: {}, ruins: {}, ctaC175: {}, ctaEnt: {}, ctaSai: {}, contas: new Set(), nomes: {} };
+  const conta = (o, est, c) => { if (!c) return; const m = (o[est] ||= {}); m[c] = (m[c] || 0) + 1; };
+  let est140 = null, est = null, dir = null, resto = '', lidos = 0; const dec = new TextDecoder('latin1');
+  const reader = file.stream().getReader();
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    lidos += value.length; const ls = (resto + dec.decode(value, { stream: true })).split('\n'); resto = ls.pop();
+    for (const l of ls) {
+      const c1 = l.charCodeAt(1);
+      if (c1 === 48) { // |0…
+        if (l.startsWith('|0140|')) { const r = l.split('|'); est140 = r[4]; X.mun[r[4]] = r[7]; }
+        else if (l.startsWith('|0150|')) { const r = l.split('|'); if (!r[5] && !r[6]) (X.ruins[est140] ||= new Set()).add(r[2]); }
+        else if (l.startsWith('|0500|')) { const r = l.split('|'); X.contas.add(r[6]); X.nomes[r[6]] = r[7]; }
+      } else if (c1 === 67) { // |C…
+        if (l.startsWith('|C010|')) est = l.split('|')[2];
+        else if (l.startsWith('|C100|')) dir = l.split('|')[2];
+        else if (l.startsWith('|C175|')) conta(X.ctaC175, est, l.split('|')[17]);
+        else if (l.startsWith('|C170|')) conta(dir === '0' ? X.ctaEnt : X.ctaSai, est, l.split('|')[37]);
+      }
+    }
+    onProg(lidos / file.size);
+    await new Promise((ok) => setTimeout(ok, 0));
+  }
+  const maior = (m) => (m ? Object.entries(m).sort((a, b) => b[1] - a[1])[0]?.[0] : '') || '';
+  X.cta = (tipo, est) => maior((tipo === 'C175' ? X.ctaC175 : tipo === 'ent' ? X.ctaEnt : X.ctaSai)[est]) || maior((tipo === 'ent' ? X.ctaEnt : X.ctaC175)[Object.keys(X.ctaC175)[0]]) || '';
+  return X;
+}
+// contas contábeis dos créditos sem nota (F100/F120): códigos do plano da empresa; as que não existirem no 0500 entram nele
+export const CONTAS_F = [['energia', 'Energia eletrica'], ['aluguel', 'Alugueis de predios (PJ)'], ['aluguel_maq', 'Alugueis de maquinas e equipamentos'], ['servicos', 'Servicos tomados de PJ (insumo)'], ['depreciacao', 'Depreciacao de maquinas e equipamentos']];
+export async function consertarContrib(file, P, K, onProg = () => {}, { estoque = 'ajuste', contas = {} } = {}) {
+  const X = await prepassContrib(file, (p) => onProg(p * 0.3));
+  const onProg2 = onProg; onProg = (p) => onProg2(0.3 + p * 0.7);
+  const ctaF = (k) => contas[k]?.cod || '';
+  const novas0500 = CONTAS_F.filter(([k]) => contas[k]?.cod && !X.contas.has(contas[k].cod)).map(([k, rot]) => `|0500|0101${P.comp.slice(0, 4)}|04|A|5|${contas[k].cod}|${(contas[k].nome || rot).toUpperCase()}|||`);
   const n = (x) => (x ? Number(x.replace(',', '.')) : 0);
   const raiz = P.cnpj.slice(0, 8);
   // estabelecimentos que a planilha põe no bloco da matriz: a matriz e as indústrias (as parcelas das fórmulas); filiais com compras na planilha também têm crédito
   const filPorSuf = Object.fromEntries(P.filiais.map((f) => [f.suf, f]));
   const kfil = Object.fromEntries(K.fil.map((f) => [f.suf, f]));
   const temCredito = (cnpj) => { const f = filPorSuf[String(cnpj).slice(8)]; return cnpj === P.cnpj || !f || (kfil[f.suf]?.H || 0) > 0 || (!f.B && !f.H); };
-  const R = { deb: { brt: 0, bc: 0, pis: 0, cof: 0 }, cred: {}, docs: 0, linhas: 0, cst: {} };
+  const R = { deb: { brt: 0, bc: 0, pis: 0, cof: 0 }, cred: {}, docs: 0, linhas: 0, cst: {}, ctaPreenchida: 0, partLimpo: 0, part0150: 0, mun0150: 0, contasNovas: novas0500.length, semConta: CONTAS_F.filter(([k]) => !ctaF(k)).map(([, rot]) => rot) };
   const cred = (nat, bc) => { const c = (R.cred[nat] ||= { bc: 0 }); c.bc += bc; };
   const chunks = []; let buf = ''; const cont = {}; let blocoN = 0; let total = 0;
   const enc = (s) => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); u[i] = c < 256 ? c : 63; } return u; };
@@ -380,7 +425,7 @@ export async function consertarContrib(file, P, K, onProg = () => {}) {
   const fimBloco = (b) => { put(`|${b}990|${blocoN + 1}|`); blocoN = 0; };
   const abre = (b, vazio) => { blocoN = 0; put(`|${b}001|${vazio ? 1 : 0}|`); };
   // documento em espera (C100 + filhos) para recalcular os totais de PIS/COFINS do C100
-  let est = null, doc = null, filhos = [];
+  let est = null, doc = null, filhos = []; const est0140 = new Set(); let est140 = null, ult0 = null, dTemFilho = false;
   const soltaDoc = () => {
     if (!doc) return;
     let vp = 0, vc = 0;
@@ -391,10 +436,10 @@ export async function consertarContrib(file, P, K, onProg = () => {}) {
         if (doc[2] === '1' && CFOP_VENDA.has(cf) && ['00', '01'].includes(doc[6])) {
           const bc = c2(opr - desc), p = c2(bc * ALQ.pis), c = c2(bc * ALQ.cof); vp += p; vc += c;
           R.deb.brt += opr; R.deb.bc += bc; R.deb.pis += p; R.deb.cof += c; R.cst['01'] = (R.cst['01'] || 0) + 1;
-          return ['', 'C175', cf, r[3], r[4], '01', v2(bc), '1,6500', '', '', v2(p), '01', v2(bc), '7,6000', '', '', v2(c), r[17] || '', r[18] || ''];
+          return ['', 'C175', cf, r[3], r[4], '01', v2(bc), '1,6500', '', '', v2(p), '01', v2(bc), '7,6000', '', '', v2(c), r[17] || (R.ctaPreenchida++, X.cta('C175', est)), r[18] || '', ''];
         }
         R.cst['49'] = (R.cst['49'] || 0) + 1;
-        return ['', 'C175', cf, r[3], r[4], '49', '0,00', '0,0000', '', '', '0,00', '49', '0,00', '0,0000', '', '', '0,00', r[17] || '', r[18] || ''];
+        return ['', 'C175', cf, r[3], r[4], '49', '0,00', '0,0000', '', '', '0,00', '49', '0,00', '0,0000', '', '', '0,00', r[17] || (R.ctaPreenchida++, X.cta('C175', est)), r[18] || '', ''];
       }
       if (t === 'C170') {
         const cf = r[11], bc0 = n(r[7]) - n(r[8]) - n(r[15]); let cst = doc[2] === '1' ? '49' : '70', bc = 0;
@@ -404,31 +449,35 @@ export async function consertarContrib(file, P, K, onProg = () => {}) {
         if (cst === '01') { R.deb.pis += p; R.deb.cof += c; vp += p; vc += c; } else if (cst === '50') { vp += p; vc += c; }
         R.cst[cst] = (R.cst[cst] || 0) + 1;
         const al = cst === '01' || cst === '50';
-        const s = r.slice(); s[25] = cst; s[26] = v2(bc); s[27] = al ? '1,6500' : '0,0000'; s[28] = ''; s[29] = ''; s[30] = v2(p); s[31] = cst; s[32] = v2(bc); s[33] = al ? '7,6000' : '0,0000'; s[34] = ''; s[35] = ''; s[36] = v2(c);
+        const s = r.slice(); s[25] = cst; s[26] = v2(bc); s[27] = al ? '1,6500' : '0,0000'; s[28] = ''; s[29] = ''; s[30] = v2(p); s[31] = cst; s[32] = v2(bc); s[33] = al ? '7,6000' : '0,0000'; s[34] = ''; s[35] = ''; s[36] = v2(c); if (!s[37]) { s[37] = X.cta(doc[2] === '0' ? 'ent' : 'sai', est); R.ctaPreenchida++; }
         return s;
       }
       return r;
     });
-    const d = doc.slice(); if (d.length > 27 && fl.some((r) => r[1] === 'C175' || r[1] === 'C170')) { d[26] = v2(vp); d[27] = v2(vc); }
+    const d = doc.slice(); if (d[4] && X.ruins[est]?.has(d[4])) { d[4] = ''; R.partLimpo++; } if (d.length > 27 && fl.some((r) => r[1] === 'C175' || r[1] === 'C170')) { d[26] = v2(vp); d[27] = v2(vc); }
     put(d.join('|')); for (const r of fl) put(r.join('|'));
     R.docs++; doc = null; filhos = [];
   };
   // bloco F: créditos sem nota, da planilha
   const blocoF = () => {
     abre('F', false);
-    const linhaF100 = (nat, valor, desc) => { const bc = c2(valor), p = c2(bc * ALQ.pis), c = c2(bc * ALQ.cof); cred(nat, bc); put(`|F100|0|||${dataRef}|${v2(valor)}|50|${v2(bc)}|1,6500|${v2(p)}|50|${v2(bc)}|7,6000|${v2(c)}|${nat}|0|||${desc}|`); };
+    const linhaF100 = (nat, valor, desc, cta = '') => { const bc = c2(valor), p = c2(bc * ALQ.pis), c = c2(bc * ALQ.cof); cred(nat, bc); put(`|F100|0|||${dataRef}|${v2(valor)}|50|${v2(bc)}|1,6500|${v2(p)}|50|${v2(bc)}|7,6000|${v2(c)}|${nat}|0|${cta}||${desc}|`); };
     const cc = P.compCred;
+    // filial da planilha que não está no 0140 do arquivo: o crédito fica no estabelecimento da matriz, identificado na descrição
+    const fora = K.fil.filter((f) => (f.O > 0 || f.S > 0) && !est0140.has(raiz + f.suf));
     put(`|F010|${P.cnpj}|`);
-    if ((cc.energia?.G || 0) > 0) linhaF100('04', cc.energia.G, 'Energia eletrica consumida nos estabelecimentos');
-    if ((cc.aluguel_maq?.G || 0) > 0) linhaF100('06', cc.aluguel_maq.G, 'Alugueis de maquinas e equipamentos');
-    if ((cc.servicos_pj?.G || 0) > 0) linhaF100('03', cc.servicos_pj.G, 'Servicos utilizados como insumo (PJ)');
-    if ((cc.depreciacao?.G || 0) > 0) { const bc = c2(cc.depreciacao.G); cred('09', bc); put(`|F120|09|03|0|1|${v2(bc)}|0,00|50|${v2(bc)}|1,6500|${v2(bc * ALQ.pis)}|50|${v2(bc)}|7,6000|${v2(bc * ALQ.cof)}|||Depreciacao de maquinas e equipamentos|`); }
-    if ((cc.estoque?.G || 0) > 0) { const bc = c2(cc.estoque.G); R.estoque = { bc, pis: c2(bc * ALQ_EST.pis), cof: c2(bc * ALQ_EST.cof) }; put(`|F150|18|${v2(bc)}|0,00|${v2(bc)}|${v2(bc)}|50|0,6500|${v2(R.estoque.pis)}|50|3,0000|${v2(R.estoque.cof)}|Estoque de abertura||`); }
+    for (const f of fora) { if (f.O > 0) linhaF100('05', f.O, `Aluguel de predio (pessoa juridica) - filial ${f.rot}`, ctaF('aluguel')); if (f.S > 0) linhaF100('04', f.S, `Energia eletrica - filial ${f.rot}`, ctaF('energia')); }
+    R.foraDo0140 = fora.map((f) => f.rot);
+    if ((cc.energia?.G || 0) > 0) linhaF100('04', cc.energia.G, 'Energia eletrica consumida nos estabelecimentos', ctaF('energia'));
+    if ((cc.aluguel_maq?.G || 0) > 0) linhaF100('06', cc.aluguel_maq.G, 'Alugueis de maquinas e equipamentos', ctaF('aluguel_maq'));
+    if ((cc.servicos_pj?.G || 0) > 0) linhaF100('03', cc.servicos_pj.G, 'Servicos utilizados como insumo (PJ)', ctaF('servicos'));
+    if ((cc.depreciacao?.G || 0) > 0) { const bc = c2(cc.depreciacao.G); cred('09', bc); put(`|F120|09|03|0|1|${v2(bc)}|0,00|50|${v2(bc)}|1,6500|${v2(bc * ALQ.pis)}|50|${v2(bc)}|7,6000|${v2(bc * ALQ.cof)}|${ctaF('depreciacao')}||Depreciacao de maquinas e equipamentos|`); }
+    if ((cc.estoque?.G || 0) > 0) { const bc = c2(cc.estoque.G); R.estoque = { bc, pis: c2(bc * ALQ_EST.pis), cof: c2(bc * ALQ_EST.cof), modo: estoque }; if (estoque === 'f150') put(`|F150|18|${v2(bc)}|0,00|${v2(bc)}|${v2(bc)}|50|0,6500|${v2(R.estoque.pis)}|50|3,0000|${v2(R.estoque.cof)}|Estoque de abertura||`); }
     for (const f of K.fil) {
-      if (!(f.O > 0 || f.S > 0)) continue;
+      if (!(f.O > 0 || f.S > 0) || !est0140.has(raiz + f.suf)) continue;
       put(`|F010|${raiz}${f.suf}|`);
-      if (f.O > 0) linhaF100('05', f.O, 'Aluguel de predio (pessoa juridica)');
-      if (f.S > 0) linhaF100('04', f.S, 'Energia eletrica consumida no estabelecimento');
+      if (f.O > 0) linhaF100('05', f.O, 'Aluguel de predio (pessoa juridica)', ctaF('aluguel'));
+      if (f.S > 0) linhaF100('04', f.S, 'Energia eletrica consumida no estabelecimento', ctaF('energia'));
     }
     fimBloco('F');
   };
@@ -444,18 +493,20 @@ export async function consertarContrib(file, P, K, onProg = () => {}) {
     const um = (t, rM100, rM105, rM110, rM200, rM205, rM210, rM220, codRec) => {
       const al = t === 'pis' ? ALQ.pis : ALQ.cof, alS = t === 'pis' ? '1,6500' : '7,6000', alE = t === 'pis' ? '0,6500' : '3,0000';
       const A = R.alvo[t];
-      const vCred = c2(bcCred * al); const credAlvo101 = c2(A.cred - est[t]); const aj = c2(credAlvo101 - vCred);
-      const acr = aj > 0 ? aj : 0, red = aj < 0 ? -aj : 0;
+      const estAj = est.modo === 'f150' ? 0 : est[t] || 0; // estoque como ajuste de crédito (sem F150)
+      const vCred = c2(bcCred * al); const credAlvo101 = c2(A.cred - (est.modo === 'f150' ? est[t] : 0)); const aj = c2(credAlvo101 - vCred - estAj);
+      const acr = c2((aj > 0 ? aj : 0) + estAj), red = aj < 0 ? -aj : 0;
       put(`|${rM100}|101|0|${v2(bcCred)}|${a4(al * 100)}|||${v2(vCred)}|${v2(acr)}|${v2(red)}|0,00|${v2(credAlvo101)}|0|${v2(credAlvo101)}|0,00|`);
       for (const [nat, x] of Object.entries(R.cred).sort()) if (x.bc) put(`|${rM105}|${nat}|50|${v2(x.bc)}||${v2(x.bc)}|${v2(x.bc)}||||`);
+      if (estAj) put(`|${rM110}|1|${v2(estAj)}|05||Credito presumido do estoque de abertura (Lei 10.833/2003, art. 12) conforme planilha de apuracao|${dataRef}|`);
       if (aj) put(`|${rM110}|${aj > 0 ? 1 : 0}|${v2(Math.abs(aj))}|05||Ajuste do credito conforme planilha de apuracao (devolucoes de compras e conferencia)|${dataRef}|`);
-      if (est[t]) { put(`|${rM100}|104|0|${v2(est.bc)}|${alE}|||${v2(est[t])}|0,00|0,00|0,00|${v2(est[t])}|0|${v2(est[t])}|0,00|`); put(`|${rM105}|18|50|${v2(est.bc)}||${v2(est.bc)}|${v2(est.bc)}||||`); }
+      if (est[t] && est.modo === 'f150') { put(`|${rM100}|104|0|${v2(est.bc)}|${alE}|||${v2(est[t])}|0,00|0,00|0,00|${v2(est[t])}|0|${v2(est[t])}|0,00|`); put(`|${rM105}|18|50|${v2(est.bc)}||${v2(est.bc)}|${v2(est.bc)}||||`); }
       const vApur = c2(R.deb.bc * al); const ajD = c2(A.deb - vApur);
       put(`|${rM200}|${v2(A.deb)}|${v2(A.cred)}|0,00|${v2(A.rec)}|0,00|0,00|${v2(A.rec)}|0,00|0,00|0,00|0,00|${v2(A.rec)}|`);
       if (A.rec > 0) put(`|${rM205}|08|${codRec}|${v2(A.rec)}|`);
       put(`|${rM210}|01|${v2(R.deb.brt)}|${v2(R.deb.bc)}|0,00|0,00|${v2(R.deb.bc)}|${alS}|||${v2(vApur)}|${v2(ajD > 0 ? ajD : 0)}|${v2(ajD < 0 ? -ajD : 0)}|0,00|0,00|${v2(A.deb)}|`);
       if (ajD) put(`|${rM220}|${ajD > 0 ? 1 : 0}|${v2(Math.abs(ajD))}|05||Ajuste da contribuicao conforme planilha de apuracao por estabelecimento|${dataRef}|`);
-      R.ajustes = { ...(R.ajustes || {}), [t]: { credito: aj, contribuicao: ajD, docsBc: R.deb.bc, docsCred: vCred } };
+      R.ajustes = { ...(R.ajustes || {}), [t]: { credito: aj, estoque: estAj, contribuicao: ajD, docsBc: R.deb.bc, docsCred: vCred } };
     };
     um('pis', 'M100', 'M105', 'M110', 'M200', 'M205', 'M210', 'M220', '691201');
     um('cof', 'M500', 'M505', 'M510', 'M600', 'M605', 'M610', 'M620', '585601');
@@ -463,10 +514,13 @@ export async function consertarContrib(file, P, K, onProg = () => {}) {
   };
   // leitura em partes
   let resto = '', lidos = 0, pular = null; const dec = new TextDecoder('latin1');
-  const proc = (l) => {
-    if (l.charCodeAt(0) !== 124) return; R.linhas++;
+  const proc = (l0) => {
+    if (l0.charCodeAt(0) !== 124) return; R.linhas++;
+    const l = limparTexto(paraBytes(l0));
     const r = l.split('|'); const t = r[1]; const b = t[0];
     if (pular) { if (t === pular) pular = null; return; }
+    if (novas0500.length && b === '0' && t !== '0500' && (ult0 === '0500' || t === '0600' || t === '0900' || t === '0990')) { for (const x of novas0500.splice(0)) put(x); }
+    ult0 = t;
     if (t === 'C175' || t === 'C170' || t === 'C110' || t === 'C120' || t === 'C111') { if (doc) { filhos.push(r); return; } }
     if (doc && t !== 'C175' && t !== 'C170') soltaDoc();
     if (t === '0111') return;
@@ -475,8 +529,24 @@ export async function consertarContrib(file, P, K, onProg = () => {}) {
     if (t === '0001') { blocoN++; total++; cont['0001'] = 1; buf += l + '\r\n'; return; }
     if (t.endsWith('001') && b !== '9' && t.length === 4) { if (b === 'F') { blocoF(); pular = 'F990'; return; } if (b === 'M') { blocoM(); pular = 'M990'; return; } abre(b, r[2] === '1'); return; }
     if (b === '9') return;
+    if (t === '0140') { est0140.add(r[4]); est140 = r[4]; }
+    if (t === '0150') {
+      if (!r[5] && !r[6]) { R.part0150++; return; } // participante genérico sem CNPJ/CPF: sai (as NFC-e não precisam de participante)
+      if (!r[8]) { r[8] = X.mun[est140] || '9999999'; R.mun0150++; put(r.join('|')); return; }
+    }
+
     if (t === 'C010') est = r[2];
     if (t === 'C100') { doc = r; filhos = []; return; }
+    // CT-e de frete na compra (D100 de entrada) sem D101/D105: crédito sobre o frete, sem o ICMS (registros filhos obrigatórios)
+    if (t === 'D101' || t === 'D105') { if (dTemFilho) return; }
+    if (t === 'D100') {
+      put(l); dTemFilho = false;
+      if (r[2] === '0' && ['00', '01'].includes(r[6])) {
+        const bc = c2(n(r[18]) - n(r[20])), p = c2(bc * ALQ.pis), c = c2(bc * ALQ.cof); cred('03', bc); R.fretes = c2((R.fretes || 0) + bc);
+        put(`|D101|2|${r[18]}|50|03|${v2(bc)}|1,6500|${v2(p)}|${r[23] || ''}|`); put(`|D105|2|${r[18]}|50|03|${v2(bc)}|7,6000|${v2(c)}|${r[23] || ''}|`); dTemFilho = true;
+      }
+      return;
+    }
     put(l);
   };
   const reader = file.stream().getReader();

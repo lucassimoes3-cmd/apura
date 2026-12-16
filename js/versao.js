@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.20.1';
+export const VERSAO = '1.20.2';
 export const NOVIDADES = [
+  { versao: '1.20.2', data: '2026-12-16', itens: [
+    'SPED Contribuições consertado: corrige o que o PVA apontou — C175 com 18 campos, acentos quebrados do Domínio, filiais fora do 0140 (crédito no F010 da matriz), participantes sem CNPJ/CPF ou sem município, itens sem conta contábil',
+    'CT-e de frete na compra recebe D101/D105 com o crédito sobre o frete sem ICMS (bate com a planilha)',
+    'Antes de gerar: escolha do estoque de abertura (ajuste de crédito M110/M510, recomendado, ou F150) e as contas contábeis dos créditos sem nota, guardadas para os próximos meses',
+    'Resumo depois de gerar com cada correção feita e os ajustes separados (estoque, conferência da planilha e contribuição)',
+  ] },
   { versao: '1.20.1', data: '2026-12-16', itens: [
     'PIS e COFINS: três campos separados (planilha, SPED Contribuições e SPED Fiscal das filiais) e o botão “Apurar” — só começa quando você clicar',
     'PIS e COFINS: “← Competências” volta para a lista (a apuração fica como rascunho, com “Continuar”); botão “Trocar arquivos”',

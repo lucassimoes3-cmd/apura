@@ -2,7 +2,7 @@
 // A planilha manda: o apura. refaz a conta, segue a planilha onde ela usou outra fórmula e mostra a diferença.
 import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerZip } from '../fiscal/leitura.js';
-import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib } from '../fiscal/piscofins.js';
+import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F } from '../fiscal/piscofins.js';
 import { vencimentoFederal } from '../fiscal/contrib.js';
 import { landingModulo, demonstrativo, evento } from './modulo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
@@ -320,15 +320,32 @@ export async function viewPisCofins({ S, cabecalho }) {
     }
     // SPED Contribuições consertado
     async function gerarConsertado() {
-      const st = h('div', { class: 'small muted', style: { marginTop: '10px' } }); const bar = h('div', { class: 'nfprog', style: { display: 'none' } }, h('i', { style: { width: '0%' } }));
-      const inp = h('input', { type: 'file', accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => vai(e.target.files[0]) });
+      const st = h('div', { class: 'small muted', style: { marginTop: '10px', minHeight: '18px' } }); const bar = h('div', { class: 'nfprog', style: { display: 'none' } }, h('i', { style: { width: '0%' } }));
+      // opções: estoque de abertura e contas contábeis dos créditos sem nota (guardadas para os próximos meses)
+      const chave = 'apura.pc.contas.' + emp.id; let guard = {}; try { guard = JSON.parse(localStorage.getItem(chave) || '{}'); } catch { /* */ }
+      const contas = { ...(guard.contas || {}), ...(F.contasF || {}) };
+      let estoque = F.estoqueModo || guard.estoque || 'ajuste';
+      const temEst = (F.P.compCred.estoque?.G || 0) > 0;
+      const rad = (v, t, sub) => h('label', { class: 'pcop' + (estoque === v ? ' on' : '') }, h('input', { type: 'radio', name: 'pc-est', checked: estoque === v, onchange: () => { estoque = v; caixaOp.querySelectorAll('.pcop').forEach((x) => x.classList.toggle('on', x.contains(document.activeElement) || x.querySelector('input').checked)); } }), h('div', null, h('b', null, t), h('small', null, sub)));
+      const linhasCta = CONTAS_F.map(([k, rot]) => {
+        const c = (contas[k] ||= { cod: '', nome: '' });
+        return h('div', { class: 'pccta' }, h('span', null, ({ energia: 'Energia elétrica', aluguel: 'Aluguéis de prédios (PJ)', aluguel_maq: 'Aluguéis de máquinas e equipamentos', servicos: 'Serviços tomados de PJ (insumo)', depreciacao: 'Depreciação de máquinas e equipamentos' })[k] || rot), h('input', { class: 'input', placeholder: 'código', value: c.cod, oninput: (e) => { c.cod = e.target.value.trim(); } }), h('input', { class: 'input', placeholder: 'nome da conta (se não existir no 0500)', value: c.nome, oninput: (e) => { c.nome = e.target.value; } }));
+      });
+      const caixaOp = h('div', { class: 'pcopts' },
+        temEst ? h('div', null, h('b', { class: 'small' }, 'Estoque de abertura'), h('div', { class: 'pcops' }, rad('ajuste', 'Como ajuste de crédito (M110/M510)', 'Passa no PVA · recomendado'), rad('f150', 'No F150', 'O PVA exige base do mês = 1/12 do estoque'))) : null,
+        h('div', { style: { marginTop: '12px' } }, h('b', { class: 'small' }, 'Contas contábeis dos créditos sem nota (F100/F120)'), h('div', { class: 'small muted' }, 'O PVA exige a conta. Se o código não estiver no 0500 do arquivo, o apura. inclui com o nome informado.'), ...linhasCta));
+      const inp = h('input', { type: 'file', accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => { arqEsc = e.target.files[0]; nomeArq.textContent = '✓ ' + arqEsc.name; } });
+      let arqEsc = F.arqSped || null; const nomeArq = h('span', { class: 'small' }, arqEsc ? '✓ ' + arqEsc.name : '');
+      const drop = h('div', { class: 'pcslot' + (arqEsc ? ' ok' : ''), id: 'pc-cdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); arqEsc = e.dataTransfer.files[0]; nomeArq.textContent = '✓ ' + arqEsc.name; drop.classList.add('ok'); } },
+        h('span', { class: 'pcslot-n' }, '↑'), h('div', { class: 'pcslot-t' }, h('b', null, 'SPED Contribuições do Domínio'), h('small', null, F.arqSped ? 'o que você anexou na apuração' : '.txt ou .zip · o arquivo grande não fica guardado depois que a tela fecha')), h('div', { class: 'pcslot-arq' }, nomeArq), inp);
       let fecha = null;
-      async function vai(arq) {
-        if (!arq) return;
+      async function vai() {
+        let arq = arqEsc; if (!arq) { st.textContent = 'Anexe o SPED Contribuições do Domínio.'; return; }
         if (/\.zip$/i.test(arq.name)) { st.textContent = 'Abrindo o .zip…'; const zs = await lerZip(new Uint8Array(await arq.arrayBuffer())); const t = zs.find((z) => /\.txt$/i.test(z.nome)); if (!t) { st.textContent = 'Não há .txt no zip.'; return; } arq = new File([t.bytes], t.nome); }
-        bar.style.display = 'block'; F.arqSped = arq;
+        bar.style.display = 'block'; F.arqSped = arq; F.contasF = contas; F.estoqueModo = estoque;
+        try { localStorage.setItem(chave, JSON.stringify({ contas, estoque })); } catch { /* */ }
         try {
-          const { blob, resumo } = await consertarContrib(arq, F.P, K(), (p) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = `Consertando o SPED Contribuições… ${Math.round(p * 100)}%`; });
+          const { blob, resumo } = await consertarContrib(arq, F.P, K(), (p) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = p < 0.3 ? `Lendo o arquivo… ${Math.round(p * 100)}%` : `Consertando o SPED Contribuições… ${Math.round(p * 100)}%`; }, { estoque, contas });
           baixar(blob, `SPED Contribuicoes consertado ${compBarra(F.comp).replace('/', '-')} - ${emp.razao.slice(0, 30)}.txt`);
           F.consertado = { em: new Date().toISOString(), pis: resumo.alvo.pis.rec, cof: resumo.alvo.cof.rec, ajustes: resumo.ajustes, docs: resumo.docs, seguir: F.seguir };
           F.eventos.push(evento(`SPED Contribuições consertado gerado (${resumo.docs.toLocaleString('pt-BR')} notas) · PIS ${brl(resumo.alvo.pis.rec)} · COFINS ${brl(resumo.alvo.cof.rec)}`, S.perfil?.nome));
@@ -336,20 +353,29 @@ export async function viewPisCofins({ S, cabecalho }) {
           fecha?.(); mostraConsertado(resumo);
         } catch (e) { st.textContent = 'Não foi possível: ' + e.message; }
       }
-      if (F.arqSped) { fecha = abrirModal('SPED Contribuições consertado', [h('p', { class: 'small' }, 'Usando o SPED Contribuições importado junto com a planilha.'), bar, st]); return vai(F.arqSped); }
-      const drop = h('div', { class: 'drop', id: 'pc-cdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); vai(e.dataTransfer.files[0]); } },
-        icon('upload', 26), h('b', null, 'Solte o SPED Contribuições do Domínio (.txt ou .zip)'), h('span', null, 'O apura. acerta os CSTs, lança os créditos sem nota e fecha o bloco M com a planilha'), inp);
-      fecha = abrirModal('SPED Contribuições consertado', [F.sped ? h('div', { class: 'msg slim', style: { marginBottom: '12px' } }, 'O arquivo do Domínio é grande e não fica guardado depois que a tela é fechada: anexe de novo para gerar o consertado.') : null, drop, bar, st]);
+      fecha = abrirModal('SPED Contribuições consertado', [drop, caixaOp, bar, st], [['Gerar e baixar', vai, 'primary']], true);
     }
     function mostraConsertado(R) {
       const l = (r, p, c, cls) => h('tr', { class: cls || '' }, h('td', null, r), h('td', { class: 'r num' }, p), h('td', { class: 'r num' }, c));
       const aj = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + brl(Math.abs(x)).replace('−', '');
+      const fix = [
+        `${R.docs.toLocaleString('pt-BR')} notas com CST acertado (vendas 01, compras com crédito 50, sem crédito 70, demais 49)`,
+        R.ctaPreenchida ? `${R.ctaPreenchida.toLocaleString('pt-BR')} itens sem conta contábil receberam a conta de vendas/compras da própria filial` : null,
+        R.part0150 ? `${R.part0150} cadastros de participante sem CNPJ/CPF retirados (${R.partLimpo.toLocaleString('pt-BR')} NFC-e sem participante, como permite o leiaute)` : null,
+        R.mun0150 ? `${R.mun0150} participantes sem município receberam o município da filial` : null,
+        R.fretes ? `CT-e de frete com D101/D105: crédito sobre ${brl(R.fretes)}` : null,
+        R.contasNovas ? `${R.contasNovas} conta(s) contábil(eis) incluída(s) no 0500` : null,
+        R.foraDo0140?.length ? `Crédito de energia/aluguel das filiais sem notas (${R.foraDo0140.join(', ')}) lançado no F010 da matriz` : null,
+      ].filter(Boolean);
       abrirModal('SPED Contribuições consertado ✓', [
-        h('p', { class: 'small' }, `${R.docs.toLocaleString('pt-BR')} notas com CST acertado (vendas 01, compras com crédito 50, sem crédito 70, demais 49). Créditos sem nota no bloco F (energia, aluguéis, serviços, depreciação e estoque). O bloco M fecha com a planilha:`),
+        h('ul', { class: 'small pcfix' }, ...fix.map((t) => h('li', null, t))),
         h('table', { class: 'tbl pctab' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', { class: 'r' }, 'PIS'), h('th', { class: 'r' }, 'COFINS'))),
           h('tbody', null, l('Contribuição (M210 / M610)', brl(R.alvo.pis.deb), brl(R.alvo.cof.deb)), l('Créditos descontados', brl(R.alvo.pis.cred), brl(R.alvo.cof.cred)), l('A recolher (6912 / 5856)', brl(R.alvo.pis.rec), brl(R.alvo.cof.rec), 'tot'),
-            l('Ajuste da contribuição (M220 / M620)', aj(R.ajustes.pis.contribuicao), aj(R.ajustes.cof.contribuicao)), l('Ajuste dos créditos (M110 / M510)', aj(R.ajustes.pis.credito), aj(R.ajustes.cof.credito)))),
-        h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Antes de transmitir: '), 'valide no PVA. Os ajustes são a diferença entre as notas do arquivo e a planilha (fórmulas da planilha, notas de uso e consumo e fretes que não vieram no arquivo, devoluções de compra). O detalhe está em “Conferências”.'),
+            l('Ajuste da contribuição (M220 / M620)', aj(R.ajustes.pis.contribuicao), aj(R.ajustes.cof.contribuicao)),
+            R.ajustes.pis.estoque ? l('Estoque de abertura (M110 / M510)', aj(R.ajustes.pis.estoque), aj(R.ajustes.cof.estoque)) : null,
+            l('Ajuste dos créditos (M110 / M510)', aj(R.ajustes.pis.credito), aj(R.ajustes.cof.credito)))),
+        R.semConta?.length ? h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Sem conta contábil: '), R.semConta.join(', '), '. O PVA vai apontar erro nessas linhas: informe a conta e gere de novo.') : null,
+        h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Antes de transmitir: '), 'valide no PVA. Os ajustes são a diferença entre as notas do arquivo e a planilha (fórmulas da planilha, uso e consumo que não veio no arquivo, devoluções de compra).'),
       ], [], true);
     }
     // ações
