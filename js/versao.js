@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.19.0';
+export const VERSAO = '1.19.1';
 export const NOVIDADES = [
+  { versao: '1.19.1', data: '2026-12-16', itens: [
+    'SPED Contribuições: cartão “Guias a pagar (DARF)” com código, valor, período e vencimento (dia 25, antecipado em fim de semana e feriado nacional), botão para copiar o valor e o passo a passo (MIT → DCTFWeb → DARF); aparece também no demonstrativo e no PDF',
+    'Lucro Presumido: PIS 8109 e COFINS 2172; Lucro Real: PIS 6912 e COFINS 5856, já descontados os créditos',
+    'Ao concluir, as guias entram no Resumo da empresa, nas Pendências, na Agenda e no painel de impostos do escritório, com a opção de lembrar todo mês',
+    'Demonstrativo: arquivo já tratado aparece como consolidado (F550), e a linha do tempo mostra a receita do F550 em vez de “0 documentos”',
+  ] },
   { versao: '1.19.0', data: '2026-12-16', itens: [
     'SPED Contribuições: novo “Gerar a partir do SPED Fiscal” — importe o SPED Fiscal (e os XMLs, se tiver), escolha taxa de serviço, bebidas frias e monofásicos, ICMS a excluir e LC 224/2025, e exporte a EFD-Contribuições pronta (Lucro Presumido, consolidada no F550)',
     'Ao exportar, a competência fica concluída com o demonstrativo e o TXT gerado guardado para baixar de novo',

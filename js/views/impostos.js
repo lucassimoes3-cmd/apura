@@ -8,9 +8,10 @@ import { csrfDe, normalizarRetencoes, resumoGuias } from '../fiscal/nfse.js';
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const FEDERAIS = ['1708', '5952', '1162'];
-const NOMES = { 1708: 'IRRF retido', 5952: 'PIS/COFINS/CSLL retidos', 1162: 'INSS retido (11%)', ISS: 'ISS retido', 1101: 'ICMS próprio (SPED)' };
+const NOMES = { 1708: 'IRRF retido', 5952: 'PIS/COFINS/CSLL retidos', 1162: 'INSS retido (11%)', ISS: 'ISS retido', 1101: 'ICMS próprio (SPED)', 8109: 'PIS (8109)', 2172: 'COFINS (2172)', 6912: 'PIS (6912)', 5856: 'COFINS (5856)' };
 const GRUPOS_TRIB = { federais: { nome: 'Retenções federais', ok: (c) => FEDERAIS.includes(c) }, iss: { nome: 'ISS', ok: (c) => c === 'ISS' }, icms: { nome: 'ICMS', ok: (c) => !FEDERAIS.includes(c) && c !== 'ISS' } };
-const ORDEM = (c) => (FEDERAIS.includes(c) ? FEDERAIS.indexOf(c) : c === 'ISS' ? 10 : c === '1101' ? 20 : 30 + Number(c) / 1e4);
+const PC_ORD = { 8109: 25, 2172: 26, 6912: 27, 5856: 28 };
+const ORDEM = (c) => (FEDERAIS.includes(c) ? FEDERAIS.indexOf(c) : c === 'ISS' ? 10 : c === '1101' ? 20 : PC_ORD[c] || 30 + Number(c) / 1e4);
 const nomeRec = (c, desc) => NOMES[c] || (desc ? String(desc).replace(/^Guia\s*/i, '') : `ICMS ${c}`);
 const estab = (e) => (e.estabelecimento ? e.estabelecimento : /0001\d\d$/.test(e.cnpj) ? 'Matriz' : `Filial ${e.cnpj.slice(8, 12)}`);
 const ehMatriz = (e) => e.cnpj.slice(8, 12) === '0001';
@@ -36,6 +37,7 @@ export function valoresDoMes(D, comp, nfse = null) {
     if (String(g.competencia).slice(0, 7) !== comp || g.semFatura) continue;
     const paga = g.status === 'concluida';
     if (g.modulo === 'fronteira') put(g.empresa_id, String(g.receita), aPagarGuia(g), { fonte: 'fronteira', desc: g.receita_descricao, venc: g.vencimento, paga });
+    else if (g.modulo === 'contrib') put(g.empresa_id, String(g.receita), Number(g.valor_calculado) || 0, { fonte: 'contrib', desc: g.receita_descricao, venc: g.vencimento, paga });
     else if (g.modulo === 'nfse') { const cod = /^ISS/.test(g.receita) ? 'ISS' : String(g.receita); const m = out.get(g.empresa_id); if (m?.[cod]) { m[cod].venc = g.vencimento; m[cod].paga = (m[cod].pagaN ?? true) && paga; m[cod].pagaN = m[cod].paga; } }
   }
   return out;

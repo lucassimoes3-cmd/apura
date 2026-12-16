@@ -274,6 +274,38 @@ export function analisar(sp, b, emp, seg) {
   return { achados: A, antes: declTot, depois, calc, P };
 }
 
+// ------------------------------------------------------------ guias (DARF) do PIS/COFINS
+// feriados nacionais (fixos e móveis pela Páscoa) para antecipar o vencimento
+function pascoa(a) { const b = a % 19, c = Math.floor(a / 100), d = a % 100, e = Math.floor(c / 4), f = c % 4, g = Math.floor((c + 8) / 25), h2 = Math.floor((c - g + 1) / 3), i = (19 * b + c - e - h2 + 15) % 30, k2 = Math.floor(d / 4), l = d % 4, m = (32 + 2 * f + 2 * k2 - i - l) % 7, n = Math.floor((b + 11 * i + 22 * m) / 451), mes = Math.floor((i + m - 7 * n + 114) / 31), dia = ((i + m - 7 * n + 114) % 31) + 1; return new Date(a, mes - 1, dia); }
+const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+export function feriadosNacionais(ano) {
+  const f = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'].map((x) => `${ano}-${x}`));
+  const p = pascoa(ano); const mais = (n) => { const d = new Date(p); d.setDate(d.getDate() + n); return iso(d); };
+  [-48, -47, -2, 60].forEach((n) => f.add(mais(n))); // carnaval (seg e ter), sexta-feira santa, Corpus Christi
+  return f;
+}
+// vencimento federal: dia X do mês seguinte à competência 'AAAA-MM'; se não for dia útil, antecipa
+export function vencimentoFederal(comp, dia = 25) {
+  const [a, m] = comp.split('-').map(Number); const dt = new Date(a, m, dia);
+  const fer = feriadosNacionais(dt.getFullYear());
+  while (dt.getDay() === 0 || dt.getDay() === 6 || fer.has(iso(dt))) dt.setDate(dt.getDate() - 1);
+  return iso(dt);
+}
+// guias do mês: cumulativo 8109/2172; não cumulativo 6912/5856 (já descontados os créditos do M200/M600)
+export function guiasContrib(sp, b, calc) {
+  const comp = sp.comp;
+  if (sp.cumulativo) return [
+    { receita: '8109', nome: 'PIS/Pasep – Faturamento (cumulativo)', valor: calc.pisTotal, venc: vencimentoFederal(comp) },
+    { receita: '2172', nome: 'COFINS – Faturamento (cumulativa)', valor: calc.cofTotal, venc: vencimentoFederal(comp) },
+  ].filter((g) => g.valor > 0);
+  const m200 = b.m200 || [], m600 = b.m600 || [];
+  const pis = Math.max(0, calc.pisTotal - c(m200[3]) - c(m200[4])), cof = Math.max(0, calc.cofTotal - c(m600[3]) - c(m600[4]));
+  return [
+    { receita: '6912', nome: 'PIS/Pasep – não cumulativo', valor: pis, venc: vencimentoFederal(comp) },
+    { receita: '5856', nome: 'COFINS – não cumulativa', valor: cof, venc: vencimentoFederal(comp) },
+  ].filter((g) => g.valor > 0);
+}
+
 // ------------------------------------------------------------ gerar o TXT corrigido
 function L(...f) { return '|' + f.join('|') + '|'; }
 function recontar(linhas) {
