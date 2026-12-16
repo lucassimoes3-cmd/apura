@@ -1382,4 +1382,6 @@ addEventListener('resize', modoCelular); modoCelular();
 
 iniciarMovimento();
 iniciar();
+// só nos testes automáticos de tela (não existe no uso normal)
+if (window.__teste) window.__apura = { S, abrirEscritorio, abrirEmpresa, entrarDepto };
 export { S };
