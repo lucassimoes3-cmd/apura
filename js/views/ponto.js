@@ -486,10 +486,21 @@ function planilhaPonto(blocos, periodo) {
   const usados = new Set();
   const nomeAba = (e) => { let n = (e.estabelecimento && !/matriz/i.test(e.estabelecimento) ? e.estabelecimento : e.razao).replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31);
     if (usados.has(n)) n = (n.slice(0, 24) + ' ' + e.cnpj.slice(8, 12)).slice(0, 31); usados.add(n); return n; };
+  // Resumo geral: uma linha por funcionário; total de cada empresa logo abaixo dela (nunca soma empresas diferentes)
+  const linhasResumo = []; let r = 4;
+  for (const { emp, cons, liberada } of blocos) {
+    const ini = r; const st = liberada ? 'Validada e liberada' : 'Em auditoria';
+    for (const x of cons) { linhasResumo.push([nomeEmp(emp), fmtCNPJ(emp.cnpj), x.nome, x.cargo || '', H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '', st]); r++; }
+    if (!cons.length) { linhasResumo.push([nomeEmp(emp), fmtCNPJ(emp.cnpj), 'Sem funcionários no fechamento', '', '', '', '', '', '', '', '', st]); r++; continue; }
+    const fim = r - 1;
+    linhasResumo.push([{ v: `Total ${nomeEmp(emp)}`, s: 'total' }, { v: fmtCNPJ(emp.cnpj), s: 'total' }, { v: `${cons.length} funcionário(s)`, s: 'total' }, { v: '', s: 'total' },
+      ...['E', 'F', 'G'].map((c) => ({ f: `SUM(${c}${ini}:${c}${fim})`, s: 'totalhora' })), ...['H', 'I', 'J', 'K'].map((c) => ({ f: `SUM(${c}${ini}:${c}${fim})`, s: 'total' })), { v: '', s: 'total' }]);
+    r++;
+  }
   const resumo = { nome: 'Resumo geral', titulo: `Auditoria de ponto · fechamento ${periodo}`,
-    colunas: [{ titulo: 'Empresa', largura: 40 }, { titulo: 'CNPJ', largura: 20 }, { titulo: 'Funcionários', tipo: 'numero', largura: 12 }, { titulo: 'HE 100%', tipo: 'hora', largura: 11 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 },
+    colunas: [{ titulo: 'Empresa', largura: 38 }, { titulo: 'CNPJ', largura: 20 }, { titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 24 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 },
       { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Pares de domingos', tipo: 'numero', largura: 12 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Status da auditoria', largura: 18 }],
-    linhas: blocos.map(({ emp, cons, ind, liberada }) => [nomeEmp(emp), fmtCNPJ(emp.cnpj), cons.length, H(soma(cons, 'ex100')), H(soma(cons, 'saldo')), H(soma(cons, 'not')), soma(cons, 'feriados'), soma(cons, 'indFer'), soma(cons, 'domPares'), soma(cons, 'indDom'), liberada ? 'Validada e liberada' : 'Em auditoria']) };
+    linhas: linhasResumo };
   const abas = blocos.map(({ emp, cons }) => { const n = cons.length; return { nome: nomeAba(emp), titulo: `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)}`,
     colunas: [{ titulo: 'Funcionário', largura: 34 }, { titulo: 'Cargo', largura: 26 }, { titulo: 'HE 100%', tipo: 'hora', largura: 10 }, { titulo: 'Saldo positivo', tipo: 'hora', largura: 13 }, { titulo: 'Adicional noturno', tipo: 'hora', largura: 15 }, { titulo: 'Feriados trabalhados', tipo: 'numero', largura: 12 }, { titulo: 'Indenização feriados', tipo: 'moeda', largura: 14 }, { titulo: 'Domingos consecutivos (pares)', tipo: 'numero', largura: 14 }, { titulo: 'Indenização domingos', tipo: 'moeda', largura: 14 }, { titulo: 'Observação', largura: 44 }],
     linhas: [...cons.map((x) => [x.nome, x.cargo, H(x.ex100), H(x.saldo), H(x.not), x.feriados || '', x.indFer || '', x.domPares || '', x.indDom || '', x.obs || '']),

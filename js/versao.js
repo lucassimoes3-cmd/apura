@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.15.3';
+export const VERSAO = '1.15.4';
 export const NOVIDADES = [
+  { versao: '1.15.4', data: '2026-12-15', itens: [
+    'Janelas com rolagem em todo o sistema: título e botões ficam fixos, e o conteúdo desce mesmo em telas menores (ficha do funcionário, cartão do período, rescisão, editar cartão)',
+    'Ponto: o Resumo geral do Excel traz uma linha por funcionário (empresa, CNPJ, nome e cargo) e o total de cada empresa logo abaixo dela',
+  ] },
   { versao: '1.15.3', data: '2026-12-15', itens: [
     'Ponto: o card da competência e o demonstrativo mostram “Falta marcar funcionária” em vermelho, com o botão “Marcar agora” que abre direto as pendências',
   ] },
