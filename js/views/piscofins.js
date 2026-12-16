@@ -37,12 +37,13 @@ export async function viewPisCofins({ S, cabecalho }) {
 
   // ------------------------------------------------------------ demonstrativo
   function demoInfo(F, K) {
+    const ct = (x) => Math.round(c2(x) * 100); // o demonstrativo trabalha em centavos
     const comp = F.comp;
     const forum = K.alertas.filter((a) => a.tipo === 'formula' || a.tipo === 'filial');
     return {
       titulo: 'PIS e COFINS',
-      kpis: [{ rotulo: 'PIS a recolher (6912)', valor: c2(K.cons.rec.pis), destaque: true }, { rotulo: 'COFINS a recolher (5856)', valor: c2(K.cons.rec.cof), destaque: true }, { rotulo: 'Débitos (PIS + COFINS)', valor: c2(K.cons.deb.pis + K.cons.deb.cof) }, { rotulo: 'Créditos (PIS + COFINS)', valor: c2(K.cons.cred.pis + K.cons.cred.cof) }],
-      grafico: { titulo: 'Débitos × créditos', itens: [{ rotulo: 'Débitos da matriz', valor: c2(K.matriz.deb.pis + K.matriz.deb.cof) }, { rotulo: 'Débitos das filiais', valor: c2(K.filiais.deb.pis + K.filiais.deb.cof) }, { rotulo: 'Créditos da matriz', valor: c2(K.matriz.cred.pis + K.matriz.cred.cof), cor: '#1E8A55' }, { rotulo: 'Créditos das filiais', valor: c2(K.filiais.cred.pis + K.filiais.cred.cof), cor: '#1E8A55' }] },
+      kpis: [{ rotulo: 'PIS a recolher (6912)', valor: ct(K.cons.rec.pis), destaque: true }, { rotulo: 'COFINS a recolher (5856)', valor: ct(K.cons.rec.cof), destaque: true }, { rotulo: 'Débitos (PIS + COFINS)', valor: ct(K.cons.deb.pis + K.cons.deb.cof) }, { rotulo: 'Créditos (PIS + COFINS)', valor: ct(K.cons.cred.pis + K.cons.cred.cof) }],
+      grafico: { titulo: 'Débitos × créditos', itens: [{ rotulo: 'Débitos da matriz', valor: ct(K.matriz.deb.pis + K.matriz.deb.cof) }, { rotulo: 'Débitos das filiais', valor: ct(K.filiais.deb.pis + K.filiais.deb.cof) }, { rotulo: 'Créditos da matriz', valor: ct(K.matriz.cred.pis + K.matriz.cred.cof), cor: '#1E8A55' }, { rotulo: 'Créditos das filiais', valor: ct(K.filiais.cred.pis + K.filiais.cred.cof), cor: '#1E8A55' }] },
       decisoes: [
         { texto: F.seguir ? 'Valores seguem a planilha do escritório' : 'Fórmulas da planilha corrigidas pelo apura.', base: `${F.P.cred.length} CFOPs de entrada, ${F.P.deb.length} de saída e ${F.P.filiais.length} filiais` },
         ...(forum.length ? [{ texto: `${forum.length} ponto(s) da planilha com fórmula diferente do cálculo`, base: F.seguir ? `Seguindo a planilha · corrigindo daria PIS ${brl(F.Kc.cons.rec.pis)} e COFINS ${brl(F.Kc.cons.rec.cof)}` : 'Corrigidos no cálculo' }] : []),
@@ -81,63 +82,95 @@ export async function viewPisCofins({ S, cabecalho }) {
   }
 
   // ------------------------------------------------------------ montar a partir dos arquivos
-  async function montar({ P, nome, sped = null, reg = null, seguir = true, eventos = null }) {
+  // uma apuração por competência: reaproveita a que já existe (rascunho ou concluída)
+  async function regDoMes(comp) {
+    const l = (await S.store.apuracoes(emp.id, comp + '-01').catch(() => [])).filter((r) => r.dados?.modulo === 'piscofins');
+    return l.find((r) => r.status === 'concluida') || l[0] || null;
+  }
+  async function montar({ P, nome, sped = null, reg = null, seguir = true, eventos = null, salvarAgora = true }) {
     const K = calcular(P, { seguirPlanilha: true }), Kc = calcular(P, { seguirPlanilha: false });
-    const comp = P.comp || S.comp;
-    const F = SESS[emp.id + '|' + comp] = { P, K, Kc, nome, sped, reg, seguir, comp, aba: 'cons', eventos: eventos || [], difSped: conferirSped(P, sped), arqSped: null };
-    if (!eventos) F.eventos.push(evento(`Planilha importada (${P.filiais.length} filiais, aba ${P.aba})${sped ? ` com o SPED Contribuições (${sped.estab.length} estabelecimentos)` : ''}`, S.perfil?.nome));
-    if (comp !== S.comp) toast(`A planilha é de ${compLonga(comp)}: a apuração foi aberta nessa competência.`);
-    await salvar(F).catch((e) => toast('Não foi possível salvar: ' + e.message));
+    const comp = P.comp || S.comp; const chave = emp.id + '|' + comp; const ant = SESS[chave];
+    const F = SESS[chave] = { P, K, Kc, nome, sped, reg, seguir, comp, aba: 'cons', eventos: eventos || [], difSped: conferirSped(P, sped), arqSped: ant && (!reg || ant.reg?.id === reg.id) ? ant.arqSped : null, fiscal: null, versoesFiscal: null };
+    if (salvarAgora) await salvar(F).catch((e) => toast('Não foi possível salvar: ' + e.message));
     return F;
   }
   async function abrirReg(reg) {
     const P = reg.dados?.P; if (!P) { toast('Apuração sem a planilha guardada.'); return landing(); }
-    const F = await montar({ P, nome: reg.dados.arquivo, sped: reg.dados.sped ? { ...reg.dados.sped, compras: {} } : null, reg, seguir: reg.dados.seguir !== false, eventos: reg.dados.eventos || [] });
+    const s0 = SESS[emp.id + '|' + String(reg.competencia).slice(0, 7)];
+    if (s0 && s0.reg?.id === reg.id) return trabalho(s0);
+    const F = await montar({ P, nome: reg.dados.arquivo, sped: reg.dados.sped ? { ...reg.dados.sped, compras: {} } : null, reg, seguir: reg.dados.seguir !== false, eventos: reg.dados.eventos || [], salvarAgora: false });
     F.fiscal = reg.dados.fiscal || null;
     return trabalho(F);
   }
 
-  // ------------------------------------------------------------ importar
-  function telaImportar() {
-    const st = h('div', { class: 'small muted', id: 'pc-st', style: { marginTop: '10px' } });
+  // ------------------------------------------------------------ importar: três campos e “Apurar”
+  function telaImportar(F0 = null) {
+    const A = { xl: null, ctb: F0?.arqSped || null, fis: [] };
+    const st = h('div', { class: 'small muted', id: 'pc-st', style: { marginTop: '12px', minHeight: '18px' } });
     const barra = h('div', { class: 'nfprog', style: { display: 'none' } }, h('i', { style: { width: '0%' } }));
-    const inp = h('input', { type: 'file', multiple: true, accept: '.xlsx,.txt,.zip', style: { display: 'none' }, onchange: (e) => receber(e.target.files) });
-    async function receber(files) {
-      const l = [...files]; const xl = l.find((f) => /\.xlsx$/i.test(f.name)); const txtF = l.find((f) => /\.txt$/i.test(f.name)); const zipF = l.find((f) => /\.zip$/i.test(f.name));
-      if (!xl) { st.textContent = 'Inclua a planilha de apuração do PIS/COFINS (.xlsx). O SPED Contribuições é opcional.'; return; }
-      let P;
-      try { st.textContent = 'Lendo a planilha…'; P = lerPlanilhaPC(await lerPasta(new Uint8Array(await xl.arrayBuffer()))); }
-      catch (e) { st.textContent = e.message; return; }
-      if (P.cnpj && emp.cnpj && P.cnpj.slice(0, 8) !== String(emp.cnpj).slice(0, 8)) { st.textContent = `A planilha é de outra empresa (CNPJ ${fmtCNPJ(P.cnpj)}).`; return; }
-      let sped = null;
-      let arq = txtF;
-      if (!arq && zipF) { st.textContent = 'Abrindo o .zip…'; const zs = await lerZip(new Uint8Array(await zipF.arrayBuffer())); const t = zs.find((z) => /\.txt$/i.test(z.nome)); if (t) arq = new File([t.bytes], t.nome); }
-      if (arq) {
-        barra.style.display = 'block';
-        try { sped = await lerContribGrande(arq, (p) => { barra.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = `Lendo o SPED Contribuições… ${Math.round(p * 100)}%`; }); }
-        catch (e) { toast('SPED Contribuições não lido: ' + e.message); sped = null; }
-        if (sped && P.cnpj && sped.cnpj && sped.cnpj.slice(0, 8) !== P.cnpj.slice(0, 8)) { toast('O SPED Contribuições é de outra empresa: não foi usado.'); sped = null; }
-      }
-      const F = await montar({ P, nome: xl.name, sped }); F.arqSped = arq || null;
-      desenha(trabalho(F));
+    const btn = h('button', { class: 'btn primary', id: 'pc-apurar', disabled: true, onclick: () => apurar() }, F0 ? 'Apurar de novo' : 'Apurar');
+    const atual = () => { btn.disabled = !(A.xl || F0); };
+    function campo({ id, n, titulo, sub, aceita, multi, obrig, jaTem }) {
+      const nome = h('div', { class: 'pcslot-arq' });
+      const marca = () => {
+        const arqs = id === 'xl' ? (A.xl ? [A.xl] : []) : id === 'ctb' ? (A.ctb ? [A.ctb] : []) : A.fis;
+        caixa.classList.toggle('ok', !!arqs.length || !!jaTem);
+        nome.replaceChildren(arqs.length ? h('span', null, '✓ ', arqs.length > 1 ? `${arqs.length} arquivos` : arqs[0].name, h('button', { class: 'lnk', type: 'button', onclick: (e) => { e.stopPropagation(); if (id === 'xl') A.xl = null; else if (id === 'ctb') A.ctb = null; else A.fis = []; marca(); atual(); } }, 'tirar')) : jaTem ? h('span', null, '✓ ', jaTem, h('small', { class: 'muted' }, ' (já importado)')) : h('span', { class: 'muted' }, obrig ? 'obrigatório' : 'opcional'));
+      };
+      const pega = (files) => { const l = [...files].filter((f) => aceita.test(f.name)); if (!l.length) { toast('Arquivo não aceito neste campo.'); return; } if (id === 'xl') A.xl = l[0]; else if (id === 'ctb') A.ctb = l[0]; else A.fis = [...A.fis, ...l]; marca(); atual(); };
+      const inp = h('input', { type: 'file', multiple: !!multi, accept: id === 'xl' ? '.xlsx' : '.txt,.zip', style: { display: 'none' }, onchange: (e) => { pega(e.target.files); e.target.value = ''; } });
+      const caixa = h('div', { class: 'pcslot', id: 'pc-slot-' + id, tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); caixa.classList.add('over'); }, ondragleave: () => caixa.classList.remove('over'), ondrop: (e) => { e.preventDefault(); caixa.classList.remove('over'); pega(e.dataTransfer.files); } },
+        h('span', { class: 'pcslot-n' }, n), h('div', { class: 'pcslot-t' }, h('b', null, titulo), h('small', null, sub)), nome, inp);
+      marca();
+      return caixa;
     }
-    const drop = h('div', { class: 'drop', id: 'pc-drop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); receber(e.dataTransfer.files); } },
-      icon('upload', 28), h('b', null, 'Solte aqui a planilha de apuração do PIS/COFINS (.xlsx)'), h('span', null, 'Junto, se quiser, o SPED Contribuições do mês (.txt ou .zip): o apura. confere loja por loja e cadastra as filiais que faltam.'), inp);
-    return h('div', { class: 'vin' }, cabecalho('PIS e COFINS', `${compLonga(S.comp)} · apuração não cumulativa (Lucro Real) · matriz e filiais`, [h('button', { class: 'btn ghost sm', onclick: async () => desenha(await landing()) }, '← Competências')]),
+    async function apurar() {
+      btn.disabled = true; barra.style.display = 'block'; const prog = (p, t) => { barra.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = t; };
+      try {
+        let P = F0?.P || null, nome = F0?.nome || '';
+        if (A.xl) { prog(0.02, 'Lendo a planilha…'); P = lerPlanilhaPC(await lerPasta(new Uint8Array(await A.xl.arrayBuffer()))); nome = A.xl.name; }
+        if (!P) { st.textContent = 'Anexe a planilha de apuração (.xlsx).'; btn.disabled = false; return; }
+        if (P.cnpj && emp.cnpj && P.cnpj.slice(0, 8) !== String(emp.cnpj).slice(0, 8)) { st.textContent = `A planilha é de outra empresa (CNPJ ${fmtCNPJ(P.cnpj)}).`; btn.disabled = false; return; }
+        let sped = A.xl ? null : F0?.sped || null, arq = A.ctb;
+        if (arq && /\.zip$/i.test(arq.name)) { prog(0.05, 'Abrindo o .zip do SPED Contribuições…'); const zs = await lerZip(new Uint8Array(await arq.arrayBuffer())); const t = zs.find((z) => /\.txt$/i.test(z.nome)); arq = t ? new File([t.bytes], t.nome) : null; if (!t) toast('Não há .txt no zip do SPED Contribuições.'); }
+        if (arq && arq !== F0?.arqSped) {
+          sped = await lerContribGrande(arq, (p) => prog(0.05 + p * 0.55, `Lendo o SPED Contribuições… ${Math.round(p * 100)}%`)).catch((e) => { toast('SPED Contribuições não lido: ' + e.message); return null; });
+          if (sped && P.cnpj && sped.cnpj && sped.cnpj.slice(0, 8) !== P.cnpj.slice(0, 8)) { toast('O SPED Contribuições é de outra empresa: não foi usado.'); sped = null; arq = null; }
+        }
+        let versoes = A.xl ? [] : F0?.versoesFiscal || [];
+        if (A.fis.length) versoes = [...versoes, ...await lerFiscalFiliais(A.fis, (a, t, nm) => prog(0.6 + (a / t) * 0.38, `Lendo SPED Fiscal ${a} de ${t} · ${nm}`))];
+        prog(0.99, 'Apurando…');
+        const comp = P.comp || S.comp;
+        const reg = (F0 && F0.comp === comp ? F0.reg : null) || await regDoMes(comp);
+        const evs = reg?.dados?.eventos || F0?.eventos || [];
+        const F = await montar({ P, nome, sped, reg, seguir: F0 ? F0.seguir : true, eventos: [...evs], salvarAgora: false });
+        F.arqSped = arq || null; F.versoesFiscal = versoes; F.fiscal = versoes.length ? conferirFiscal(P, versoes) : (A.xl ? null : F0?.fiscal || null);
+        F.eventos.push(evento(`${F0 ? 'Arquivos trocados' : 'Arquivos importados'}: planilha (${P.filiais.length} filiais)${sped ? `, SPED Contribuições (${sped.estab.length} estabelecimentos)` : ''}${F.fiscal ? `, SPED Fiscal (${F.fiscal.fiscais} arquivos do mês)` : ''}`, S.perfil?.nome));
+        await salvar(F).catch((e) => toast('Não foi possível salvar: ' + e.message));
+        if (comp !== S.comp) { toast(`A planilha é de ${compLonga(comp)}: o mês do topo mudou para ${compLonga(comp)}.`); SESS._abrir = emp.id + '|' + comp; S.trocarComp?.(comp); if (S.trocarComp) return; }
+        desenha(trabalho(F));
+      } catch (e) { st.textContent = e.message; btn.disabled = false; }
+    }
+    const fiscN = F0?.fiscal ? `${F0.fiscal.fiscais} arquivos do mês` : null;
+    return h('div', { class: 'vin' }, cabecalho('PIS e COFINS', `${compLonga(F0?.comp || S.comp)} · apuração não cumulativa (Lucro Real) · matriz e filiais`, [h('button', { class: 'btn ghost sm', onclick: async () => desenha(F0 ? trabalho(F0) : await landing()) }, F0 ? '← Voltar à apuração' : '← Competências')]),
       !/real/i.test(emp.regime || '') ? h('div', { class: 'msg warn slim', style: { marginBottom: '14px' } }, `Esta empresa está cadastrada como ${emp.regime || 'sem regime'}. A apuração não cumulativa é do Lucro Real.`) : null,
-      drop, barra, st,
+      h('div', { class: 'card pcimp' },
+        campo({ id: 'xl', n: '1', titulo: 'Planilha de apuração do PIS/COFINS', sub: '.xlsx com as abas do mês, FILIAIS e aluguéis', aceita: /\.xlsx$/i, obrig: true, jaTem: F0?.nome }),
+        campo({ id: 'ctb', n: '2', titulo: 'SPED Contribuições do Domínio', sub: '.txt ou .zip · para conferir e gerar o consertado', aceita: /\.(txt|zip)$/i, jaTem: F0?.arqSped ? null : F0?.sped ? 'lido antes (anexe de novo para gerar o consertado)' : null }),
+        campo({ id: 'fis', n: '3', titulo: 'SPED Fiscal das filiais', sub: '.txt ou .zip, mesmo com pastas e recibos dentro · vários de uma vez', aceita: /\.(txt|zip)$/i, multi: true, jaTem: fiscN }),
+        h('div', { class: 'pcimp-pe' }, h('span', { class: 'small muted' }, 'Anexe o que tiver e clique em Apurar. Só a planilha é obrigatória.'), btn), barra, st),
       h('div', { class: 'card', style: { marginTop: '16px', padding: '18px 22px' } }, h('b', null, 'Como funciona'),
         h('ol', { class: 'small', style: { margin: '10px 0 0 18px', lineHeight: '1.9' } },
-          h('li', null, 'O apura. lê as abas da planilha: créditos e débitos por CFOP, composição, filiais, aluguéis e energia.'),
-          h('li', null, 'Refaz cada conta e compara com a planilha. A planilha manda: onde a fórmula dela for diferente, o valor dela é mantido e a diferença aparece em “Conferências”.'),
-          h('li', null, 'Mostra a consolidação, gera as guias 6912 e 5856 e o Excel, e guarda o demonstrativo.'))));
+          h('li', null, 'O apura. refaz cada conta da planilha (matriz, indústrias e filiais). A planilha manda: onde a fórmula dela for diferente, o valor dela é mantido e a diferença aparece em “Conferências”.'),
+          h('li', null, 'Com o SPED Fiscal das filiais, confere vendas e ICMS loja por loja, usando o último arquivo transmitido.'),
+          h('li', null, 'Com o SPED Contribuições do Domínio, gera o arquivo consertado fechando com a planilha.'))));
   }
 
   // ------------------------------------------------------------ tela de trabalho
   function trabalho(F) {
     const K = () => (F.seguir ? F.K : F.Kc);
     const corpo = h('div'); const topo = h('div');
-    const nConf = () => F.K.alertas.length + F.difSped.length + (F.fiscal ? F.fiscal.n.anterior + F.fiscal.n.dif : 0);
+    const nConf = () => F.K.alertas.length + (F.fiscal ? F.fiscal.n.anterior + F.fiscal.n.dif : F.difSped.length);
     function desenhaTopo() {
       const k = K(); const pis = c2(k.cons.rec.pis), cof = c2(k.cons.rec.cof);
       const fp = F.P.plan.final; const bate = fp && Math.abs(pis - c2(fp.pis)) < 0.005 && Math.abs(cof - c2(fp.cof)) < 0.005;
@@ -246,7 +279,7 @@ export async function viewPisCofins({ S, cabecalho }) {
           a.planilha !== undefined ? h('div', { class: 'pcvals' }, h('div', { class: 'small' }, `planilha ${brl(a.planilha)}`), h('div', { class: 'small' }, `cálculo ${brl(a.correto)}`), h('b', { class: 'small' }, `diferença ${brl(a.dif)}`)) : null)),
         grupo('Pontos de atenção', aten, (a) => h('div', { class: 'pcitem' }, h('div', null, h('b', null, a.onde), h('div', { class: 'small' }, a.texto)))),
         blocoFiscal(),
-        F.sped ? grupo(`SPED Contribuições × planilha (a planilha manda)`, F.difSped, (d) => h('div', { class: 'pcitem' }, h('div', null, h('b', null, `Filial ${d.rot}`), h('div', { class: 'small' }, d.tipo === 'sem_sped' ? 'sem notas no SPED' : `vendas no SPED ${brl(d.sped.vendas)} · ICMS ${brl(d.sped.icms)}`)), h('div', { class: 'pcvals' }, h('div', { class: 'small' }, `planilha ${brl(d.planilha.vendas)} · ICMS ${brl(d.planilha.icms)}`), h('b', { class: 'small' }, `diferença ${brl(d.dif)}`)))) : h('div', { class: 'msg slim' }, 'Importe o SPED Contribuições do mês junto com a planilha para conferir loja por loja e cadastrar as filiais.'),
+        F.fiscal ? (F.difSped.length ? h('div', { class: 'msg slim' }, `O SPED Contribuições do Domínio difere da planilha em ${F.difSped.length} filiais. Com o SPED Fiscal anexado, a conferência acima é a que vale (o Domínio conta a baixa de estoque e versões antigas).`) : null) : F.sped ? grupo(`SPED Contribuições × planilha (a planilha manda)`, F.difSped, (d) => h('div', { class: 'pcitem' }, h('div', null, h('b', null, `Filial ${d.rot}`), h('div', { class: 'small' }, d.tipo === 'sem_sped' ? 'sem notas no SPED' : `vendas no SPED ${brl(d.sped.vendas)} · ICMS ${brl(d.sped.icms)}`)), h('div', { class: 'pcvals' }, h('div', { class: 'small' }, `planilha ${brl(d.planilha.vendas)} · ICMS ${brl(d.planilha.icms)}`), h('b', { class: 'small' }, `diferença ${brl(d.dif)}`)))) : h('div', { class: 'msg slim' }, 'Importe o SPED Contribuições do mês junto com a planilha para conferir loja por loja e cadastrar as filiais.'),
         !al.length && !F.difSped.length && !F.fiscal ? h('div', { class: 'card allok' }, h('div', { class: 'big' }, '✓'), h('b', null, 'Nada a conferir.')) : null);
     }
     // SPED Fiscal das filiais
@@ -306,7 +339,7 @@ export async function viewPisCofins({ S, cabecalho }) {
       if (F.arqSped) { fecha = abrirModal('SPED Contribuições consertado', [h('p', { class: 'small' }, 'Usando o SPED Contribuições importado junto com a planilha.'), bar, st]); return vai(F.arqSped); }
       const drop = h('div', { class: 'drop', id: 'pc-cdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); vai(e.dataTransfer.files[0]); } },
         icon('upload', 26), h('b', null, 'Solte o SPED Contribuições do Domínio (.txt ou .zip)'), h('span', null, 'O apura. acerta os CSTs, lança os créditos sem nota e fecha o bloco M com a planilha'), inp);
-      fecha = abrirModal('SPED Contribuições consertado', [drop, bar, st]);
+      fecha = abrirModal('SPED Contribuições consertado', [F.sped ? h('div', { class: 'msg slim', style: { marginBottom: '12px' } }, 'O arquivo do Domínio é grande e não fica guardado depois que a tela é fechada: anexe de novo para gerar o consertado.') : null, drop, bar, st]);
     }
     function mostraConsertado(R) {
       const l = (r, p, c, cls) => h('tr', { class: cls || '' }, h('td', null, r), h('td', { class: 'r num' }, p), h('td', { class: 'r num' }, c));
@@ -363,6 +396,7 @@ export async function viewPisCofins({ S, cabecalho }) {
     return h('div', { class: 'vin' }, cabecalho('PIS e COFINS', `${compLonga(F.comp)} · ${F.P.empresa || emp.razao} · ${F.P.filiais.length} filiais · ${F.nome || 'planilha'}`, [
       h('button', { class: 'btn ghost sm', onclick: async () => desenha(await landing()) }, '← Competências'),
       nf ? h('button', { class: 'btn ghost sm', id: 'pc-cadfil', onclick: cadastrarFiliais }, `Cadastrar ${nf} filiais`) : null,
+      h('button', { class: 'btn ghost sm', id: 'pc-trocar', onclick: () => desenha(telaImportar(F)) }, 'Trocar arquivos'),
       h('button', { class: 'btn ghost sm', id: 'pc-fisc', onclick: importarFiscal }, 'SPED Fiscal das filiais'),
       h('button', { class: 'btn ghost sm', id: 'pc-cons', onclick: gerarConsertado }, 'SPED Contribuições consertado'),
       h('button', { class: 'btn ghost sm', id: 'pc-excel', onclick: excel }, icon('baixar', 14), 'Excel'),
@@ -372,12 +406,12 @@ export async function viewPisCofins({ S, cabecalho }) {
 
   // ------------------------------------------------------------ landing
   async function landing() {
-    const at = SESS[k];
-    if (at) return trabalho(at);
     return landingModulo({ S, modulo: 'piscofins', titulo: 'PIS e COFINS', sub: 'Apuração não cumulativa · matriz e filiais', cabecalho,
-      novo: () => desenha(telaImportar()), abrir: async (reg) => desenha(reg.status === 'concluida' ? demoDe(reg) : await abrirReg(reg)),
+      novo: () => desenha(telaImportar()), abrir: async (reg, o) => desenha(reg.status === 'concluida' && !o?.continuar ? demoDe(reg) : await abrirReg(reg)),
       vazio: 'Nenhuma apuração de PIS e COFINS ainda.' });
   }
+  // depois de trocar o mês do topo para o da planilha, abre direto a apuração
+  if (SESS._abrir === k && SESS[k]) { delete SESS._abrir; raiz.replaceChildren(trabalho(SESS[k])); return raiz; }
   raiz.replaceChildren(await landing());
   return raiz;
 }

@@ -1537,3 +1537,12 @@ b.pn .esctag { white-space: nowrap; }
 .pckpis .kpi2.big small { color: rgba(255,255,255,.88); }
 .pckpis .kpi2.big .muted { color: rgba(255,255,255,.8); }
 .pckpis .kpi2 { margin: 0 !important; transform: none !important; align-self: stretch; }
+.pcimp { padding: 22px 24px; display: flex; flex-direction: column; gap: 12px; }
+.pcslot { display: grid; grid-template-columns: 40px minmax(0, 1fr) minmax(0, 300px); align-items: center; gap: 14px; border: 1.5px dashed #C9D6EA; border-radius: 14px; padding: 16px 18px; cursor: pointer; background: #FAFCFF; transition: border-color .15s, background .15s; }
+.pcslot:hover, .pcslot.over { border-color: var(--blue); background: #F1F6FE; }
+.pcslot.ok { border-style: solid; border-color: #A9DCC0; background: #F3FBF6; }
+.pcslot-n { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #E8EFFA; color: var(--blue); font-weight: 700; }
+.pcslot.ok .pcslot-n { background: #1E8A55; color: #fff; }
+.pcslot-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .pcslot-t small { color: var(--mut); }
+.pcslot-arq { font-size: 13px; text-align: right; min-width: 0; overflow-wrap: anywhere; } .pcslot.ok .pcslot-arq { color: #1E7A4C; font-weight: 600; } .pcslot-arq .lnk { margin-left: 10px; font-weight: 500; }
+.pcimp-pe { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 4px; } .pcimp-pe .btn { min-width: 150px; height: 42px; }

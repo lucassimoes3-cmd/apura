@@ -342,6 +342,7 @@ const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 
 const ehMatriz = (e) => !ehFilial(e);
 const nomeCurto = (e) => (e ? `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}` : 'Escritório (sem empresa)');
 
+S.trocarComp = (c) => { S.comp = c; try { localStorage.setItem('apura.u.comp', JSON.stringify(c)); } catch { /* */ } desenhaView(); };
 S.recarregarEmpresas = () => carregarEmpresas().then(() => desenhaView()).catch(() => {});
 async function carregarEmpresas() {
   const [emps, parts, escs, eu] = await Promise.all([S.store.empresas(), S.store.participacoes().catch(() => []), S.store.escritorios().catch(() => []), S.store.eu().catch(() => null)]);

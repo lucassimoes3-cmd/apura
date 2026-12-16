@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.20.0';
+export const VERSAO = '1.20.1';
 export const NOVIDADES = [
+  { versao: '1.20.1', data: '2026-12-16', itens: [
+    'PIS e COFINS: três campos separados (planilha, SPED Contribuições e SPED Fiscal das filiais) e o botão “Apurar” — só começa quando você clicar',
+    'PIS e COFINS: “← Competências” volta para a lista (a apuração fica como rascunho, com “Continuar”); botão “Trocar arquivos”',
+    'PIS e COFINS: uma apuração por mês (importar de novo atualiza a mesma); o mês do topo acompanha o da planilha',
+    'PIS e COFINS: com o SPED Fiscal das filiais, as Conferências não contam mais as diferenças do SPED do Domínio; valores do demonstrativo e da lista corrigidos',
+  ] },
   { versao: '1.20.0', data: '2026-12-16', itens: [
     'Menu da empresa: ICMS (Fronteira e Guias do ICMS) e PIS e COFINS (Apuração) abrem embaixo, como as Declarações Fiscais',
     'Guias do ICMS: todas as guias de ICMS do mês (SPED Fiscal e Fronteira) por estabelecimento e no total do grupo, com pendente e pago',
