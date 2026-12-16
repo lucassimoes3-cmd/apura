@@ -1,4 +1,4 @@
-// apura. — Departamento de Compras: Simulador de compra, Histórico de preços e Preço de venda
+// apura. — Controladoria · Compras: Simulador de compra, Histórico de preços e Preço de venda (Custos e Resultado em construção)
 import { h, icon, toast, fmtMoeda, fmtData } from '../ui.js';
 import { custoReal, aliqInterestadual, impostosVenda, precoVenda, agruparPrecos, precosDeNotas, tomaCreditoIcms, naoCumulativo } from '../fiscal/compras.js';
 import { lerArquivos } from '../fiscal/leitura.js';
@@ -140,8 +140,9 @@ export async function viewResumoCompras({ S, cabecalho, irPara }) {
   const grupos = agruparPrecos(await S.store.precos(emp.id).catch(() => []));
   const al = grupos.filter((g) => g.alerta).slice(0, 6);
   const card = (ic, t, sub, k) => h('button', { type: 'button', class: 'card clic mcard2', onclick: () => irPara(k) }, h('span', { class: 'mic' }, icon(ic, 20)), h('b', null, t), h('small', null, sub));
+  const cardBreve = (ic, t, sub, k) => h('button', { type: 'button', class: 'card clic mcard2 breve', onclick: () => irPara(k) }, h('span', { class: 'mic' }, icon(ic, 20)), h('b', null, t, ' ', h('span', { class: 'pill amber', style: { fontSize: '11px', padding: '2px 8px' } }, 'Em construção')), h('small', null, sub));
   return h('div', { class: 'vin' }, cabecalho(emp.razao, regimeTxt(emp)),
-    h('div', { class: 'mgrid' }, card('cart', 'Simulador de compra', 'Compare fornecedores pelo custo real, com os impostos e créditos', 'simulador'), card('chart', 'Histórico de preços', `${grupos.length} produto(s) acompanhados`, 'precos'), card('tag', 'Preço de venda', 'Margem e impostos do regime para chegar ao preço', 'precovenda')),
+    h('div', { class: 'mgrid' }, card('cart', 'Simulador de compra', 'Compare fornecedores pelo custo real, com os impostos e créditos', 'simulador'), card('chart', 'Histórico de preços', `${grupos.length} produto(s) acompanhados`, 'precos'), card('tag', 'Preço de venda', 'Margem e impostos do regime para chegar ao preço', 'precovenda'), cardBreve('doc', 'Composição de custo do produto', 'Quanto custa, de verdade, o seu produto', 'custo')),
     h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Aumentos de preço'), h('a', { onclick: () => irPara('precos') }, 'Ver todos')),
       ...(al.length ? al.map((g) => h('div', { class: 'kv' }, h('span', null, `${g.nome} · ${g.fornecedor}`), h('b', { class: 'amber-t' }, `+${g.varia.toFixed(1).replace('.', ',')}% · ${fmtMoeda(g.ultimo)}`))) : [h('div', { class: 'small muted', style: { padding: '8px 0' } }, 'Nenhum aumento acima de 10% nas últimas compras.')])));
 }

@@ -1,11 +1,11 @@
-// apura. — departamentos (Fiscal, Compras e Departamento Pessoal)
+// apura. — departamentos (Fiscal, Controladoria e Departamento Pessoal); a chave interna de Controladoria continua 'compras'
 // Tela inicial de escolha (na cor da marca) e o tema de cada departamento (menu em tom claro da cor dele).
 import { h } from './ui.js';
 
 export const DEPTOS = {
   fiscal: { nome: 'Fiscal', curto: 'Fiscal', sub: 'Fronteira, SPED, NFS-e e Auditoria' },
-  compras: { nome: 'Compras', curto: 'Compras', sub: 'Simulador de compra, histórico de preços e preço de venda' },
-  dp: { nome: 'Departamento Pessoal', curto: 'Dep. Pessoal', sub: 'Ajuste de ponto' },
+  compras: { nome: 'Controladoria', curto: 'Controladoria', sub: 'Compras, custos e resultado' },
+  dp: { nome: 'Departamento Pessoal', curto: 'Dep. Pessoal', sub: 'Ponto, funcionários e integração com a folha' },
 };
 export const deptoValido = (k) => (k in DEPTOS ? k : 'fiscal');
 // empresa sem a informação vale para os dois departamentos

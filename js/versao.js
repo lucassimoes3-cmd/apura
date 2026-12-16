@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.17.5';
+export const VERSAO = '1.18.0';
 export const NOVIDADES = [
+  { versao: '1.18.0', data: '2026-12-16', itens: [
+    'O departamento Compras agora se chama Controladoria — Compras, custos e resultado',
+    'Menu da Controladoria em três grupos: Compras (Simulador de compra, Histórico de preços e Preço de venda, disponíveis), Custos e Resultado',
+    'Em construção: Composição de custo do produto (ficha técnica com o custo real das compras), Lucro por produto, Ponto de equilíbrio e DRE gerencial',
+  ] },
   { versao: '1.17.5', data: '2026-12-16', itens: [
     'Fronteira · demonstrativo: mostra o valor inicial cobrado pela SEFAZ, o devido pelo cálculo (pedido), o reconhecido na revisão e o valor final a pagar em destaque',
     'Fronteira · demonstrativo: gráfico cobrado × pedido × final, “Resultado da revisão” nota a nota (indeferidas e alteradas com o motivo) e linha do tempo com envio e resposta da SEFAZ; vale também para o PDF e o pacote de fechamento',

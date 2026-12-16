@@ -431,6 +431,7 @@ const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, folha: { ic: 'link', nome: 'Integração folha' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
+  custo: { ic: 'doc', nome: 'Custo do produto', titulo: 'Composição de custo do produto', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
 const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k)))));
@@ -500,7 +501,9 @@ function casca(modo) {
     topo = [volta, card];
     navs = S.depto === 'compras'
       ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
-        h('div', { class: 'navsec txt' }, 'Módulos de Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k))))]
+        h('div', { class: 'navsec txt' }, 'Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+        h('div', { class: 'navsec txt' }, 'Custos'), h('nav', { class: 'nav' }, ...['custo'].map((k) => { const a = item(k, VIEWS[k], S.view === k, () => irPara(k)); a.classList.add('breve'); a.title = VIEWS[k].nome + ' · em construção'; return a; })),
+        h('div', { class: 'navsec txt' }, 'Resultado'), h('nav', { class: 'nav' }, ...['margem', 'equilibrio', 'dre'].map((k) => { const a = item(k, VIEWS[k], S.view === k, () => irPara(k)); a.classList.add('breve'); a.title = VIEWS[k].nome + ' · em construção'; return a; }))]
       : S.depto === 'dp'
       ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('funcionarios', VIEWS.funcionarios, S.view === 'funcionarios', () => irPara('funcionarios')), item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')), item('folha', VIEWS.folha, S.view === 'folha', () => irPara('folha')))]
@@ -730,7 +733,7 @@ function viewPainel(D) {
   const matriz = D.emps.filter(ehMatriz).length;
   const kp = (ic, cor, t, v, sub) => h('div', { class: 'k3' }, h('div', { class: 't' }, h('span', { class: 'ic ' + cor }, icon(ic, 15)), t), h('div', { class: 'v num' }, v), h('small', null, sub));
   return h('div', null,
-    cabecalho(nomeDepto('Painel do escritório', 'Painel de Compras', 'Painel do Departamento Pessoal'), null, acoes, hoje[0].toUpperCase() + hoje.slice(1)),
+    cabecalho(nomeDepto('Painel do escritório', 'Painel da Controladoria', 'Painel do Departamento Pessoal'), null, acoes, hoje[0].toUpperCase() + hoje.slice(1)),
     carrossel(D),
     h('div', { class: 'kp' },
       kp('conf', 'blue', 'Empresas', String(D.emps.length), `${matriz} matri${matriz === 1 ? 'z' : 'zes'} e ${D.emps.length - matriz} filia${D.emps.length - matriz === 1 ? 'l' : 'is'}`),
@@ -878,7 +881,7 @@ function agendaSemana(D) {
   };
   const sem = h('div', { class: 'wk' });
   const mes = hoje.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-  box.append(h('div', { class: 'ch2' }, h('h3', null, nomeDepto('Agenda fiscal', 'Agenda de Compras', 'Agenda do DP')), h('a', { onclick: () => irEsc('calendario') }, 'Abrir calendário')), h('b', { class: 'mesl' }, mes[0].toUpperCase() + mes.slice(1)), sem, lista);
+  box.append(h('div', { class: 'ch2' }, h('h3', null, nomeDepto('Agenda fiscal', 'Agenda da Controladoria', 'Agenda do DP')), h('a', { onclick: () => irEsc('calendario') }, 'Abrir calendário')), h('b', { class: 'mesl' }, mes[0].toUpperCase() + mes.slice(1)), sem, lista);
   desenha();
   return box;
 }
@@ -1133,12 +1136,25 @@ async function desenhaView() {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
     const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
-    let el = await v();
+    let el = VIEWS[S.view]?.construcao ? telaConstrucao(S.view) : await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
     if (['fronteira', 'sped', 'contrib', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
+}
+// Controladoria: módulos em construção (Custos e Resultado)
+const CONSTRUCAO = {
+  custo: ['Quanto custa, de verdade, o seu produto', 'Ficha técnica de cada produto com o custo real das compras (frete, ICMS, ST e crédito), mão de obra direta, custos indiretos rateados e perdas.', ['Insumos e embalagens com a quantidade usada por unidade', 'Custo de cada insumo puxado do custo real das compras', 'Mão de obra direta: tempo por unidade × custo da hora', 'Custos indiretos (energia, aluguel, manutenção, depreciação) rateados pela produção', 'Custo unitário final enviado para a Formação do preço de venda', 'Alerta quando um insumo sobe e muda o custo do produto']],
+  margem: ['O que dá e o que tira lucro', 'Margem de contribuição de cada produto, com o custo da composição e o preço praticado.', ['Margem por produto e por linha', 'Produtos que vendem abaixo do custo', 'Ranking de contribuição para o resultado']],
+  equilibrio: ['Quanto precisa vender para pagar as contas', 'Ponto de equilíbrio do mês a partir dos custos fixos e da margem média.', ['Ponto de equilíbrio em reais e em unidades', 'Margem de segurança do mês', 'Simulação de cenários']],
+  dre: ['O resultado do mês, sem esperar o balanço', 'DRE gerencial com receitas, impostos, custos e despesas.', ['Receita, impostos e custos do mês', 'Comparação com o mês anterior', 'Resultado por empresa do grupo']],
+};
+function telaConstrucao(k) {
+  const [titulo, texto, itens] = CONSTRUCAO[k];
+  return h('div', null, cabecalho(VIEWS[k].titulo || VIEWS[k].nome, k === 'custo' ? 'Custos' : 'Resultado'),
+    h('div', { class: 'card construcao' }, h('span', { class: 'pill amber' }, 'Em construção'), h('h2', null, titulo), h('p', { class: 'muted' }, texto),
+      h('ul', null, ...itens.map((x) => h('li', null, x))), h('p', { class: 'small muted' }, 'Este módulo da Controladoria ainda está sendo construído. Os módulos de Compras já estão disponíveis.')));
 }
 // resumo do CNPJ: valores desta empresa, fechamento, pendências e atividades
 // DP: Auditoria de ponto (Secullum)

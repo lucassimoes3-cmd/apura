@@ -121,7 +121,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
   }
 
   // ---- departamentos: nova empresa → em todos ou só neste; existente → marca onde aparece
-  const NOMES_DEP = { fiscal: 'Fiscal', compras: 'Compras', dp: 'Departamento Pessoal' };
+  const NOMES_DEP = { fiscal: 'Fiscal', compras: 'Controladoria', dp: 'Departamento Pessoal' };
   const depBox = h('div');
   const desenhaDep = () => {
     if (novo) {
