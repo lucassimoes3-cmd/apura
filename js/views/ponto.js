@@ -11,6 +11,9 @@ const ESTADOS = {};
 const STATUS = { pendente: ['Pendente', 'amber'], corrigido: ['Corrigido', 'green'], justificado: ['Justificado', 'blue'], liberado: ['Liberado', 'green'] };
 const compDoFim = (fim) => (fim ? fim.slice(0, 7) : '');
 const resolvida = (o) => o.status !== 'pendente';
+const CLASSIFICAR = 'Classificar funcionária';
+// fechamentos salvos antes da 1.14.2: "Classificar funcionária" justificada não marcava a pessoa — a pergunta volta
+const reabrirClassificacao = (oc) => { let n = 0; for (const o of oc || []) if (o.tipo === CLASSIFICAR && o.status !== 'pendente') { o.status = 'pendente'; o.just = ''; o.hist = [...(o.hist || []), { quando: new Date().toISOString(), quem: 'apura.', status: 'pendente', just: 'reaberta: marque Mulher ou Homem para calcular os domingos' }]; n++; } return n; };
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 // indenizações em dois blocos (feriados e domingos), cada um com subtotal
@@ -104,6 +107,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     F.carregado = true;
     const salvo = (await store.faturas(emp.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
     if (salvo) Object.assign(F, { apId: salvo.id, status: salvo.status, cartoes: salvo.dados.cartoes || [], oc: salvo.dados.oc || [], ind: salvo.dados.ind || [], resumos: salvo.dados.resumos || null, validacao: salvo.dados.validacao || null, importadoEm: salvo.dados.importadoEm || null, salvoEm: salvo.atualizado_em, resultado: salvo.resultado });
+    if (salvo && reabrirClassificacao(F.oc)) { F.reaberta = true; if (F.status === 'concluida') F.status = 'rascunho'; }
   }
   if (S.pontoTrabalho) { F.tela = 'trabalho'; S.pontoTrabalho = false; }
 
@@ -168,7 +172,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     for (const c of F.cartoes) {
       const fk = chaveFunc(c);
       const a = auditar(c, { funcionaria: cad.funcionarias[fk], carry: carryAnt[fk] || 0, cauda: caudaAnt[fk] || [] });
-      for (const o of a.ocorrencias) { const v = velhasO.get(`${o.func}|${o.data}|${o.tipo}`); oc.push(v ? { ...o, id: v.id, status: v.status, just: v.just, hist: v.hist } : o); }
+      for (const o of a.ocorrencias) { const v = o.tipo === CLASSIFICAR ? null : velhasO.get(`${o.func}|${o.data}|${o.tipo}`); oc.push(v ? { ...o, id: v.id, status: v.status, just: v.just, hist: v.hist } : o); }
       for (const o of a.indenizacoes) { const v = velhasI.get(`${o.func}|${o.data}|${o.tipo}`); ind.push(v ? { ...o, id: v.id, status: v.status } : o); }
       F.resumos[fk] = a.resumo;
     }
@@ -232,6 +236,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
       k2('', 'Domingos consecutivos', fmtMoeda(F.ind.filter((x) => x.tipo !== 'Feriado trabalhado').reduce((a, x) => a + x.valor, 0)), `${F.ind.filter((x) => x.tipo !== 'Feriado trabalhado').length} par(es)`, () => { F.aba = 'ind'; desenha(); }),
       k2('', 'HE 100% · Saldo · Noturno', `${fmtHora(lst.reduce((s, x) => s + x.ex100, 0)) || '00:00'}`, `saldo ${fmtHora(lst.reduce((s, x) => s + x.saldo, 0)) || '00:00'} · noturno ${fmtHora(lst.reduce((s, x) => s + x.not, 0)) || '00:00'}`)) : null;
     const avisos = [
+      ...(F.reaberta && impeditivasAbertas().some((o) => o.tipo === CLASSIFICAR) ? [h('div', { class: 'msg warn slim', id: 'pt-reaberta' }, h('b', null, 'Falta marcar quem é funcionária. '), 'Este fechamento foi salvo numa versão anterior, em que justificar não gravava a marcação, e os domingos ficaram de fora. Em Pendências, clique em “Tratar” e escolha Mulher ou Homem — ou use a aba Funcionárias. Depois valide e gere o Excel de novo.')] : []),
       ...(F.compErrada ? [h('div', { class: 'msg warn slim' }, h('b', null, 'Competência diferente. '), `Os cartões são do fechamento de ${compLonga(F.compErrada)} (21 a 20); a tela está em ${compLonga(S.comp)}. `, h('a', { onclick: () => { S.comp = F.compErrada; S.pontoTrabalho = true; abrirEmp?.(emp.id, 'ponto'); } }, `Ir para ${compLonga(F.compErrada)}`))] : []),
       ...(F.outros.length ? [h('div', { class: 'msg info slim', id: 'pt-outros' }, h('b', null, 'Cartões de outras empresas não foram importados aqui. '), 'Cada empresa é apurada no próprio cadastro: ', ...F.outros.flatMap((o, i) => [i ? ' · ' : '', `${o.empresa || 'empresa sem nome'} (${o.cnpj ? fmtCNPJ(o.cnpj) : 'sem CNPJ'}): ${o.n} cartão(ões) `, o.cad ? h('a', { onclick: () => abrirEmp?.(o.cad.id, 'ponto') }, 'abrir') : h('span', { class: 'muted' }, '(cadastre a empresa)')]))] : []),
       ...(F.erros.length ? [h('details', { class: 'small', style: { margin: '8px 0' } }, h('summary', { style: { color: 'var(--red)', cursor: 'pointer' } }, `${F.erros.length} aviso(s) de leitura`), ...F.erros.map((e) => h('div', { class: 'muted' }, e)))] : [])];
@@ -337,7 +342,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
       const chk = (e) => { const i = info.get(e.id); const pode = i?.ok;
         return h('label', { class: 'ptgl' + (pode ? '' : ' off') }, h('input', { type: 'checkbox', checked: pode && sel.has(e.id), disabled: !pode, onchange: (ev) => { if (ev.target.checked) sel.add(e.id); else sel.delete(e.id); } }),
           h('div', null, h('b', null, e.razao + (e.estabelecimento ? ' · ' + e.estabelecimento : '')), h('small', { class: 'muted' }, `CNPJ ${fmtCNPJ(e.cnpj)}`)),
-          h('span', { class: 'pill ' + (pode ? 'green' : i?.reg ? 'amber' : 'gray') }, pode ? 'Liberada' : i?.reg ? 'Ainda não liberada' : 'Sem ponto no mês')); };
+          h('span', { class: 'pill ' + (pode ? 'green' : i?.reg ? 'amber' : 'gray') }, pode ? 'Liberada' : i?.falta ? 'Falta marcar funcionária' : i?.reg ? 'Ainda não liberada' : 'Sem ponto no mês')); };
       corpo.replaceChildren(
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' } },
           h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { lst.filter((e) => info.get(e.id)?.ok).forEach((e) => sel.add(e.id)); desenhaLista(); } }, 'Marcar todas'),
@@ -357,7 +362,8 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     for (const e of lst) {
       const reg = e.id === emp.id && F.apId ? { status: F.status, dados: { cartoes: F.cartoes, ind: F.ind, oc: F.oc, resumos: F.resumos } }
         : (await store.faturas(e.id, S.comp + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
-      info.set(e.id, { reg, ok: reg?.status === 'concluida' });
+      const falta = (reg?.dados?.oc || []).some((o) => o.tipo === CLASSIFICAR && (o.status !== 'pendente' || !resolvida(o)));
+      info.set(e.id, { reg, ok: reg?.status === 'concluida' && !falta, falta });
     }
     if (!info.get(emp.id)?.ok) sel.delete(emp.id);
     desenhaLista();

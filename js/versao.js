@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.15.0';
+export const VERSAO = '1.15.1';
 export const NOVIDADES = [
+  { versao: '1.15.1', data: '2026-12-15', itens: [
+    'Ponto: fechamentos salvos antes da 1.14.2 com “Classificar funcionária” justificada voltam a pedir a marcação (Mulher ou Homem), com aviso na tela; os domingos passam a ser calculados ao marcar',
+    'Ponto: ao reimportar, a pendência de classificação não herda justificativa antiga; o Excel de várias empresas não inclui empresa com marcação pendente',
+  ] },
   { versao: '1.15.0', data: '2026-12-15', itens: [
     'DP: Funcionários — cadastro, importação dos cartões do Ponto e de planilha (com modelo), ficha em blocos; a regra dos domingos do ponto passa a vir do cadastro',
     'DP: Férias — períodos aquisitivo e concessivo, saldo, faltas (art. 130), registro de férias e abono, “iniciar até” e alertas de 60 dias, 30 dias e vencidas (dobro, art. 137) no painel, no resumo e na carteira',
