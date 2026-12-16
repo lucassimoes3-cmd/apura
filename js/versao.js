@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.18.1';
+export const VERSAO = '1.18.2';
 export const NOVIDADES = [
+  { versao: '1.18.2', data: '2026-12-16', itens: [
+    'SPED Contribuições: reconhece o arquivo que já veio tratado (F550 com CST 04/06, exclusão e LC 224) e mostra “Arquivo já tratado · nada a corrigir”, sem diferença falsa',
+    'SPED Contribuições: aceita o SPED Fiscal do mês junto — o ICMS a recolher (E110/E116) sai da base, com opção de informar outro valor',
+    'SPED Contribuições: com os XMLs das NFC-e/NF-e, tira a taxa de serviço item a item (“TAXA SERVICO”), separa as bebidas frias por NCM e corrige NCM errado pela descrição (prato com NCM de bebida fica tributado; refrigerante com NCM errado sai da base), com F550 por CFOP',
+    'SPED Contribuições: botão para anexar o SPED Fiscal e os XMLs depois de importar; LC 224/2025 marcada sozinha quando há receita em alíquota zero ou monofásica',
+  ] },
   { versao: '1.18.1', data: '2026-12-16', itens: [
     'Controladoria · Custos: o módulo em construção passa a ser “Custo e lucro da venda” — custo real do produto vendido, impostos da venda, despesas variáveis, margem de contribuição e lucro líquido de cada venda',
   ] },

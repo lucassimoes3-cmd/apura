@@ -38,9 +38,9 @@ export function lerContrib(texto) {
     if (t === 'C100') { doc = { i, oper: r[2], emit: r[3], mod: r[5], sit: r[6], num: r[8], chave: r[9], dt: r[10], vDoc: c(r[12]), vDesc: c(r[14]), vMerc: c(r[16]), vOut: c(r[20]), bcIcms: c(r[21]), vIcms: c(r[22]), vPis: c(r[26]), vCof: c(r[27]), c175: [], c170: [] }; sp.docs.push(doc); }
     else if (t === 'C175' && doc) { const x = { i, doc, cfop: r[2], vOpr: c(r[3]), vDesc: c(r[4]), cstPis: r[5], bcPis: c(r[6]), aPis: pct(r[7]), vPis: c(r[10]), cstCof: r[11], bcCof: c(r[12]), aCof: pct(r[13]), vCof: c(r[16]) }; doc.c175.push(x); sp.c175.push(x); }
     else if (t === 'C170' && doc) { const x = { i, doc, item: r[3], desc: r[4], vItem: c(r[7]), vDesc: c(r[8]), cfop: r[11], vIcms: c(r[15]), cstPis: r[25], bcPis: c(r[26]), aPis: pct(r[27]), vPis: c(r[30]), cstCof: r[31], bcCof: c(r[32]), aCof: pct(r[33]), vCof: c(r[36]) }; doc.c170.push(x); sp.c170.push(x); }
-    else if (t === 'F550') sp.f550.push({ i, vRec: c(r[2]), cstPis: r[3], descPis: c(r[4]), bcPis: c(r[5]), aPis: pct(r[6]), vPis: c(r[7]), cstCof: r[8], vCof: c(r[12]), cfop: r[14] });
+    else if (t === 'F550') sp.f550.push({ i, vRec: c(r[2]), cstPis: r[3], descPis: c(r[4]), bcPis: c(r[5]), aPis: pct(r[6]), vPis: c(r[7]), cstCof: r[8], vCof: c(r[12]), cfop: r[14], info: r[16] || '' });
     else if (t === 'A170') sp.a170.push({ i, vItem: c(r[5]), cstPis: r[9], vPis: c(r[13]), cstCof: r[14], vCof: c(r[18]) });
-    else if (/^M(200|210|600|610|400|800|100|500)$/.test(t)) (sp.m[t] ||= []).push({ i, r });
+    else if (/^M(200|210|220|600|610|620|400|800|100|500)$/.test(t)) (sp.m[t] ||= []).push({ i, r });
     else if (t === '0200') (sp.prod ||= {})[r[2]] = { desc: r[3], ncm: r[8], gtin: r[4] };
   });
   return sp;
@@ -51,26 +51,78 @@ const ehSaida = (d) => d.oper === '1' && d.emit === '0';
 const valida = (d) => !['02', '03', '04', '05'].includes(d.sit); // canceladas, denegadas, inutilizadas
 const ehSaidaCfop = (cfop) => /^[567]/.test(String(cfop || ''));
 // receitas com XML: separar por classe (bebidas frias, monofásico, alimentos) e achar taxa de serviço
+// 1.18.2: taxa de serviço pelo nome do item ("TAXA SERVICO", "TAXA DE SERVIÇO", gorjeta, couvert); a descrição corrige NCM errado
+// (prato cadastrado com NCM de bebida fica tributado; refrigerante/cerveja com NCM errado vai para bebidas frias)
+const TAXA_RX = /\btaxa\s*(de\s*)?servi[cç]o|\bgorjeta|\bcouvert|\bservi[cç]o\s*(de\s*)?(10|garçom|garcom)|\b10\s*%\s*(servi|gar)/i;
+const COMIDA_RX = /\b(fil[eé]|picanha|peixe|frango|carne|camar[aã]o|arroz|feij|fava|macarr|batata|salada|sobremesa|prato|executivo|parmeg|lasanha|pizza|hamb[uú]rg|sandu[ií]che|por[cç][aã]o|sopa|espeto|tapioca|cuscuz|bolo|torta|pudim|sorvete|a[cç]a[ií]|moqueca|peixada|lingui[cç]a|queijo|mist[aã]o|medalh|salm[aã]o|isca|del[ií]cia)/i;
+const BEBIDA_FRIA_RX = /\b(refrigerante|refri|coca|guaran[aá]|fanta|sprite|pepsi|soda|kuat|schweppes|t[oô]nica|[aá]gua\s*(mineral|c\/|s\/|com g|sem g|de coco)|h2o|cerveja|chopp?|heineken|budweiser|brahma|skol|antarctica|stella|spaten|itaipava|amstel|corona|eisenbahn|energ[eé]tico|red ?bull|monster|isot[oô]nico|gatorade)/i;
+const NAO_FRIA_RX = /\b(suco|dose|caipi|drink|mojito|vinho|whisky|vodka|cacha[cç]a|licor|batida)/i;
+export function classeItem(ncm, desc, seg) {
+  let cl = classePC(ncm, seg); let ajuste = null;
+  if (cl === 'bebidas_frias' && COMIDA_RX.test(desc)) { cl = null; ajuste = 'comida'; }
+  else if (!cl && BEBIDA_FRIA_RX.test(desc) && !NAO_FRIA_RX.test(desc) && !COMIDA_RX.test(desc)) { cl = 'bebidas_frias'; ajuste = 'bebida'; }
+  return { cl, ajuste };
+}
 export function baseDeXmls(xmls, seg) {
-  const out = { porClasse: {}, taxa: 0, notasTaxa: 0, icms: 0, total: 0, itensClasse: {} };
+  const out = { porClasse: {}, porClasseCfop: {}, taxa: 0, notasTaxa: 0, icms: 0, total: 0, bruto: 0, notas: 0, canceladas: 0, itensClasse: {}, ncmAjustes: [] };
+  const ajustes = new Map();
   for (const n of xmls || []) {
     if (n.tpNF && String(n.tpNF) !== '1') continue;
+    if (n.cStat && !['100', '150'].includes(String(n.cStat))) { out.canceladas++; continue; }
+    out.notas++;
     const tot = n.totais || {};
     let taxaNota = Math.round((tot.vOutro || 0) * 100);
     for (const it of n.itens || []) {
       const val = Math.round(((it.vProd || 0) - (it.vDesc || 0)) * 100);
       const desc = String(it.xProd || '');
-      if (/\b(taxa de servi|servi[cç]o 10|gorjeta|couvert|10\s*%)/i.test(desc)) { taxaNota += val; continue; }
-      const cl = classePC(it.ncm, seg);
-      if (cl) { out.porClasse[cl] = (out.porClasse[cl] || 0) + val; (out.itensClasse[cl] ||= new Map()).set(limparDescricao(desc).nome, (out.itensClasse[cl].get(limparDescricao(desc).nome) || 0) + val); }
+      if (TAXA_RX.test(desc)) { taxaNota += val; continue; }
+      const { cl, ajuste } = classeItem(it.ncm, desc, seg);
+      if (ajuste) { const kk = desc + '|' + it.ncm; const a = ajustes.get(kk) || { desc, ncm: it.ncm, tipo: ajuste, valor: 0 }; a.valor += val; ajustes.set(kk, a); }
+      if (cl) {
+        out.porClasse[cl] = (out.porClasse[cl] || 0) + val;
+        const cf = String(it.cfop || '');
+        (out.porClasseCfop[cl] ||= {})[cf] = (out.porClasseCfop[cl][cf] || 0) + val;
+        (out.itensClasse[cl] ||= new Map()).set(limparDescricao(desc).nome, (out.itensClasse[cl].get(limparDescricao(desc).nome) || 0) + val);
+      }
       out.total += val;
     }
     if (taxaNota) { out.taxa += taxaNota; out.notasTaxa++; }
     out.icms += Math.round((tot.vICMS || 0) * 100);
   }
+  out.bruto = out.total + out.taxa;
+  out.ncmAjustes = [...ajustes.values()].sort((a, b) => b.valor - a.valor);
   return out;
 }
-export function base(sp, { xml = null } = {}) {
+// SPED Fiscal do mesmo período: ICMS a recolher (E110/E116) e receita das saídas por CFOP/CST (C190)
+export function lerFiscalResumo(texto) {
+  const regs = texto.split(/\r?\n/).filter((l) => l.startsWith('|')).map((l) => l.split('|'));
+  const r0 = regs.find((r) => r[1] === '0000');
+  if (!r0 || !regs.some((r) => r[1] === 'E110' || r[1] === 'C190')) throw new Error('Este arquivo não parece um SPED Fiscal (EFD ICMS/IPI).');
+  const out = { cnpj: r0[7], ini: r0[4], fim: r0[5], icmsRecolher: 0, saidas: 0, porCfopCst: {}, cst41: 0, cst60: 0 };
+  const e110 = regs.find((r) => r[1] === 'E110'); if (e110) out.icmsRecolher = c(e110[13]);
+  let doc = null;
+  for (const r of regs) {
+    if (r[1] === 'C100') doc = r;
+    else if (r[1] === 'C190' && doc && doc[2] === '1' && !['02', '03', '04', '05'].includes(doc[6])) {
+      const cfop = r[3]; if (!/^[56]/.test(cfop) || /^[56](20[1-9]|41[0-2]|55[3-6]|90[0-9]|91[0-9]|949)$/.test(cfop)) continue;
+      const cst = String(r[2]).slice(-2); const val = c(r[5]);
+      out.saidas += val; const kk = cfop + '/' + cst; out.porCfopCst[kk] = (out.porCfopCst[kk] || 0) + val;
+      if (cst === '41') out.cst41 += val; if (cst === '60') out.cst60 += val;
+    }
+  }
+  return out;
+}
+// arquivo que já veio tratado: receitas fora da base no F550 (CST 04/06/07...), exclusão no próprio F550 e LC 224 no M220/M620
+function classeDoF550(f, seg) {
+  const t = (f.info || '').toLowerCase();
+  if (/bebida/.test(t)) return 'bebidas_frias';
+  if (/farm|medic|10\.147/.test(t)) return 'monofasico_farma';
+  if (/autope|10\.485/.test(t)) return 'monofasico_auto';
+  if (/aliment|10\.925|10\.865/.test(t)) return 'alimentos_zero';
+  if (f.cstPis === '04') return cadeia(seg).includes('autopecas') ? 'monofasico_auto' : 'monofasico_farma';
+  return f.cfop === '5405' || f.cfop === '6405' ? 'bebidas_frias' : (cadeia(seg).includes('restaurante') ? 'bebidas_frias' : 'alimentos_zero');
+}
+export function base(sp, { xml = null, fiscal = null, seg = '' } = {}) {
   const b = { receita: 0, porCfop: {}, porCst: {}, icmsDestacado: 0, taxaSped: 0, docs: 0, canceladas: 0, pisDecl: 0, cofDecl: 0, cstErrado: 0, c175Soma: { pis: 0, cof: 0 } };
   for (const d of sp.docs) {
     if (!ehSaida(d)) continue;
@@ -87,30 +139,43 @@ export function base(sp, { xml = null } = {}) {
       if (!['01', '02', '04', '05', '06', '07', '08', '09'].includes(x.cst)) b.cstErrado += val;
     }
   }
-  for (const f of sp.f550) { b.receita += f.vRec; b.porCst[f.cstPis] = (b.porCst[f.cstPis] || 0) + f.vRec; b.porCfop[f.cfop || 'outros'] = (b.porCfop[f.cfop || 'outros'] || 0) + f.vRec; }
+  b.f550 = { fora: {}, foraCfop: {}, excl: 0, tratado: false };
+  for (const f of sp.f550) {
+    b.receita += f.vRec; b.porCst[f.cstPis] = (b.porCst[f.cstPis] || 0) + f.vRec; b.porCfop[f.cfop || 'outros'] = (b.porCfop[f.cfop || 'outros'] || 0) + f.vRec;
+    if (['04', '05', '06', '07', '08', '09'].includes(f.cstPis)) { const cl = classeDoF550(f, seg); b.f550.fora[cl] = (b.f550.fora[cl] || 0) + f.vRec; const cf = f.cfop || ''; (b.f550.foraCfop[cl] ||= {})[cf] = (b.f550.foraCfop[cl][cf] || 0) + f.vRec; }
+    else if (['01', '02', '03'].includes(f.cstPis)) b.f550.excl += f.descPis;
+  }
+  b.f550.lc224 = !!((sp.m.M220 || []).length || (sp.m.M620 || []).length);
+  b.f550.tratado = sp.f550.length > 0 && (Object.keys(b.f550.fora).length > 0 || b.f550.excl > 0 || b.f550.lc224);
   b.servicos = 0;
   for (const a of sp.a170) { b.servicos += a.vItem; b.receita += a.vItem; b.porCst[a.cstPis] = (b.porCst[a.cstPis] || 0) + a.vItem; b.porCfop.servicos = (b.porCfop.servicos || 0) + a.vItem; }
   const m210 = sp.m.M210 || [], m610 = sp.m.M610 || [];
   b.pisDecl = m210.reduce((a, x) => a + c(x.r[16] ?? x.r[13]), 0);
   b.cofDecl = m610.reduce((a, x) => a + c(x.r[16] ?? x.r[13]), 0);
   b.m200 = sp.m.M200?.[0]?.r; b.m600 = sp.m.M600?.[0]?.r;
-  b.xml = xml;
+  b.xml = xml; b.fiscal = fiscal;
   return b;
 }
 
 // ------------------------------------------------------------ opções (o que você marca)
 export function opcoesPadrao(sp, b, emp) {
   const resp = emp?.perfil_fiscal?.respostas || {};
+  const tratado = b.f550?.tratado && !b.xml;
+  const temXml = !!(b.xml && b.xml.bruto > 0);
+  const icms = b.fiscal?.icmsRecolher ? 'recolher' : tratado && b.f550.excl ? 'informado' : 'destacado';
   return {
     modo: sp.cumulativo ? 'consolidado' : 'detalhado',
-    icms: 'destacado',
+    icms,
+    icmsValor: tratado && b.f550.excl ? b.f550.excl : (b.fiscal?.icmsRecolher || 0),
     taxa: 'excluir',
     taxaValor: b.xml?.taxa || b.taxaSped || 0,
+    fonteXml: temXml,
     separar: { bebidas_frias: true, monofasico_farma: true, monofasico_auto: true, alimentos_zero: true },
-    manual: { bebidas_frias: 0, monofasico_farma: 0, monofasico_auto: 0, alimentos_zero: 0 },
-    lc224: false,
+    manual: tratado ? { bebidas_frias: 0, monofasico_farma: 0, monofasico_auto: 0, alimentos_zero: 0, ...b.f550.fora } : { bebidas_frias: 0, monofasico_farma: 0, monofasico_auto: 0, alimentos_zero: 0 },
+    lc224: !!b.f550?.lc224 || (String(sp.fim || '').slice(4) >= '2026' && (Object.values(b.xml?.porClasse || {}).some((x) => x > 0) || Object.keys(b.f550?.fora || {}).length > 0)),
     beneficio24: resp.beneficio_24 === 'sim',
     corrigirCst: true,
+    tratado,
   };
 }
 const ALIQ = (cumul) => (cumul ? { pis: 0.65, cof: 3 } : { pis: 1.65, cof: 7.6 });
@@ -118,7 +183,7 @@ const ALIQ = (cumul) => (cumul ? { pis: 0.65, cof: 3 } : { pis: 1.65, cof: 7.6 }
 // calcula tudo com as opções escolhidas (é o "depois" do antes × depois)
 export function calcular(sp, b, P, seg) {
   const a = ALIQ(sp.cumulativo);
-  const receitaBruta = b.receita;
+  const receitaBruta = P.fonteXml && b.xml?.bruto ? b.xml.bruto : b.receita;
   const taxa = P.taxa === 'excluir' ? Math.min(P.taxaValor || 0, receitaBruta) : 0;
   const receita = receitaBruta - taxa;
   // classes que saem da base (por XML ou valor informado)
@@ -133,7 +198,7 @@ export function calcular(sp, b, P, seg) {
   // ICMS a excluir
   const refeicoes = Math.max(0, tributavel - (b.porCfop['5405'] || 0));
   const icmsEfetivo = P.beneficio24 ? Math.round(refeicoes * 0.024) : b.icmsDestacado;
-  const icmsExcl = P.icms === 'destacado' ? Math.round(b.icmsDestacado * (tributavel / (receitaBruta || 1))) : P.icms === 'efetivo' ? Math.round(icmsEfetivo * (tributavel / (receita || 1))) : 0;
+  const icmsExcl = (P.icms === 'recolher' || P.icms === 'informado') ? Math.min(Math.max(0, P.icmsValor || 0), tributavel) : P.icms === 'destacado' ? Math.round(b.icmsDestacado * (tributavel / (receitaBruta || 1))) : P.icms === 'efetivo' ? Math.round(icmsEfetivo * (tributavel / (receita || 1))) : 0;
   const bc = Math.max(0, tributavel - icmsExcl);
   const pis = Math.round(bc * a.pis / 100), cof = Math.round(bc * a.cof / 100);
   // redução linear (LC 224/2025): 10% das alíquotas cheias sobre o que tem alíquota zero/monofásico
@@ -152,7 +217,7 @@ export function analisar(sp, b, emp, seg) {
   if (b.cstErrado > 0) add({ id: 'cst_receita', titulo: 'Receita tributada com CST de "outras operações"', detalhe: `${brl(b.cstErrado)} com CST 49/99 e base zero. Venda de mercadoria é CST 01, salvo monofásico (04) ou alíquota zero (06).`, impacto: Math.round(b.cstErrado * (calc.a.pis + calc.a.cof) / 100), regra: 'comercio.st_nao_cst05', corrige: true });
   if ((b.porCfop['5405'] || 0) > 0 && (b.porCst['99'] || b.porCst['49'] || b.porCst['05'] || b.porCst['07'] || b.porCst['08'])) add({ id: 'st_isento', grav: 'atencao', titulo: 'Vendas com ST de ICMS fora da base', detalhe: `CFOP 5405: ${brl(b.porCfop['5405'])}. ST de ICMS não torna a receita isenta de PIS/COFINS.`, regra: 'comercio.st_nao_cst05', corrige: true });
   const cls = b.xml?.porClasse || {};
-  for (const [k, val] of Object.entries(cls)) if (val > 0) add({ id: 'classe_' + k, grav: 'atencao', titulo: NCM_PC[k].nome + ' sem separação', detalhe: `${brl(val)} identificados pelos NCMs dos XMLs. Sai da base com CST ${NCM_PC[k].cst}.`, impacto: -Math.round(val * (calc.a.pis + calc.a.cof) / 100), regra: k === 'bebidas_frias' ? 'restaurante.bebidas_frias' : k === 'monofasico_farma' ? 'farmacia.monofasico' : k === 'monofasico_auto' ? 'autopecas.monofasico' : 'supermercado.alimentos_zero', corrige: true });
+  for (const [k, val] of Object.entries(cls)) if (val > 0 && Math.abs((b.f550?.fora?.[k] || 0) - val) > 100) add({ id: 'classe_' + k, grav: 'atencao', titulo: NCM_PC[k].nome + ' sem separação', detalhe: `${brl(val)} identificados pelos NCMs dos XMLs. Sai da base com CST ${NCM_PC[k].cst}.`, impacto: -Math.round(val * (calc.a.pis + calc.a.cof) / 100), regra: k === 'bebidas_frias' ? 'restaurante.bebidas_frias' : k === 'monofasico_farma' ? 'farmacia.monofasico' : k === 'monofasico_auto' ? 'autopecas.monofasico' : 'supermercado.alimentos_zero', corrige: true });
   if (!b.xml && cadeia(seg).some((s) => ['restaurante', 'supermercado', 'farmacia', 'autopecas'].includes(s))) add({ id: 'sem_xml', grav: 'sugestao', titulo: 'Sem os XMLs para separar por produto', detalhe: 'Importe os XMLs das notas de saída (NFC-e/NF-e) para o apura separar bebidas frias, monofásicos e alimentos com alíquota zero. Ou informe os valores à mão.', regra: 'restaurante.bebidas_frias' });
   if (b.icmsDestacado > 0) add({ id: 'icms_base', grav: 'atencao', titulo: 'ICMS dentro da base do PIS/COFINS', detalhe: `ICMS destacado nas saídas: ${brl(b.icmsDestacado)}.${P.beneficio24 ? ` No benefício de 2,4% o efetivo seria cerca de ${brl(calc.icmsEfetivo)}.` : ''}`, regra: 'comercio.tema69', corrige: true, escolha: 'icms' });
   const taxa = b.xml?.taxa || b.taxaSped;
@@ -165,6 +230,25 @@ export function analisar(sp, b, emp, seg) {
     if (usoComCred.length) add({ id: 'cred_uso', titulo: 'Crédito de PIS/COFINS em uso e consumo', detalhe: `${usoComCred.length} item(ns) com CFOP de uso e consumo e CST de crédito. Só gera crédito o que for insumo (essencialidade).`, impacto: usoComCred.reduce((a, x) => a + x.vPis + x.vCof, 0), regra: 'industria.pc_insumo', corrige: false });
     const monoCred = sp.c170.filter((x) => !ehSaidaCfop(x.cfop) && /^5[0-6]$/.test(x.cstPis) && classePC(sp.prod?.[x.item]?.ncm, seg)?.startsWith('monofasico'));
     if (monoCred.length) add({ id: 'cred_mono', titulo: 'Crédito na compra de produto monofásico para revenda', detalhe: `${monoCred.length} item(ns). A revenda de monofásico não gera crédito.`, impacto: monoCred.reduce((a, x) => a + x.vPis + x.vCof, 0), regra: 'farmacia.monofasico', corrige: false });
+  }
+  // 1.18.2: arquivo já tratado, SPED Fiscal, descrições x NCM e receita dos XMLs
+  if (P.tratado) {
+    const fora = Object.values(b.f550.fora).reduce((x, y) => x + y, 0);
+    const igual = Math.abs(calc.total - declTot) <= 100;
+    A.unshift({ id: 'ja_tratado', grav: igual ? 'ok' : 'atencao', titulo: igual ? 'Arquivo já tratado · nada a corrigir' : 'Arquivo já tratado, com diferença no cálculo',
+      detalhe: `O F550 já traz ${brl(fora)} fora da base (CST 04/06)${b.f550.excl ? `, exclusão de ${brl(b.f550.excl)} (provável ICMS, Tema 69)` : ''}${b.f550.lc224 ? ' e a redução linear da LC 224/2025 (M220/M620)' : ''}. ${igual ? 'O apura. refez a conta e chegou no mesmo valor declarado.' : `Recalculado: ${brl(calc.total)} · declarado: ${brl(declTot)}.`}`, regra: 'comercio.pc_presumido' });
+  }
+  if (b.fiscal) {
+    const f = b.fiscal;
+    add({ id: 'icms_fiscal', grav: 'atencao', titulo: 'ICMS do mês (SPED Fiscal) fora da base', detalhe: `ICMS a recolher no SPED Fiscal: ${brl(f.icmsRecolher)} (E110/E116). Excluído da base do PIS/COFINS (STF, Tema 69). Se quem tratou usou outro valor, informe abaixo.`, regra: 'comercio.tema69', corrige: true, escolha: 'icms' });
+    if (b.xml?.bruto && Math.abs(b.xml.bruto - f.saidas) > 100) add({ id: 'fiscal_xml', grav: 'atencao', titulo: 'Receita dos XMLs diferente do SPED Fiscal', detalhe: `XMLs: ${brl(b.xml.bruto)} · SPED Fiscal (C190 das saídas): ${brl(f.saidas)}. Confira se faltam XMLs ou notas canceladas.` });
+    if (!b.xml && f.cst41 > 0) add({ id: 'cst41', grav: 'sugestao', titulo: 'Saídas não tributadas (CST 41) no SPED Fiscal', detalhe: `${brl(f.cst41)} em CST 41 — em restaurantes costuma ser a taxa de serviço. Importe os XMLs para o apura. separar a taxa item a item, ou informe o valor da taxa.`, escolha: 'taxaValor' });
+    if (!b.xml && f.cst60 > 0) add({ id: 'cst60', grav: 'sugestao', titulo: 'Saídas com ST (CST 60) no SPED Fiscal', detalhe: `${brl(f.cst60)} com ST de ICMS. Só bebidas frias e monofásicos saem da base do PIS/COFINS; importe os XMLs para separar pelo NCM.` });
+  }
+  if (b.xml?.bruto && !P.tratado && Math.abs(b.xml.bruto - b.receita) > 100 && Math.abs(b.xml.total - b.receita) > 100 && b.receita > 0) add({ id: 'receita_xml', grav: 'atencao', titulo: 'Receita do arquivo diferente da soma dos XMLs', detalhe: `Arquivo: ${brl(b.receita)} · XMLs (${b.xml.notas} notas válidas): ${brl(b.xml.bruto)}. O cálculo usa os XMLs, que trazem cada item.` });
+  if (b.xml?.ncmAjustes?.length) {
+    const com = b.xml.ncmAjustes.filter((x) => x.tipo === 'comida'), beb = b.xml.ncmAjustes.filter((x) => x.tipo === 'bebida');
+    add({ id: 'ncm_desc', grav: 'sugestao', titulo: 'Produtos com NCM que não combina com a descrição', detalhe: [com.length ? `Pratos com NCM de bebida, mantidos tributados: ${com.slice(0, 5).map((x) => `${x.desc} (${x.ncm}, ${brl(x.valor)})`).join('; ')}${com.length > 5 ? '…' : ''}.` : '', beb.length ? `Bebidas frias com NCM errado, separadas pela descrição: ${beb.slice(0, 5).map((x) => `${x.desc} (${x.ncm}, ${brl(x.valor)})`).join('; ')}${beb.length > 5 ? '…' : ''}.` : '', 'Corrija o NCM no cadastro de produtos do PDV.'].filter(Boolean).join(' ') });
   }
   const depois = calc.total;
   return { achados: A, antes: declTot, depois, calc, P };
@@ -190,6 +274,16 @@ function recontar(linhas) {
   const final = [...sem9, ...bloco9, L('9990', String(n990 + 1))];
   final.push(L('9999', String(final.length + 1)));
   return final;
+}
+// divide o valor de uma classe pelos CFOPs de onde veio (XMLs ou F550 já tratado); sobra vai para o maior
+function partesCfop(cl, val, P, b) {
+  const mapa = (!P.manual?.[cl] || P.tratado) && b.xml?.porClasseCfop?.[cl] && !P.tratado ? b.xml.porClasseCfop[cl] : P.tratado ? b.f550?.foraCfop?.[cl] : null;
+  const ents = Object.entries(mapa || {}).filter(([, x]) => x > 0);
+  const soma = ents.reduce((a, [, x]) => a + x, 0);
+  if (!ents.length || !soma) return [['', val]];
+  if (soma === val) return ents.sort((a2, b2) => b2[1] - a2[1]);
+  let resto = val; const out = ents.sort((a2, b2) => b2[1] - a2[1]).map(([cf, x]) => { const p = Math.round(val * x / soma); resto -= p; return [cf, p]; });
+  out[0][1] += resto; return out;
 }
 export function gerar(sp, b, P, seg, { decisoes = {} } = {}) {
   const k = calcular(sp, b, P, seg);
@@ -239,7 +333,10 @@ export function gerar(sp, b, P, seg, { decisoes = {} } = {}) {
     fLinhas.push(L('F001', '0'), L('F010', sp.cnpj));
     const info = 'Ajustado no apura.';
     fLinhas.push(L('F550', v(k.tributavel), '01', v(k.icmsExcl), v(k.bc), aP, v(k.pis), '01', v(k.icmsExcl), v(k.bc), aC, v(k.cof), '65', '', '', info));
-    for (const [cl, val] of Object.entries(k.classes)) { const d = NCM_PC[cl]; fLinhas.push(L('F550', v(val), d.cst, '0,00', '0,00', '0,0000', '0,00', d.cst, '0,00', '0,00', '0,0000', '0,00', '65', '', '', d.nome)); }
+    for (const [cl, val] of Object.entries(k.classes)) {
+      const d = NCM_PC[cl];
+      for (const [cf, vv] of partesCfop(cl, val, P, b)) fLinhas.push(L('F550', v(vv), d.cst, '0,00', '0,00', '0,0000', '0,00', d.cst, '0,00', '0,00', '0,0000', '0,00', '65', cf, '', d.nome));
+    }
     fLinhas.push(L('F990', String(fLinhas.length + 1)));
   }
   // bloco M

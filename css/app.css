@@ -1470,3 +1470,6 @@ b.pn .esctag { white-space: nowrap; }
 /* 1.18.0 Controladoria: módulos em construção */
 .nav a.breve .txt::after { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #E0A12B; margin-left: 6px; vertical-align: 2px; } .nav a.breve:not(.on) { color: var(--mut); }
 .construcao { padding: 34px 38px; max-width: 860px; } .construcao h2 { font-size: 26px; margin: 14px 0 8px; letter-spacing: -.02em; } .construcao ul { margin: 18px 0 16px 20px; line-height: 1.9; color: var(--txt); }
+/* 1.18.2 SPED Contribuições: valores informados e "já tratado" */
+.cxval { display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; font-size: 13px; color: var(--mut); } .cxval .input { width: 160px; text-align: right; }
+.cxa .sev.sok { background: #E7F6EE; color: #1E8A55; } .cxa.ok { border-left-color: #1E8A55; }
