@@ -1,6 +1,6 @@
 // apura. — DP · Integração com a folha: configuração por empresa (sistema, planilha modelo, colunas e vínculos)
 // e a conferência + geração do arquivo a partir do ponto validado ("Integrar ao Domínio").
-import { h, toast, fmtMoeda, fmtCNPJ, compLonga, compBarra } from '../ui.js';
+import { h, toast, fmtMoeda, fmtCNPJ, compLonga, compBarra, confirmar } from '../ui.js';
 import { abrirModal } from './fronteira.js';
 import { baixar } from '../fiscal/xlsx.js';
 import { chaveFunc } from '../fiscal/ponto.js';
@@ -42,6 +42,26 @@ export async function viewIntegracaoFolha({ S, cabecalho }) {
       toast('Modelo lido. Confira as colunas.'); desenha();
     } catch (e) { toast('Não foi possível ler o modelo: ' + e.message); }
   }
+  async function copiarDeOutra() {
+    const outras = (S.empresas || []).filter((e) => e.id !== emp.id);
+    const corpo = h('div', { class: 'ptgr' }, h('div', { class: 'small muted' }, 'Procurando empresas com a integração configurada…'));
+    const fechar = abrirModal('Copiar configuração de outra empresa', [h('p', { class: 'small muted' }, 'Copia o sistema, o layout da planilha e o que vai em cada coluna. Os funcionários e os vínculos não são copiados: cada empresa tem os seus.'), corpo]);
+    const achadas = [];
+    for (const e of outras) { const c = await carregarConfigFolha(store, e.id).catch(() => null); if (configurada(c)) achadas.push({ e, c }); }
+    achadas.sort((a, b) => a.e.razao.localeCompare(b.e.razao));
+    if (!achadas.length) { corpo.replaceChildren(h('div', { class: 'small' }, 'Nenhuma outra empresa tem a integração configurada ainda.')); return; }
+    corpo.replaceChildren(...achadas.map(({ e, c }) => h('div', { class: 'ptgl' }, h('div', null, h('b', null, e.razao + (e.estabelecimento ? ' · ' + e.estabelecimento : '')), h('small', { class: 'muted' }, `CNPJ ${fmtCNPJ(e.cnpj)} · ${nomeSistema(c)} · ${c.modelo.arquivo} · ${c.mapa.filter((x) => x?.campo).length} coluna(s) ligada(s)`)),
+      h('button', { class: 'btn ghost sm', onclick: async () => {
+        if (cfg.modelo && !(await confirmar({ titulo: 'Substituir a configuração desta empresa?', texto: `O layout e as colunas atuais serão trocados pelos de ${e.razao}. Os vínculos dos funcionários desta empresa continuam.`, ok: 'Substituir' }))) return;
+        // só os títulos: as linhas de cima e os funcionários da outra empresa não vêm (nunca mistura empresas)
+        const cab = c.modelo.cab.slice();
+        cfg.sistema = c.sistema; cfg.modelo = { arquivo: `layout copiado de ${e.razao}`, tipo: c.modelo.tipo, sep: c.modelo.sep, iCab: 0, cab, linhas: [cab.slice()], copiadoDe: e.id };
+        cfg.mapa = c.mapa.map((x) => (x?.campo === 'fixo' ? { campo: 'fixo', fixo: '' } : { ...x }));
+        await salvarConfigFolha(store, emp.id, cfg);
+        await store.registrar?.(emp.id, 'dp', 'Configuração da folha copiada', { texto: `de ${e.razao}` }).catch(() => {});
+        fechar(); toast('Configuração copiada. Envie a planilha desta empresa ou digite os códigos dos funcionários.'); desenha();
+      } }, 'Copiar'))));
+  }
   function desenha() {
     const m = cfg.modelo;
     const doModelo = m ? funcionariosDoModelo(m, cfg.mapa) : [];
@@ -60,12 +80,14 @@ export async function viewIntegracaoFolha({ S, cabecalho }) {
       : h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
         h('thead', null, h('tr', null, h('th', null, 'Funcionário no ponto'), h('th', null, `Funcionário no ${nomeSistema(cfg)}`), h('th', null, 'Situação'))),
         h('tbody', null, ...vinc.map((v) => {
-          const sel = h('select', { class: 'input sm2', onchange: async (e) => { if (e.target.value) cfg.vinculos[v.fk] = e.target.value; else delete cfg.vinculos[v.fk]; await salvarConfigFolha(store, emp.id, cfg); desenha(); } },
-            h('option', { value: '' }, '— escolher —'), ...doModelo.map((d) => h('option', { value: d.codigo, selected: v.codigo === d.codigo }, `${d.codigo} · ${d.nome}`)));
+          const grava = async (cod) => { if (cod) cfg.vinculos[v.fk] = cod; else delete cfg.vinculos[v.fk]; await salvarConfigFolha(store, emp.id, cfg); desenha(); };
+          const sel = doModelo.length ? h('select', { class: 'input sm2', onchange: (e) => grava(e.target.value) },
+            h('option', { value: '' }, '— escolher —'), ...doModelo.map((d) => h('option', { value: d.codigo, selected: v.codigo === d.codigo }, `${d.codigo} · ${d.nome}`)))
+            : h('input', { class: 'input sm2', style: { maxWidth: '160px' }, placeholder: 'código no sistema', value: v.codigo || '', onchange: (e) => grava(e.target.value.trim()) });
           const [t, c] = COMO[v.como];
           return h('tr', null, h('td', null, h('b', null, v.nome)), h('td', null, sel), h('td', null, h('span', { class: 'pill ' + c }, t), v.como === 'sugestao' ? h('button', { class: 'btn ghost sm', style: { marginLeft: '6px' }, onclick: async () => { cfg.vinculos[v.fk] = v.codigo; await salvarConfigFolha(store, emp.id, cfg); desenha(); } }, 'Confirmar') : null)); }))));
     raiz.replaceChildren(
-      cabecalho('Integração com a folha', `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)} · liga o ponto validado ao seu sistema de folha`, [h('button', { class: 'btn ' + (m ? 'ghost' : 'primary'), id: 'fo-modelo', onclick: () => inp.click() }, m ? 'Trocar planilha modelo' : 'Enviar planilha modelo')]), inp,
+      cabecalho('Integração com a folha', `${emp.razao} · CNPJ ${fmtCNPJ(emp.cnpj)} · liga o ponto validado ao seu sistema de folha`, [h('button', { class: 'btn ghost', id: 'fo-copiar', onclick: copiarDeOutra }, 'Copiar configuração de outra empresa'), h('button', { class: 'btn ' + (m ? 'ghost' : 'primary'), id: 'fo-modelo', onclick: () => inp.click() }, m ? 'Trocar planilha modelo' : 'Enviar planilha modelo')]), inp,
       h('div', { class: 'nfks' },
         h('div', { class: 'nfk' }, h('small', null, 'Sistema de folha'), h('b', null, nomeSistema(cfg)), h('em', null, 'escolha abaixo')),
         h('div', { class: 'nfk ' + (m ? 'ok' : 'alerta') }, h('small', null, 'Planilha modelo'), h('b', null, m ? 'Enviada' : 'Falta enviar'), h('em', null, m ? m.arquivo : 'Excel ou CSV do sistema')),
@@ -113,7 +135,8 @@ export async function integrarPonto({ S, emp, comp, cons, abrirConfig, aoGerar }
       h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
         h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Funcionário'), ...cols.map(({ i, m }) => h('th', { class: 'r', title: nomeCampo(m.campo) }, cfg.modelo.cab[i])))),
         h('tbody', null, ...vinc.map((v) => { const x = cons.find((c) => c.fk === v.fk);
-          const sel = h('select', { class: 'input sm2', style: { maxWidth: '170px' }, onchange: (e) => { escolhas[v.fk] = e.target.value; desenha(); } }, h('option', { value: '' }, '— sem vínculo —'), ...doModelo.map((d) => h('option', { value: d.codigo, selected: escolhas[v.fk] === d.codigo }, `${d.codigo} · ${d.nome}`)));
+          const sel = doModelo.length ? h('select', { class: 'input sm2', style: { maxWidth: '170px' }, onchange: (e) => { escolhas[v.fk] = e.target.value; desenha(); } }, h('option', { value: '' }, '— sem vínculo —'), ...doModelo.map((d) => h('option', { value: d.codigo, selected: escolhas[v.fk] === d.codigo }, `${d.codigo} · ${d.nome}`)))
+            : h('input', { class: 'input sm2', style: { maxWidth: '130px' }, placeholder: 'código', value: escolhas[v.fk] || '', onchange: (e) => { escolhas[v.fk] = e.target.value.trim(); desenha(); } });
           return h('tr', { class: escolhas[v.fk] ? '' : 'semv' }, h('td', null, sel), h('td', null, h('b', null, v.nome), v.como === 'sugestao' && !escolhas[v.fk] ? h('div', { class: 'small', style: { color: 'var(--amber, #B7791F)' } }, `Sugestão: ${v.codigo} · ${v.nomeModelo}`) : null), ...cols.map(({ m }) => h('td', { class: 'r num' }, mostra(x, m.campo)))); })))),
       ...(sem.length ? [h('div', { class: 'msg warn slim' }, h('b', null, `${sem.length} funcionário(s) do ponto sem código: `), sem.map((v) => v.nome).join(', '), '. Ficam fora do arquivo até você escolher o código.')] : []),
       ...(foraDoPonto.length ? [h('div', { class: 'msg info slim' }, h('b', null, `${foraDoPonto.length} funcionário(s) do modelo sem cartão neste ponto: `), foraDoPonto.slice(0, 12).map((d) => `${d.codigo} · ${d.nome}`).join(', '), foraDoPonto.length > 12 ? '…' : '', '. Saem como estão no modelo.')] : []));
