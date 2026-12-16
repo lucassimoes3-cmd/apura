@@ -5,6 +5,7 @@ import { textoDoPdf } from '../fiscal/leitura.js';
 import { lerSecullum, auditar, caudaDe, chaveFunc, fmtHora, paraMin, dataBr, REGRAS } from '../fiscal/ponto.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { landingModulo, demonstrativo } from './modulo.js';
+import { sugerirSexo } from '../dp/nomes.js';
 import { integrarPonto, integrarVarias, carregarConfigFolha, nomeSistema } from './integracao_folha.js';
 import { abrirModal } from './fronteira.js';
 
@@ -406,9 +407,48 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const pessoas = []; const vistos = new Set();
     for (const c of F.cartoes) { const fk = chaveFunc(c); if (vistos.has(fk)) continue; vistos.add(fk); pessoas.push({ fk, nome: c.nome, cargo: c.funcao }); }
     pessoas.sort((a, b) => a.nome.localeCompare(b.nome));
-    return h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', null, 'Funcionárias'), h('p', { class: 'small muted' }, 'A regra dos domingos vale para as funcionárias. Marque uma vez: o apura. lembra nos próximos meses.'),
-      ...pessoas.map((p) => { const v = cad.funcionarias[p.fk]; return h('div', { class: 'ptmul' }, h('div', null, h('b', null, p.nome), h('small', { class: 'muted' }, p.cargo)),
+    const sel = F.selMul || (F.selMul = new Set());
+    const q = (F.buscaMul || '').trim().toUpperCase();
+    const vis = q ? pessoas.filter((p) => p.nome.toUpperCase().includes(q)) : pessoas;
+    const semMarca = pessoas.filter((p) => cad.funcionarias[p.fk] == null);
+    const lista = h('div');
+    const desenhaLista = () => lista.replaceChildren(...vis.map((p) => { const v = cad.funcionarias[p.fk]; const sug = F.sugestoes?.[p.fk];
+      return h('div', { class: 'ptmul' + (sel.has(p.fk) ? ' sel' : '') },
+        h('label', { class: 'ptmc' }, h('input', { type: 'checkbox', checked: sel.has(p.fk), onchange: (e) => { if (e.target.checked) sel.add(p.fk); else sel.delete(p.fk); contador(); e.target.closest('.ptmul').classList.toggle('sel', e.target.checked); } }),
+          h('div', null, h('b', null, p.nome), h('small', { class: 'muted' }, [p.cargo, sug ? `sugestão: ${sug === 'F' ? 'mulher' : 'homem'}` : ''].filter(Boolean).join(' · ')))),
         h('div', { class: 'seg' }, h('button', { type: 'button', class: v === true ? 'on' : '', onclick: () => marca(p.fk, true) }, 'Mulher · recebe domingos'), h('button', { type: 'button', class: v === false ? 'on' : '', onclick: () => marca(p.fk, false) }, 'Homem · não recebe domingos'))); }));
+    const cont = h('b', { id: 'pt-mul-cont' });
+    const contador = () => { cont.textContent = `${sel.size} selecionado(s)`; };
+    const selecionar = (l) => { sel.clear(); l.forEach((p) => sel.add(p.fk)); contador(); desenhaLista(); };
+    const sugerir = () => {
+      F.sugestoes = {}; sel.clear(); let f = 0; let m = 0; let n = 0;
+      for (const p of pessoas.filter((x) => cad.funcionarias[x.fk] == null)) { const s2 = sugerirSexo(p.nome); if (s2) F.sugestoes[p.fk] = s2; if (s2 === 'F') { sel.add(p.fk); f++; } else if (s2 === 'M') m++; else n++; }
+      contador(); desenhaLista();
+      toast(`Sugestão: ${f} mulher(es) pré-selecionada(s), ${m} homem(ns), ${n} sem sugestão. Confira e clique em “Marcar selecionados”.`);
+    };
+    contador(); desenhaLista();
+    return h('div', { class: 'card', style: { marginTop: '14px' } },
+      h('div', { class: 'ptbh' }, h('div', null, h('h3', null, 'Funcionárias'), h('p', { class: 'small muted', style: { margin: '2px 0 0' } }, `A regra dos domingos vale para as funcionárias. Marque uma vez: o apura. lembra nos próximos meses. ${semMarca.length ? semMarca.length + ' sem marcação.' : 'Todos marcados.'}`)),
+        h('input', { class: 'input', placeholder: 'Buscar pelo nome', value: F.buscaMul || '', style: { maxWidth: '240px' }, oninput: (e) => { F.buscaMul = e.target.value; const k3 = e.target.selectionStart; desenha().then(() => { const el = document.querySelector('#pt-mul-busca'); el?.focus(); el?.setSelectionRange(k3, k3); }); }, id: 'pt-mul-busca' })),
+      h('div', { class: 'ptlote' },
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'pt-mul-todos', onclick: () => selecionar(vis) }, 'Selecionar todos'),
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'pt-mul-sem', onclick: () => selecionar(semMarca) }, 'Selecionar sem marcação'),
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'pt-mul-sug', onclick: sugerir }, 'Sugerir pelo nome'),
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => selecionar([]) }, 'Limpar'),
+        h('span', { style: { flex: 1 } }), cont,
+        h('button', { type: 'button', class: 'btn primary sm', id: 'pt-mul-lote-f', onclick: () => marcaLote([...sel], true) }, 'Marcar selecionados: Mulher'),
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'pt-mul-lote-m', onclick: () => marcaLote([...sel], false) }, 'Marcar selecionados: Homem')),
+      lista);
+  }
+  async function marcaLote(fks, v) {
+    if (!fks.length) { toast('Selecione pelo menos uma pessoa.'); return; }
+    await carregarCadastro();
+    for (const fk of fks) cad.funcionarias[fk] = v;
+    await salvarCadastro();
+    for (const fc of cad.func.filter((f) => f.cpf && fks.includes('cpf:' + f.cpf))) { fc.funcionaria = v; await store.salvarFuncionario(fc).catch(() => {}); }
+    F.selMul = new Set(); F.sugestoes = {};
+    await store.registrar?.(emp.id, 'ponto', 'Marcação em lote da regra dos domingos', { texto: `${fks.length} pessoa(s) como ${v ? 'mulher' : 'homem'}` }).catch(() => {});
+    await reprocessar(true); toast(`${fks.length} pessoa(s) marcada(s) como ${v ? 'mulher (recebe domingos)' : 'homem'}.`);
   }
   // ---------------------------------------------------------------- liberar e Excel
   async function liberar() {

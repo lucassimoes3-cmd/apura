@@ -7,6 +7,7 @@ import { dataBr, hojeIso, addDias, diasEntre } from '../dp/datas.js';
 import { lerPlanilha, dataPlanilha, numPlanilha } from '../dp/planilha.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { chaveFunc } from '../fiscal/ponto.js';
+import { sugerirSexo } from '../dp/nomes.js';
 
 const dig = (s) => String(s || '').replace(/\D/g, '');
 const fmtCPF = (c) => { const d = dig(c); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : c || '—'; };
@@ -60,13 +61,38 @@ export async function viewFuncionarios({ S, cabecalho }) {
   }
   function telaAtivos(l, sit) {
     if (!l.length) return h('div', { class: 'card allok', style: { marginTop: '14px' } }, lista.length ? 'Nenhum funcionário encontrado.' : 'Nenhum funcionário cadastrado. Cadastre, importe dos cartões do Ponto ou de uma planilha.');
-    return h('div', { class: 'tcard nftab', style: { marginTop: '12px' } }, h('table', { class: 'tbl res' },
-      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Admissão'), h('th', { class: 'r' }, 'Salário'), h('th', null, 'Férias'), h('th', null, 'Iniciar até'), h('th', null, 'Situação'), h('th'))),
-      h('tbody', null, ...l.map((f) => { const s = sit.get(f.id); const p = s.periodo;
-        return h('tr', { class: 'clic', onclick: () => ficha(f) }, h('td', null, h('b', null, f.nome), h('div', { class: 'small muted' }, [f.cargo, fmtCPF(f.cpf)].filter(Boolean).join(' · '))),
-          h('td', { class: 'num' }, f.admissao ? dataBr(f.admissao) : h('span', { class: 'pill amber' }, 'Informar')), h('td', { class: 'r num' }, f.salario ? fmtMoeda(f.salario) : '—'),
+    const sel = F.sel || (F.sel = new Set());
+    const cont = h('b', { id: 'fu-cont' }, `${sel.size} selecionado(s)`);
+    const conta = () => { cont.textContent = `${sel.size} selecionado(s)`; };
+    const marcar = (lst) => { sel.clear(); lst.forEach((f) => sel.add(f.id)); desenha(); };
+    const sugerir = () => { F.sug = {}; sel.clear(); let fm = 0; let m = 0; let n = 0;
+      for (const f of l.filter((x) => x.funcionaria == null)) { const s2 = sugerirSexo(f.nome); if (s2) F.sug[f.id] = s2; if (s2 === 'F') { sel.add(f.id); fm++; } else if (s2 === 'M') m++; else n++; }
+      desenha(); toast(`Sugestão: ${fm} mulher(es) pré-selecionada(s), ${m} homem(ns), ${n} sem sugestão. Confira e clique em “Marcar selecionados”.`); };
+    const lote = async (v) => {
+      const ids = [...sel]; if (!ids.length) { toast('Selecione pelo menos um funcionário.'); return; }
+      for (const f of lista.filter((x) => ids.includes(x.id))) await store.salvarFuncionario({ ...f, funcionaria: v }).catch((e) => toast(e.message));
+      await store.registrar?.(emp.id, 'dp', 'Marcação em lote da regra dos domingos', { texto: `${ids.length} funcionário(s) como ${v ? 'mulher' : 'homem'}` }).catch(() => {});
+      F.sel = new Set(); F.sug = {}; await carregar(); desenha(); toast(`${ids.length} funcionário(s) marcado(s) como ${v ? 'mulher (recebe domingos)' : 'homem'}. Vale para o ponto de todos os meses.`);
+    };
+    const dom = (f) => h('span', { class: 'pill ' + (f.funcionaria === true ? 'green' : f.funcionaria === false ? 'gray' : 'amber') }, f.funcionaria === true ? 'Mulher' : f.funcionaria === false ? 'Homem' : 'A marcar');
+    return h('div', null,
+      h('div', { class: 'ptlote' },
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'fu-sel-todos', onclick: () => marcar(l) }, 'Selecionar todos'),
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'fu-sel-sem', onclick: () => marcar(l.filter((f) => f.funcionaria == null)) }, 'Selecionar sem marcação'),
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'fu-sug', onclick: sugerir }, 'Sugerir pelo nome'),
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => marcar([]) }, 'Limpar'),
+        h('span', { style: { flex: 1 } }), cont,
+        h('button', { type: 'button', class: 'btn primary sm', id: 'fu-lote-f', onclick: () => lote(true) }, 'Marcar selecionados: Mulher'),
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'fu-lote-m', onclick: () => lote(false) }, 'Marcar selecionados: Homem')),
+      h('div', { class: 'tcard nftab', style: { marginTop: '8px' } }, h('table', { class: 'tbl res' },
+      h('thead', null, h('tr', null, h('th', { style: { width: '34px' } }), h('th', null, 'Funcionário'), h('th', null, 'Admissão'), h('th', { class: 'r' }, 'Salário'), h('th', null, 'Domingos'), h('th', null, 'Férias'), h('th', null, 'Iniciar até'), h('th', null, 'Situação'), h('th'))),
+      h('tbody', null, ...l.map((f) => { const s = sit.get(f.id); const p = s.periodo; const sug = F.sug?.[f.id];
+        return h('tr', { class: 'clic' + (sel.has(f.id) ? ' selr' : ''), onclick: () => ficha(f) },
+          h('td', { onclick: (e) => e.stopPropagation() }, h('input', { type: 'checkbox', checked: sel.has(f.id), onchange: (e) => { if (e.target.checked) sel.add(f.id); else sel.delete(f.id); e.target.closest('tr').classList.toggle('selr', e.target.checked); conta(); } })),
+          h('td', null, h('b', null, f.nome), h('div', { class: 'small muted' }, [f.cargo, fmtCPF(f.cpf), sug ? `sugestão: ${sug === 'F' ? 'mulher' : 'homem'}` : ''].filter(Boolean).join(' · '))),
+          h('td', { class: 'num' }, f.admissao ? dataBr(f.admissao) : h('span', { class: 'pill amber' }, 'Informar')), h('td', { class: 'r num' }, f.salario ? fmtMoeda(f.salario) : '—'), h('td', null, dom(f)),
           h('td', null, f.admissao ? pill(s.status) : '—'), h('td', { class: 'num' }, p?.limiteInicio ? dataBr(p.limiteInicio) : p?.status === 'aquisicao' ? `aquisição ${p.avos}/12` : '—'),
-          h('td', null, h('span', { class: 'pill ' + SIT[f.situacao || 'ativo'][1] }, SIT[f.situacao || 'ativo'][0])), h('td', { class: 'r' }, h('span', { class: 'small', style: { color: 'var(--b-d)' } }, 'Abrir ›'))); }))));
+          h('td', null, h('span', { class: 'pill ' + SIT[f.situacao || 'ativo'][1] }, SIT[f.situacao || 'ativo'][0])), h('td', { class: 'r' }, h('span', { class: 'small', style: { color: 'var(--b-d)' } }, 'Abrir ›'))); })))));
   }
   function telaFerias(l) {
     const linhas = [];

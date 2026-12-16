@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.16.2';
+export const VERSAO = '1.16.3';
 export const NOVIDADES = [
+  { versao: '1.16.3', data: '2026-12-15', itens: [
+    'Ponto e Funcionários: marcação em lote da regra dos domingos — selecionar todos, só os sem marcação ou um a um, e marcar Mulher ou Homem de uma vez',
+    'Sugestão pelo primeiro nome: pré-seleciona as mulheres para conferência (nomes usados pelos dois ficam sem sugestão); nada é gravado antes de clicar em marcar',
+    'Funcionárias do ponto: busca pelo nome; cadastro de Funcionários: coluna “Domingos” (Mulher, Homem ou A marcar)',
+  ] },
   { versao: '1.16.2', data: '2026-12-15', itens: [
     'Integração folha: lê e gera Excel 97-2003 (.xls), o formato do Domínio; o arquivo sai no mesmo layout da “Relação de valores para folha de pagamento”',
     'Modelo do Domínio: títulos em duas linhas (nome + código da rubrica), linhas “S” e TOTAL reconhecidas (o TOTAL é recalculado), funcionário novo entra antes do “S”, competência do cabeçalho atualizada',

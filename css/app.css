@@ -1417,3 +1417,7 @@ table.dad td { white-space: nowrap; } table.dad td:first-child { white-space: no
 .rstab td.r, .rstab th.r { white-space: nowrap; }
 .ptedit { max-height: 46vh; overflow: auto; } .ptedit .input.sm2 { padding: 5px 8px; font-size: 13px; min-width: 0; } .ptedit td { padding: 5px 8px; } .ptedit tr.editado td { background: #EEF3FF; }
 .tbl tr.semv td { background: #FFF8EC; }
+.ptlote { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 4px; padding: 10px 12px; background: var(--bg2, #F7F8FA); border-radius: 10px; }
+.ptmc { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; min-width: 0; } .ptmc input { width: 16px; height: 16px; }
+.ptmul.sel { background: #F3F5FF; }
+.tbl tr.selr td { background: #F3F5FF; }
