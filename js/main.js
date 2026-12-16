@@ -431,7 +431,7 @@ const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, folha: { ic: 'link', nome: 'Integração folha' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
-  custo: { ic: 'doc', nome: 'Custo do produto', titulo: 'Composição de custo do produto', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
+  custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
 const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k)))));
@@ -1145,7 +1145,15 @@ async function desenhaView() {
 }
 // Controladoria: módulos em construção (Custos e Resultado)
 const CONSTRUCAO = {
-  custo: ['Quanto custa, de verdade, o seu produto', 'Ficha técnica de cada produto com o custo real das compras (frete, ICMS, ST e crédito), mão de obra direta, custos indiretos rateados e perdas.', ['Insumos e embalagens com a quantidade usada por unidade', 'Custo de cada insumo puxado do custo real das compras', 'Mão de obra direta: tempo por unidade × custo da hora', 'Custos indiretos (energia, aluguel, manutenção, depreciação) rateados pela produção', 'Custo unitário final enviado para a Formação do preço de venda', 'Alerta quando um insumo sobe e muda o custo do produto']],
+  custo: ['Quanto custou e quanto lucrou cada venda', 'Informe a venda e o apura. mostra o custo real do produto vendido, os impostos, as despesas da venda, a margem de contribuição e o lucro líquido.', [
+    'Venda: produto, quantidade, valor, data, canal (balcão, delivery, marketplace) e forma de pagamento — digitada, por planilha ou pelos XMLs das NF-e de saída',
+    'Custo do produto automático — revenda: custo real médio das compras (frete, ICMS, ST e crédito); fabricação: ficha técnica com insumos, embalagem, mão de obra direta, custos indiretos e perdas',
+    'Impostos sobre a venda pelo regime da empresa: Simples (alíquota efetiva do anexo) ou Presumido/Real (ICMS, PIS, COFINS, IPI, ST e DIFAL)',
+    'Despesas variáveis: comissão, taxa do cartão, Pix ou marketplace, frete de entrega, embalagem e devoluções',
+    'Margem de contribuição em R$ e % e lucro líquido depois das despesas fixas rateadas (aluguel, folha administrativa, contas do mês)',
+    'Preço mínimo sem prejuízo e preço sugerido para a margem desejada (markup)',
+    'Alerta de venda no prejuízo ou abaixo da margem meta',
+    'Relatórios: lucro por produto, por canal e por cliente, curva ABC e demonstrativo em PDF e Excel']],
   margem: ['O que dá e o que tira lucro', 'Margem de contribuição de cada produto, com o custo da composição e o preço praticado.', ['Margem por produto e por linha', 'Produtos que vendem abaixo do custo', 'Ranking de contribuição para o resultado']],
   equilibrio: ['Quanto precisa vender para pagar as contas', 'Ponto de equilíbrio do mês a partir dos custos fixos e da margem média.', ['Ponto de equilíbrio em reais e em unidades', 'Margem de segurança do mês', 'Simulação de cenários']],
   dre: ['O resultado do mês, sem esperar o balanço', 'DRE gerencial com receitas, impostos, custos e despesas.', ['Receita, impostos e custos do mês', 'Comparação com o mês anterior', 'Resultado por empresa do grupo']],

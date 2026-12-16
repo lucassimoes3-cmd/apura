@@ -1,6 +1,9 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.18.0';
+export const VERSAO = '1.18.1';
 export const NOVIDADES = [
+  { versao: '1.18.1', data: '2026-12-16', itens: [
+    'Controladoria · Custos: o módulo em construção passa a ser “Custo e lucro da venda” — custo real do produto vendido, impostos da venda, despesas variáveis, margem de contribuição e lucro líquido de cada venda',
+  ] },
   { versao: '1.18.0', data: '2026-12-16', itens: [
     'O departamento Compras agora se chama Controladoria — Compras, custos e resultado',
     'Menu da Controladoria em três grupos: Compras (Simulador de compra, Histórico de preços e Preço de venda, disponíveis), Custos e Resultado',
