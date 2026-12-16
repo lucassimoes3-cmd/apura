@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.17.1';
+export const VERSAO = '1.17.2';
 export const NOVIDADES = [
+  { versao: '1.17.2', data: '2026-12-16', itens: [
+    'NFS-e: todas as retenções entram no agregado, de qualquer valor (sem dispensa por nota) — IRRF 1708, PIS/COFINS/CSLL 5952 (Contribuições Sociais – Retidas), INSS 1162 e ISS; vale para guias, demonstrativo, REINF e painel',
+    'Impostos do mês: recalcula direto das notas de cada estabelecimento (também nas competências concluídas antes), avisa “NFS-e não feita” ou “em andamento” por estabelecimento e informa DARF abaixo de R$ 10,00 (recolhe com o mês seguinte, Lei 9.430/1996, art. 68)',
+  ] },
   { versao: '1.17.1', data: '2026-12-16', itens: [
     'Visão “Geral”: mostra todas as empresas de todos os escritórios (com o nome do escritório ao lado); cada escritório continua mostrando só as suas',
   ] },

@@ -118,8 +118,7 @@ export function alertas(x, ctx) {
   if (ctx.comp && x.competencia && x.competencia.slice(0, 7) !== ctx.comp)
     A.push({ nivel: 'atencao', titulo: 'Competência diferente', texto: `A competência da nota é ${x.competencia.slice(5, 7)}/${x.competencia.slice(0, 4)}. Os tributos (e as retenções) seguem a competência informada.`, base: 'Data de competência da NFS-e' });
   const csrf = csrfDe(x);
-  if (csrf > 0 && csrf <= 10) A.push({ nivel: 'atencao', titulo: 'Retenção de PIS/COFINS/CSLL até R$ 10,00', texto: `Foram retidos ${fmt(csrf)}. Retenção igual ou inferior a R$ 10,00 é dispensada.`, base: 'Lei 10.833/2003, art. 31, §3º' });
-  if (x.irrf > 0 && x.irrf <= 10) A.push({ nivel: 'atencao', titulo: 'IRRF até R$ 10,00', texto: `IRRF de ${fmt(x.irrf)}: valor igual ou inferior a R$ 10,00 é dispensado de recolhimento.`, base: 'Lei 9.430/1996, art. 67' });
+  // valores pequenos entram no agregado do mês (todas as notas); só o DARF total abaixo de R$ 10,00 é recolhido com o mês seguinte
   if (tomada && (OBRA.has(x.subitem) || CESSAO_MO.has(x.subitem)) && !x.inss && x.prest.sn !== 'MEI')
     A.push({ nivel: 'atencao', titulo: 'INSS de 11%', texto: `Serviço ${OBRA.has(x.subitem) ? 'de obra/construção' : 'com cessão de mão de obra'} sem retenção de INSS informada. Verifique a retenção de 11% (${fmt(r2(x.vServ * 0.11))}).`, base: 'Lei 8.212/1991, art. 31' });
   if (tomada && RET_CSRF.has(x.subitem) && !csrf && x.prest.sn === 'Não optante' && x.vServ * 0.0465 > 10)
@@ -137,10 +136,10 @@ export function resumoGuias(notas, tipo) {
   const iss = new Map();
   let csrf = 0, irrf = 0, inss = 0;
   for (const x of notas) {
-    const mun = titulo(x.locIncid.nome);
+    const mun = titulo(x.locIncid?.nome);
     if (tipo === 'tomada') { if (x.issRetido && x.vISS) iss.set(mun, r2((iss.get(mun) || 0) + x.vISS)); }
     else if (!x.issRetido && x.vISS) iss.set(mun, r2((iss.get(mun) || 0) + x.vISS));
-    const c = csrfDe(x); if (c > 10) csrf += c; if (x.irrf > 10) irrf += x.irrf; inss += x.inss;
+    csrf += csrfDe(x); irrf += x.irrf || 0; inss += x.inss || 0; // todas as notas, de qualquer valor
   }
   return { iss: [...iss.entries()].map(([mun, v]) => ({ mun, v })), csrf: r2(csrf), irrf: r2(irrf), inss: r2(inss) };
 }

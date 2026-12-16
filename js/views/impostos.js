@@ -4,7 +4,7 @@ import { h, icon, toast, fmtMoeda, fmtCNPJ, compLonga } from '../ui.js';
 import { abrirModal } from './fronteira.js';
 import { aPagarGuia } from '../painel.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
-import { csrfDe, normalizarRetencoes } from '../fiscal/nfse.js';
+import { csrfDe, normalizarRetencoes, resumoGuias } from '../fiscal/nfse.js';
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const FEDERAIS = ['1708', '5952', '1162'];
@@ -16,14 +16,21 @@ const estab = (e) => (e.estabelecimento ? e.estabelecimento : /0001\d\d$/.test(e
 const ehMatriz = (e) => e.cnpj.slice(8, 12) === '0001';
 
 /** valores do mês por empresa: { empId: { codigo: {valor, fonte, desc, venc, paga} } } */
-export function valoresDoMes(D, comp) {
+export function valoresDoMes(D, comp, nfse = null) {
   const out = new Map();
   const put = (id, cod, v, extra = {}) => { if (!(v > 0.004)) return; const m = out.get(id) || {}; const a = m[cod] || { valor: 0, fontes: [] }; a.valor = r2(a.valor + v); Object.assign(a, extra, { fontes: [...a.fontes, extra.fonte].filter(Boolean) }); m[cod] = a; out.set(id, m); };
   for (const a of D.res || []) {
     if (String(a.competencia).slice(0, 7) !== comp) continue;
     const R = a.resultado || {};
-    if (a.modulo === 'nfse') { put(a.empresa_id, '1708', R.irrf, { fonte: 'nfse' }); put(a.empresa_id, '5952', R.csrf, { fonte: 'nfse' }); put(a.empresa_id, '1162', R.inss, { fonte: 'nfse' }); put(a.empresa_id, 'ISS', R.issRetido, { fonte: 'nfse' }); }
+    if (a.modulo === 'nfse' && !nfse) { put(a.empresa_id, '1708', R.irrf, { fonte: 'nfse' }); put(a.empresa_id, '5952', R.csrf, { fonte: 'nfse' }); put(a.empresa_id, '1162', R.inss, { fonte: 'nfse' }); put(a.empresa_id, 'ISS', R.issRetido, { fonte: 'nfse' }); }
     if (a.modulo === 'sped' && R.sped && a.status === 'concluida') put(a.empresa_id, '1101', (R.sped.recolher || 0) / 100, { fonte: 'sped' });
+  }
+  // NFS-e recalculada direto das notas tomadas (todas, de qualquer valor), com a regra atual
+  if (nfse) for (const a of nfse) {
+    const tom = (a.dados?.notas || []).map((x) => normalizarRetencoes({ ...x })).filter((x) => x.tipo === 'tomada');
+    const R = resumoGuias(tom, 'tomada');
+    put(a.empresa_id, '1708', R.irrf, { fonte: 'nfse' }); put(a.empresa_id, '5952', R.csrf, { fonte: 'nfse' }); put(a.empresa_id, '1162', R.inss, { fonte: 'nfse' });
+    put(a.empresa_id, 'ISS', r2(R.iss.reduce((t, i) => t + i.v, 0)), { fonte: 'nfse' });
   }
   for (const g of D.guias || []) {
     if (String(g.competencia).slice(0, 7) !== comp || g.semFatura) continue;
@@ -55,8 +62,12 @@ export function lerDctf(txt) {
 
 export function blocoImpostos({ S, D, abrirEmpresa }) {
   const comp = S.comp;
-  const vals = valoresDoMes(D, comp);
-  const grupos = gruposDeEmpresas(D.emps).filter((g) => g.ests.some((e) => vals.has(e.id)));
+  let vals = valoresDoMes(D, comp);
+  let nfseRegs = null; // null = ainda carregando
+  const todosGrupos = gruposDeEmpresas(D.emps);
+  let grupos = todosGrupos.filter((g) => g.ests.some((e) => vals.has(e.id)));
+  const nfseOk = (e) => !nfseRegs || nfseRegs.some((a) => a.empresa_id === e.id && a.status === 'concluida');
+  const nfseAndamento = (e) => !!nfseRegs && nfseRegs.some((a) => a.empresa_id === e.id && a.status !== 'concluida' && (a.dados?.notas || []).length);
   let filtro = 'todos'; const abertos = new Set(JSON.parse(sessionStorage.getItem('apura.impAbertos') || '[]'));
   const dctf = (() => { try { return JSON.parse(localStorage.getItem('apura.dctf.' + comp) || '{}'); } catch { return {}; } })();
   const guardaDctf = () => { try { localStorage.setItem('apura.dctf.' + comp, JSON.stringify(dctf)); } catch { /* */ } };
@@ -101,13 +112,19 @@ export function blocoImpostos({ S, D, abrirEmpresa }) {
       return h('td', { class: 'r num' }, h('a', { class: 'impv', onclick: (ev) => { ev.stopPropagation(); detalhe(g, e, c); } }, fmtMoeda(x.valor)), x.venc ? h('div', { class: 'small ' + (x.paga ? 'ok' : 'muted') }, x.paga ? 'paga' : `vence ${x.venc.slice(8, 10)}/${x.venc.slice(5, 7)}`) : null); };
     const fedRow = temFed && filtro !== 'iss' && filtro !== 'icms';
     const tab = h('div', { class: 'tcard nftab impt' }, h('table', { class: 'tbl res' },
-      h('thead', null, h('tr', null, h('th', null, 'Receita'), ...g.ests.map((e) => h('th', { class: 'r' }, h('a', { onclick: () => abrirEmpresa(e.id), title: 'Abrir ' + estab(e) }, estab(e)), h('div', { class: 'small muted' }, fmtCNPJ(e.cnpj).slice(11)))), ...(varios ? [h('th', { class: 'r tg' }, 'Total do grupo')] : []), h('th', { class: 'r' }, 'DCTFWeb'))),
+      h('thead', null, h('tr', null, h('th', null, 'Receita'), ...g.ests.map((e) => h('th', { class: 'r' }, h('a', { onclick: () => abrirEmpresa(e.id), title: 'Abrir ' + estab(e) }, estab(e)), h('div', { class: 'small muted' }, fmtCNPJ(e.cnpj).slice(11)), !nfseOk(e) ? h('div', { class: 'impnc' + (nfseAndamento(e) ? ' and' : '') }, nfseAndamento(e) ? 'NFS-e em andamento' : 'NFS-e não concluída') : null)), ...(varios ? [h('th', { class: 'r tg' }, 'Total do grupo')] : []), h('th', { class: 'r' }, 'DCTFWeb'))),
       h('tbody', null, ...cods.map((c) => h('tr', null, h('td', null, h('b', null, FEDERAIS.includes(c) || /^\d{4}$/.test(c) ? c : ''), ' ', nomeRec(c, vals.get(g.ests.find((e) => vals.get(e.id)?.[c])?.id)?.[c]?.desc)),
         ...g.ests.map((e) => cel(e, c)), ...(varios ? [h('td', { class: 'r num tg' }, h('b', null, fmtMoeda(totG(g, c))))] : []),
         h('td', { class: 'r num' }, dctf[g.k] && FEDERAIS.includes(c) ? h('span', null, fmtMoeda(dctf[g.k][c] || 0), ' ', selo(g, c)) : '—')))),
       fedRow ? h('tfoot', null, h('tr', null, h('td', null, h('b', null, 'Retenções federais')), ...g.ests.map((e) => h('td', { class: 'r num' }, h('b', null, fmtMoeda(fed(g, e))))), ...(varios ? [h('td', { class: 'r num tg' }, h('b', null, fmtMoeda(fed(g))))] : []), h('td', { class: 'r num' }, dctf[g.k] ? h('b', null, fmtMoeda(r2(FEDERAIS.reduce((s, c) => s + (dctf[g.k][c] || 0), 0)))) : '—'))) : null));
     const extras = dctf[g.k] ? Object.entries(dctf[g.k]).filter(([c]) => !FEDERAIS.includes(c)) : [];
-    return h('div', { class: 'impgrp ab' }, cab, tab, extras.length ? h('div', { class: 'small muted', style: { padding: '6px 14px 12px' } }, 'Só na DCTFWeb (folha e outros, não apurados no apura.): ', extras.map(([c, x]) => `${c} ${fmtMoeda(x)}`).join(' · ')) : null);
+    const pequenos = ['1708', '5952'].filter((c) => cods.includes(c) && totG(g, c) > 0 && totG(g, c) < 10);
+    const semNfse = g.ests.filter((e) => !nfseOk(e));
+    return h('div', { class: 'impgrp ab' }, cab, tab,
+      semNfse.filter((e) => !nfseAndamento(e)).length ? h('div', { class: 'impav' }, h('b', null, 'Atenção: '), `NFS-e de ${compLonga(comp)} não feita em ${semNfse.filter((e) => !nfseAndamento(e)).map(estab).join(', ')}: as retenções ainda não entram no total do grupo.`) : null,
+      semNfse.filter(nfseAndamento).length ? h('div', { class: 'impav' }, h('b', null, 'Atenção: '), `NFS-e de ${compLonga(comp)} em andamento em ${semNfse.filter(nfseAndamento).map(estab).join(', ')}: os valores são das notas já importadas e podem mudar até a conclusão.`) : null,
+      pequenos.length ? h('div', { class: 'impav info' }, `${pequenos.map((c) => `${c}: ${fmtMoeda(totG(g, c))}`).join(' · ')} — DARF abaixo de R$ 10,00 não é recolhido sozinho: soma com o mês seguinte até chegar a R$ 10,00 (Lei 9.430/1996, art. 68). O valor continua declarado no mês.`) : null,
+      extras.length ? h('div', { class: 'small muted', style: { padding: '6px 14px 12px' } }, 'Só na DCTFWeb (folha e outros, não apurados no apura.): ', extras.map(([c, x]) => `${c} ${fmtMoeda(x)}`).join(' · ')) : null);
   }
   async function detalhe(g, e, c) {
     const x = vals.get(e.id)?.[c];
@@ -124,7 +141,6 @@ export function blocoImpostos({ S, D, abrirEmpresa }) {
         h('thead', null, h('tr', null, h('th', null, 'Nota'), h('th', null, 'Prestador'), h('th', { class: 'r' }, 'Serviço'), h('th', { class: 'r' }, 'Retido'))),
         h('tbody', null, ...l.map((n) => h('tr', null, h('td', { class: 'num' }, n.numero || '—'), h('td', null, h('b', null, n.prest?.nome || '—'), h('div', { class: 'small muted' }, n.prest?.cnpj ? fmtCNPJ(n.prest.cnpj) : '')), h('td', { class: 'r num' }, fmtMoeda(n.vServ || 0)), h('td', { class: 'r num' }, fmtMoeda(val(n)))))),
         h('tfoot', null, h('tr', null, h('td', { colspan: 3 }, h('b', null, `${l.length} nota(s)`)), h('td', { class: 'r num' }, h('b', null, fmtMoeda(soma))))))),
-      Math.abs(soma - x.valor) >= 0.01 ? h('p', { class: 'small muted' }, `O valor da guia (${fmtMoeda(x.valor)}) segue a regra de dispensa de retenções até R$ 10,00 por nota.`) : null,
     ], [['Abrir a NFS-e', () => { S.comp = comp; abrirEmpresa(e.id, 'nfse'); }]], true);
   }
   function conferirDctf() {
@@ -152,5 +168,9 @@ export function blocoImpostos({ S, D, abrirEmpresa }) {
     baixar(gerarXlsx([{ nome: 'Impostos', titulo: `Impostos de ${compLonga(comp)} · por estabelecimento e total do grupo`, colunas: [{ titulo: 'Empresa', largura: 36 }, { titulo: 'Estabelecimento', largura: 18 }, { titulo: 'CNPJ', largura: 20 }, { titulo: 'Código', largura: 8 }, { titulo: 'Tributo', largura: 26 }, { titulo: 'Valor', tipo: 'moeda', largura: 14 }, { titulo: 'Vencimento', largura: 12 }, { titulo: 'Situação', largura: 10 }, { titulo: 'DCTFWeb', largura: 22 }], linhas: lin }], 'apura.'), `Impostos ${compLonga(comp).replace('/', '-')}.xlsx`);
   }
   desenha();
+  S.store.nfseDoMes?.(D.emps.map((e) => e.id), comp + '-01').then((l) => {
+    nfseRegs = l || []; vals = valoresDoMes(D, comp, nfseRegs);
+    grupos = todosGrupos.filter((g) => g.ests.some((e) => vals.has(e.id))); desenha();
+  }).catch(() => {});
   return box;
 }

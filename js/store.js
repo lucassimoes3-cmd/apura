@@ -256,6 +256,8 @@ export class SupabaseStore {
     if (de) q = q.gte('competencia', de);
     const { data, error } = await q; if (error) return []; return data;
   }
+  // ---- 1.17.2: NFS-e do mês com as notas (painel de impostos recalcula direto das notas)
+  async nfseDoMes(ids, comp) { const l = [].concat(ids); if (!l.length) return []; return ok(await this.sb.from('apuracoes').select('id,empresa_id,status,competencia,dados').in('empresa_id', l).eq('competencia', comp).eq('dados->>modulo', 'nfse')); }
   // ---- 1.15.0: Departamento Pessoal — funcionários (tabela funcionarios, schema_v17.sql)
   async funcionarios(empresaId) { return ok(await this.sb.from('funcionarios').select('*').eq('empresa_id', empresaId).order('nome', { ascending: true })); }
   async funcionariosDe(ids) {
@@ -532,6 +534,7 @@ export class DemoStore {
   async excluirAvulso(id) { this.db.avulsos = (this.db.avulsos || []).filter((x) => x.id !== id); }
   async guardarAvulso(id, nome, bytes) { ((this.db.avfiles ||= {})[id] ||= {})[nome] = bytes; }
   async lerAvulso(id, nome) { return this.db.avfiles?.[id]?.[nome] || null; }
+  async nfseDoMes(ids, comp) { return this.db.apuracoes.filter((a) => ids.includes(a.empresa_id) && a.competencia === comp && a.dados?.modulo === 'nfse'); }
   async funcionarios(eid) { return (this.db.funcionarios || []).filter((f) => f.empresa_id === eid).sort((a, b) => a.nome.localeCompare(b.nome)); }
   async funcionariosDe(ids) { return (this.db.funcionarios || []).filter((f) => ids.includes(f.empresa_id)); }
   async salvarFuncionario(f) {
