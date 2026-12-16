@@ -14,6 +14,7 @@ import { viewPonto as telaPonto } from './views/ponto.js';
 import { viewFuncionarios, baixarModeloFuncionarios } from './views/funcionarios.js';
 import { situacaoFerias } from './dp/ferias.js';
 import { viewIntegracaoFolha } from './views/integracao_folha.js';
+import { blocoImpostos } from './views/impostos.js';
 import { viewPreenchimento } from './views/preenchimento.js';
 import { viewAuditoria as telaAuditoria } from './views/auditoria.js';
 import { viewContrib as telaContrib } from './views/contrib.js';
@@ -734,7 +735,8 @@ function viewPainel(D) {
       kp('conf', 'blue', 'Empresas', String(D.emps.length), `${matriz} matri${matriz === 1 ? 'z' : 'zes'} e ${D.emps.length - matriz} filia${D.emps.length - matriz === 1 ? 'l' : 'is'}`),
       kp('alerta', urg ? 'amber' : 'green', 'Pendências urgentes', String(urg), 'Atrasadas ou vencendo em até 3 dias'),
       kp('tarefa', 'green', 'Atividades do mês', ocsMes.length ? `${ocsMes.filter((o) => o.feita).length} de ${ocsMes.length}` : '—', ocsMes.length ? `concluídas em ${compLonga(S.comp).split('/')[0]}` : 'Nenhuma atividade cadastrada')),
-    h('div', { class: 'two' }, carteira(D, { limite: 8 }), agendaSemana(D)));
+    h('div', { class: 'two' }, carteira(D, { limite: 8 }), agendaSemana(D)),
+    S.depto === 'fiscal' ? blocoImpostos({ S, D, abrirEmpresa: (id, v) => abrirEmpresa(id, v) }) : null);
 }
 // faixa do topo: um item por vez, do mais urgente ao menos urgente, trocando sozinho
 function carrossel(D) {

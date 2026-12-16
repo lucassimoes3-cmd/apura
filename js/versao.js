@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.16.5';
+export const VERSAO = '1.17.0';
 export const NOVIDADES = [
+  { versao: '1.17.0', data: '2026-12-16', itens: [
+    'Painel do escritório: bloco “Impostos do mês” — retenções federais (1708, 5952, 1162), ISS retido e ICMS (SPED e Fronteira) por estabelecimento e pelo total do grupo (matriz + filiais); empresas diferentes nunca são somadas',
+    'Impostos: cada valor abre as notas que o formam; filtro por tributo; vencimento e situação das guias',
+    'Impostos: “Conferir com a DCTFWeb” — cole o resumo das vinculações e o apura. marca ✓ ou mostra a diferença por código; o que só existe na DCTFWeb (folha) aparece à parte',
+    'Impostos: exportação em Excel com o total de cada grupo',
+  ] },
   { versao: '1.16.5', data: '2026-12-16', itens: [
     'Ponto: impeditivas só para batidas em número ímpar, folgas a mais na semana e falta da marcação Mulher/Homem; o resto vira alerta “Conferir” (2 ou 8 batidas, dia sem marcação, folga faltando, ocorrência não reconhecida, batida manual, falta, identificação e linha TOTAIS)',
     'Ponto: DECLARAÇÃO e FOLGABH reconhecidas; dias com folga, atestado, declaração ou feriado não geram pendência',
