@@ -267,19 +267,59 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
 
   // ---------------------------------------------------------------- pendências
   function telaPend() {
-    const lst = F.oc.filter((o) => (F.filtro === 'abertas' ? !resolvida(o) : true)).sort((a, b) => Number(b.impeditiva) - Number(a.impeditiva) || a.nome.localeCompare(b.nome) || String(a.data).localeCompare(String(b.data)));
-    const filtro = h('div', { class: 'tabs', style: { margin: '12px 0 8px' } }, ...[['abertas', 'Em aberto'], ['todas', 'Todas']].map(([k3, t]) => h('button', { class: F.filtro === k3 ? 'on' : '', onclick: () => { F.filtro = k3; desenha(); } }, t)));
+    const tipos = [...new Set(F.oc.filter((o) => (F.filtro === 'abertas' ? !resolvida(o) : true)).map((o) => o.tipo))].sort();
+    if (F.tipoPend && !tipos.includes(F.tipoPend)) F.tipoPend = '';
+    const lst = F.oc.filter((o) => (F.filtro === 'abertas' ? !resolvida(o) : true) && (!F.tipoPend || o.tipo === F.tipoPend))
+      .sort((a, b) => Number(b.impeditiva) - Number(a.impeditiva) || a.nome.localeCompare(b.nome) || String(a.data).localeCompare(String(b.data)));
+    const sel = F.selPend || (F.selPend = new Set());
+    const chave = (o) => `${o.func}|${o.data}|${o.tipo}`;
+    for (const k3 of [...sel]) if (!F.oc.some((o) => chave(o) === k3)) sel.delete(k3);
+    const loteOk = (o) => o.tipo !== CLASSIFICAR; // marcação mulher/homem é feita na aba Funcionárias
+    const cont = h('b', { id: 'pt-pend-cont' }, `${sel.size} selecionada(s)`);
+    const conta = () => { cont.textContent = `${sel.size} selecionada(s)`; };
+    const filtro = h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', margin: '12px 0 8px' } },
+      h('div', { class: 'tabs' }, ...[['abertas', 'Em aberto'], ['todas', 'Todas']].map(([k3, t]) => h('button', { class: F.filtro === k3 ? 'on' : '', onclick: () => { F.filtro = k3; desenha(); } }, t))),
+      h('select', { class: 'input', id: 'pt-pend-tipo', style: { maxWidth: '280px' }, onchange: (e) => { F.tipoPend = e.target.value; sel.clear(); desenha(); } },
+        h('option', { value: '' }, 'Todos os tipos'), ...tipos.map((t) => h('option', { value: t, selected: F.tipoPend === t }, `${t} (${F.oc.filter((o) => o.tipo === t && (F.filtro === 'abertas' ? !resolvida(o) : true)).length})`))));
     if (!lst.length) return h('div', null, filtro, h('div', { class: 'card allok' }, h('div', { class: 'big' }, '✓'), h('b', { style: { color: 'var(--txt)' } }, F.oc.length ? 'Todas as pendências foram tratadas.' : 'Nenhuma pendência encontrada nos cartões.')));
-    return h('div', null, filtro, h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
-      h('colgroup', null, h('col', { style: { width: '19%' } }), h('col', { style: { width: '86px' } }), h('col', { style: { width: '15%' } }), h('col'), h('col', { style: { width: '150px' } }), h('col', { style: { width: '160px' } })),
-      h('thead', null, h('tr', null, h('th', null, 'Funcionário'), h('th', null, 'Data'), h('th', null, 'Ocorrência'), h('th', null, 'Descrição e ação'), h('th', null, 'No cartão'), h('th', null, 'Status'))),
-      h('tbody', null, ...lst.map((o) => h('tr', null,
+    const barra = h('div', { class: 'ptlote' },
+      h('button', { type: 'button', class: 'btn ghost sm', id: 'pt-pend-todas', onclick: () => { lst.filter(loteOk).forEach((o) => sel.add(chave(o))); desenha(); } }, 'Selecionar todas'),
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { sel.clear(); desenha(); } }, 'Limpar'),
+      h('span', { style: { flex: 1 } }), cont,
+      h('button', { type: 'button', class: 'btn primary sm', id: 'pt-pend-lote', onclick: () => tratarLote(F.oc.filter((o) => sel.has(chave(o)))) }, 'Tratar selecionadas'));
+    return h('div', null, filtro, barra, h('div', { class: 'tcard nftab' }, h('table', { class: 'tbl res' },
+      h('colgroup', null, h('col', { style: { width: '34px' } }), h('col', { style: { width: '19%' } }), h('col', { style: { width: '86px' } }), h('col', { style: { width: '15%' } }), h('col'), h('col', { style: { width: '150px' } }), h('col', { style: { width: '160px' } })),
+      h('thead', null, h('tr', null, h('th'), h('th', null, 'Funcionário'), h('th', null, 'Data'), h('th', null, 'Ocorrência'), h('th', null, 'Descrição e ação'), h('th', null, 'No cartão'), h('th', null, 'Status'))),
+      h('tbody', null, ...lst.map((o) => h('tr', { class: sel.has(chave(o)) ? 'selr' : '' },
+        h('td', null, loteOk(o) ? h('input', { type: 'checkbox', checked: sel.has(chave(o)), onchange: (e) => { if (e.target.checked) sel.add(chave(o)); else sel.delete(chave(o)); e.target.closest('tr').classList.toggle('selr', e.target.checked); conta(); } }) : null),
         h('td', null, h('div', { class: 'pn' }, h('b', null, o.nome)), h('div', { class: 'small muted pn' }, o.cargo || '')),
         h('td', { class: 'num' }, o.data ? dataBr(o.data) : '—'),
         h('td', null, h('span', { class: 'pill ' + (o.impeditiva ? 'red' : 'amber') }, o.impeditiva ? 'Impeditiva' : 'Conferir'), h('div', { class: 'small', style: { marginTop: '4px' } }, o.tipo)),
         h('td', null, h('div', { class: 'small' }, o.desc), h('div', { class: 'small muted' }, o.acao), o.just ? h('div', { class: 'small', style: { color: 'var(--b-d)', marginTop: '3px' } }, '“' + o.just + '”') : null),
         h('td', { class: 'small num' }, o.info || ''),
         h('td', null, h('span', { class: 'pill ' + STATUS[o.status][1] }, STATUS[o.status][0]), h('div', null, h('button', { class: 'btn ghost sm', onclick: () => tratar(o) }, o.status === 'pendente' ? 'Tratar' : 'Alterar')))))))));
+  }
+  function tratarLote(l) {
+    if (!l.length) { toast('Selecione pelo menos uma pendência.'); return; }
+    const imp = l.filter((o) => o.impeditiva).length;
+    let st = imp ? 'justificado' : 'liberado';
+    const just = h('textarea', { class: 'input', rows: 3, placeholder: 'Ex.: batidas conferidas com a folha de ponto assinada; ajustes feitos no Secullum' });
+    const ops = h('div', { class: 'seg', style: { margin: '6px 0 10px' } });
+    const desenhaOps = () => ops.replaceChildren(...['corrigido', 'justificado', 'liberado', 'pendente'].map((s2) => h('button', { type: 'button', class: st === s2 ? 'on' : '', onclick: () => { st = s2; desenhaOps(); } }, STATUS[s2][0])));
+    desenhaOps();
+    const porTipo = {}; for (const o of l) porTipo[o.tipo] = (porTipo[o.tipo] || 0) + 1;
+    const fechar = abrirModal(`Tratar ${l.length} pendência(s)`, [
+      h('p', { class: 'small' }, Object.entries(porTipo).map(([t, n]) => `${t}: ${n}`).join(' · ')),
+      h('p', { class: 'small muted' }, `${imp} impeditiva(s) e ${l.length - imp} para conferir. A mesma decisão e justificativa valem para todas; cada uma fica no histórico com o seu nome e a hora.`),
+      ops, just],
+    [['Aplicar a todas', async () => {
+      if (imp && (st === 'justificado' || st === 'liberado') && !just.value.trim()) { toast('Escreva a justificativa.'); return; }
+      const quando = new Date().toISOString(); const j = just.value.trim();
+      for (const o of l) { o.status = st; o.just = j || o.just || ''; o.hist = [...(o.hist || []), { quando, quem, status: st, just: j, lote: true }]; }
+      F.selPend = new Set();
+      await store.registrar?.(emp.id, 'ponto', 'Pendências tratadas em lote', { texto: `${l.length} pendência(s) · ${STATUS[st][0].toLowerCase()}${j ? ' · ' + j : ''}` }).catch(() => {});
+      fechar(); await salvar(F.status === 'concluida' ? 'concluida' : 'rascunho'); desenha(); toast(`${l.length} pendência(s) tratada(s).`);
+    }, 'primary']]);
   }
   function tratar(o) {
     if (o.tipo === 'Classificar funcionária') {

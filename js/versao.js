@@ -1,6 +1,9 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.16.3';
+export const VERSAO = '1.16.4';
 export const NOVIDADES = [
+  { versao: '1.16.4', data: '2026-12-16', itens: [
+    'Ponto: tratamento de pendências em lote — filtro por tipo (ex.: todas as “Dia sem marcação”), selecionar todas e “Tratar selecionadas” com uma decisão e uma justificativa para todas; cada uma fica no histórico com quem tratou e quando',
+  ] },
   { versao: '1.16.3', data: '2026-12-15', itens: [
     'Ponto e Funcionários: marcação em lote da regra dos domingos — selecionar todos, só os sem marcação ou um a um, e marcar Mulher ou Homem de uma vez',
     'Sugestão pelo primeiro nome: pré-seleciona as mulheres para conferência (nomes usados pelos dois ficam sem sugestão); nada é gravado antes de clicar em marcar',
