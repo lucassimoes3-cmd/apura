@@ -18,6 +18,8 @@ import { blocoImpostos } from './views/impostos.js';
 import { viewPreenchimento } from './views/preenchimento.js';
 import { viewAuditoria as telaAuditoria } from './views/auditoria.js';
 import { viewContrib as telaContrib } from './views/contrib.js';
+import { viewPisCofins } from './views/piscofins.js';
+import { viewGuiasIcms } from './views/icms.js';
 import { VERSAO } from './versao.js';
 import { iniciarMovimento, entrada, esqueleto } from './movimento.js';
 import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './views/compras.js';
@@ -92,17 +94,54 @@ async function entrarNoSistema() {
   try { if (sessionStorage.getItem('apura.menu') === '0' || innerWidth < 760) document.body.classList.add('menu-mini'); } catch { /* */ }
   S.limpouGuias = false;
   await carregarEmpresas();
+  // primeira vez: como quer ser chamado (antes dos departamentos)
+  if (!S.store.demo && !S.perfil?.chamar) await perguntarNome();
   let ult = null, fixo = false, aberto = null;
   try { ult = localStorage.getItem('apura.u.deptoUlt'); fixo = localStorage.getItem('apura.u.deptoFixo') === '1'; aberto = sessionStorage.getItem('apura.depto'); } catch { /* */ }
   if (aberto || (fixo && ult)) { await entrarDepto(aberto || ult); return; }
   telaInicio();
 }
+// ============================== PRIMEIRO ACESSO: como quer ser chamado ==============================
+function perguntarNome() {
+  return new Promise((pronto) => {
+    const sug = String(S.perfil?.nome || '').split(/[\s.@_]/)[0] || '';
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const inp = h('input', { class: 'input', id: 'pn-nome', maxlength: 40, autocomplete: 'given-name', value: /\d/.test(sug) ? '' : cap(sug), placeholder: 'Seu nome ou apelido' });
+    const err = h('div', { class: 'pnerr' });
+    const btn = h('button', { class: 'btn primary', id: 'pn-ok', type: 'submit' }, 'Continuar');
+    const form = h('form', { class: 'pncard', onsubmit: async (e) => {
+      e.preventDefault(); const v = inp.value.trim().replace(/\s+/g, ' ');
+      if (v.length < 2) { err.textContent = 'Escreva como você quer ser chamado.'; inp.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Salvando…';
+      try { await S.real.salvarChamar(v); } catch (x) { console.warn(x); }
+      S.perfil = { ...S.perfil, chamar: v };
+      tela.classList.add('saindo'); setTimeout(pronto, 260);
+    } },
+      h('span', { class: 'pnlogo' }, logoVivo()),
+      h('h2', null, 'Que bom ter você aqui.'),
+      h('p', null, 'Como você quer ser chamado?'),
+      inp, err, btn,
+      h('small', null, 'Dá para trocar depois no menu da sua conta.'));
+    const tela = h('div', { id: 'pnome' }, form);
+    root.replaceChildren(tela); setTimeout(() => { inp.focus(); inp.select(); }, 350);
+  });
+}
+function trocarChamar() {
+  const inp = h('input', { class: 'input', id: 'tc-nome', maxlength: 40, value: S.perfil?.chamar || '' });
+  const fechar = abrirModal('Como você quer ser chamado?', [h('div', { class: 'field' }, inp)], [['Salvar', async () => {
+    const v = inp.value.trim().replace(/\s+/g, ' '); if (v.length < 2) { inp.focus(); return; }
+    await S.real.salvarChamar(v).catch(() => {}); S.perfil = { ...S.perfil, chamar: v }; fechar();
+    if (document.getElementById('home')) telaInicio(); toast('Pronto, ' + v.split(' ')[0] + '.');
+  }, 'primary']]);
+  setTimeout(() => inp.focus(), 50);
+}
 // ============================== DEPARTAMENTOS ==============================
 function telaInicio() {
   S.empresa = null; aplicarTema(null); try { sessionStorage.removeItem('apura.depto'); } catch { /* */ }
-  const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.nome)));
+  const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)));
   let fixo = false; try { fixo = localStorage.getItem('apura.u.deptoFixo') === '1'; } catch { /* */ }
-  telaDepartamentos({ root, nome: S.perfil?.nome, logo: logoVivo(), menuConta: me, fixo,
+  let animar = false; try { animar = sessionStorage.getItem('apura.abertura') !== '1'; sessionStorage.setItem('apura.abertura', '1'); } catch { /* */ }
+  telaDepartamentos({ root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, fixo, animar,
     aoFixar: (v) => { try { localStorage.setItem('apura.u.deptoFixo', v ? '1' : '0'); } catch { /* */ } },
     entrar: (k) => entrarDepto(k), resumo: resumoDepto });
 }
@@ -272,9 +311,10 @@ function menuUsuario(ancora, extras = []) {
   if (document.querySelector('.dropdown:not(.saindo)')) { fecharMenus(); return; }
   const tg = h('span', { class: 'toggle' + (S.store.demo ? ' on' : '') });
   const dd = h('div', { class: 'dropdown', role: 'menu', onclick: (e) => e.stopPropagation() },
-    h('div', { style: { padding: '10px 12px 8px' } }, h('b', null, S.perfil?.nome || ''), h('div', { class: 'small muted' }, S.perfil?.email || '')),
+    h('div', { style: { padding: '10px 12px 8px' } }, h('b', null, S.perfil?.chamar || S.perfil?.nome || ''), h('div', { class: 'small muted' }, S.perfil?.email || '')),
     h('div', { class: 'sep' }),
     ...extras,
+    !S.store.demo ? h('div', { class: 'di', id: 'btn-chamar', onclick: () => { fecharMenus(); trocarChamar(); } }, h('span', { class: 'dic' }, icon('users', 16), 'Como quero ser chamado')) : null,
     h('div', { class: 'di', id: 'btn-suporte', onclick: () => { fecharMenus(); abrirSuporte(S.store, contextoAtual()); } }, h('span', { class: 'dic' }, icon('suporte', 16), 'Falar com o suporte')),
     S.admin ? h('div', { class: 'di', id: 'btn-mestre', onclick: () => { fecharMenus(); telaMestre(); } }, h('span', { class: 'dic' }, icon('mestre', 16), 'Área Mestre')) : null,
     h('div', { class: 'di', onclick: alternarDemo, id: 'tg-demo' }, h('span', null, 'Modo demonstração'), tg),
@@ -302,6 +342,7 @@ const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 
 const ehMatriz = (e) => !ehFilial(e);
 const nomeCurto = (e) => (e ? `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}` : 'Escritório (sem empresa)');
 
+S.recarregarEmpresas = () => carregarEmpresas().then(() => desenhaView()).catch(() => {});
 async function carregarEmpresas() {
   const [emps, parts, escs, eu] = await Promise.all([S.store.empresas(), S.store.participacoes().catch(() => []), S.store.escritorios().catch(() => []), S.store.eu().catch(() => null)]);
   S.eu = eu; S.escritorios = escs;
@@ -429,11 +470,11 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
-  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, folha: { ic: 'link', nome: 'Integração folha' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, folha: { ic: 'link', nome: 'Integração folha' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
-const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped'].includes(k) && soServicos(S.empresa);
+const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
 const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k)))));
 // item do menu que fica aceso (Agenda agrupa Pendências, Calendário e Atividades; Cadastro agrupa Perfil, Regime e Histórico)
 const navAtivoEsc = () => NAV_ESC[S.viewEsc]?.sub || S.viewEsc;
@@ -450,8 +491,6 @@ const LOGO_SVG = '<svg class="logo-vivo" viewBox="420 225 1325 340" role="img" a
 function logoVivo() { const s = document.createElement('span'); s.className = 'logo-wrap'; s.innerHTML = LOGO_SVG; return s; }
 function alternarMenu() { const mini = !document.body.classList.contains('menu-mini'); document.body.classList.toggle('menu-mini', mini); try { sessionStorage.setItem('apura.menu', mini ? '0' : '1'); } catch { /* */ } }
 
-// Declarações Fiscais abre embaixo (SPED Fiscal, SPED Contribuições); depois Fronteira e NFS-e
-const DECL = ['sped', 'contrib'];
 // grupo que abre ao clicar (Ferramentas rápidas: Declarações e NFS-e)
 function grupoNav(id, ic, nome, chaves, item) {
   let aberto = chaves.includes(S.viewEsc); try { if (sessionStorage.getItem('apura.' + id) === '1') aberto = true; } catch { /* */ }
@@ -463,20 +502,26 @@ function grupoNav(id, ic, nome, chaves, item) {
   } }, icon(ic), h('span', { class: 'txt' }, nome), h('span', { class: 'seta txt' }, icon('chev', 12)));
   return [grp, caixa];
 }
+// grupos que abrem embaixo: Declarações Fiscais (SPED Fiscal e Contribuições), ICMS (Fronteira e Guias do ICMS) e PIS e COFINS (Apuração)
+const GRUPOS_EMP = [['decl', 'decl', 'Declarações Fiscais', ['sped', 'contrib']], ['icmsg', 'front', 'ICMS', ['fronteira', 'icms']], ['pcg', 'contrib', 'PIS e COFINS', ['piscofins']]];
 function navModulos(item) {
-  let aberto = DECL.includes(S.view); try { if (sessionStorage.getItem('apura.decl') === '1') aberto = true; } catch { /* */ }
-  const filhos = DECL.map((k) => { const a = item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) }); a.classList.add('sub'); return a; });
-  // subitens recuados, ligados por uma linha fina; abrem deslizando (grid 0fr → 1fr)
-  const caixa = h('div', { class: 'subgrp' + (aberto ? ' aberto' : '') }, h('div', { class: 'subin' }, ...filhos));
-  const grp = h('a', { id: 'nav-decl', class: 'grp' + (aberto ? ' aberto' : ''), title: 'Declarações Fiscais', 'aria-expanded': String(aberto), onclick: () => {
-    const ab = !grp.classList.contains('aberto'); grp.classList.toggle('aberto', ab); caixa.classList.toggle('aberto', ab); grp.setAttribute('aria-expanded', String(ab));
-    try { sessionStorage.setItem('apura.decl', ab ? '1' : '0'); } catch { /* */ }
-  } }, icon('decl'), h('span', { class: 'txt' }, 'Declarações Fiscais'), h('span', { class: 'seta txt' }, icon('chev', 12)));
-  return [grp, caixa, ...['fronteira', 'nfse'].map((k) => item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) }))];
+  const out = [];
+  for (const [id, ic, nome, chaves] of GRUPOS_EMP) {
+    let aberto = chaves.includes(S.view); try { if (sessionStorage.getItem('apura.' + id) === '1') aberto = true; } catch { /* */ }
+    const filhos = chaves.map((k) => { const a = item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) }); a.classList.add('sub'); return a; });
+    // subitens recuados, ligados por uma linha fina; abrem deslizando (grid 0fr → 1fr)
+    const caixa = h('div', { class: 'subgrp' + (aberto ? ' aberto' : '') }, h('div', { class: 'subin' }, ...filhos));
+    const grp = h('a', { id: 'nav-' + id, class: 'grp' + (aberto ? ' aberto' : ''), title: nome, 'aria-expanded': String(aberto), onclick: () => {
+      const ab = !grp.classList.contains('aberto'); grp.classList.toggle('aberto', ab); caixa.classList.toggle('aberto', ab); grp.setAttribute('aria-expanded', String(ab));
+      try { sessionStorage.setItem('apura.' + id, ab ? '1' : '0'); } catch { /* */ }
+    } }, icon(ic), h('span', { class: 'txt' }, nome), h('span', { class: 'seta txt' }, icon('chev', 12)));
+    out.push(grp, caixa);
+  }
+  return [...out, item('nfse', VIEWS.nfse, S.view === 'nfse', () => (bloqueado('nfse') ? avisoBloqueio() : irPara('nfse')), { lock: bloqueado('nfse') })];
 }
 function casca(modo) {
   const me = h('div', { class: 'me', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } },
-    h('div', { class: 'avatar' }, iniciais(S.perfil?.nome)), h('div', { class: 'txt' }, h('b', null, S.perfil?.nome || ''), h('small', null, S.admin ? 'Administrador' : 'Usuário')));
+    h('div', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)), h('div', { class: 'txt' }, h('b', null, S.perfil?.chamar || S.perfil?.nome || ''), h('small', null, S.admin ? 'Administrador' : 'Usuário')));
   const logo = h('div', { class: 'brand', title: 'Recolher / abrir menu', onclick: alternarMenu }, logoVivo());
   const item = (id, def, ativo, onclick, extra) => h('a', { id: 'nav-' + id, class: (ativo ? 'on' : '') + (extra?.lock ? ' lock' : ''), title: def.nome, onclick },
     icon(def.ic), h('span', { class: 'txt' }, def.nome), extra?.badge ? h('span', { class: 'badge ' + (extra.badgeCor || ''), id: 'badge-' + id }, extra.badge) : h('span', { class: 'badge hide', id: 'badge-' + id }), extra?.lock ? h('span', { class: 'lk txt' }, icon('lock', 13)) : null);
@@ -1135,12 +1180,12 @@ async function desenhaView() {
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
-    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
     let el = VIEWS[S.view]?.construcao ? telaConstrucao(S.view) : await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
-    if (['fronteira', 'sped', 'contrib', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
+    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
 }
 // Controladoria: módulos em construção (Custos e Resultado)

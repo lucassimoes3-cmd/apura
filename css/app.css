@@ -1481,3 +1481,59 @@ b.pn .esctag { white-space: nowrap; }
 .cxgv { text-align: right; flex: none; } .cxgv b { display: block; font-size: 15px; } .cxgv .lnk { font-size: 11.5px; }
 .cxgtot { display: flex; justify-content: space-between; padding: 10px 0 4px; font-size: 14px; } .cxgtot b { font-size: 16px; }
 .cxpassos { margin: 10px 0 0 18px; font-size: 12.5px; color: var(--txt); line-height: 1.6; } .cxpassos li { margin-bottom: 4px; }
+/* 1.20.0 PIS e COFINS · Apuração e Guias do ICMS */
+.pckpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.pckpis .kpi2 { padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pckpis .kpi2 small { color: var(--mut); font-size: 12.5px; } .pckpis .kpi2 strong { font-size: 22px; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.pckpis .kpi2.big strong { font-size: 26px; }
+.pckpis .kpi2.ok { background: #E9F7EF; } .pckpis .kpi2.ok strong { color: #1E8A55; font-size: 18px; }
+.pckpis .kpi2.warn { background: #FFF6E6; } .pckpis .kpi2.warn strong { color: #B7700B; font-size: 18px; }
+.pcmodo { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; margin-bottom: 14px; background: #FFFBF2; border: 1px solid #F3E2B8; font-size: 13.5px; }
+.pcmodo .seg { flex: none; }
+#pc-abas { margin-bottom: 14px; }
+.pcgrid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pcgrid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: start; }
+.pcbloco { padding: 18px 20px; margin-bottom: 14px; min-width: 0; }
+.pcbh { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; } .pcbh small { color: var(--mut); }
+.pctab { width: 100%; table-layout: fixed; } .pctab td, .pctab th { padding: 9px 10px; } .pctab td.r, .pctab th.r { text-align: right; white-space: nowrap; }
+.pctab tr.tot td { font-weight: 700; border-top: 2px solid var(--line); background: #F7F9FC; }
+.pctab tr.pcal td { background: #FFFBF2; }
+.pcdesc { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; font-size: 13px; }
+.pcfil td, .pcfil th { font-size: 12.5px; padding: 8px 8px; } .pcfil td:first-child { white-space: normal; }
+.pccfop td, .pccfop th { font-size: 12.5px; }
+.pcitem { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line2); } .pcitem > div:first-child { min-width: 0; }
+.pcvals { text-align: right; flex: none; max-width: 46%; }
+@media (max-width: 1320px) { .pckpis .kpi2.big strong { font-size: 22px; } .pcfil td, .pcfil th { font-size: 12px; padding: 7px 6px; } }
+.pcfk { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 8px; }
+.pcfkc { background: #F5F7FB; border-radius: 12px; padding: 10px 14px; } .pcfkc strong { display: block; font-size: 20px; } .pcfkc small { color: var(--mut); font-size: 12px; }
+.pcfkc.ok { background: #E9F7EF; } .pcfkc.ok strong { color: #1E8A55; } .pcfkc.warn { background: #FFF6E6; } .pcfkc.warn strong { color: #B7700B; }
+.pcsub { margin-top: 14px; } .pcfalta { line-height: 1.8; overflow-wrap: anywhere; }
+/* 1.20.0 primeiro acesso: como quer ser chamado */
+#pnome { min-height: 100vh; display: grid; place-items: center; background: radial-gradient(1200px 600px at 50% -10%, #EAF2FC 0%, var(--bg) 60%); animation: vin .4s var(--ease) both; }
+#pnome.saindo { opacity: 0; transform: scale(.985); transition: opacity .25s, transform .25s; }
+.pncard { width: min(420px, 92vw); background: #fff; border-radius: 22px; box-shadow: 0 30px 80px -30px rgba(16,24,40,.28); padding: 38px 36px 30px; display: flex; flex-direction: column; gap: 12px; text-align: center; animation: pnup .55s cubic-bezier(.2,.8,.2,1) both; }
+.pncard .pnlogo { display: flex; justify-content: center; height: 30px; margin-bottom: 6px; } .pncard .pnlogo .logo-wrap { height: 30px; width: 118px; display: block; } .pncard .pnlogo svg { height: 30px; width: auto; }
+.pncard h2 { margin: 6px 0 0; font-size: 22px; letter-spacing: -.01em; } .pncard p { margin: 0 0 6px; color: var(--mut); }
+.pncard .input { text-align: center; font-size: 17px; height: 48px; } .pncard .btn { height: 46px; font-size: 15px; } .pncard small { color: var(--mut2); font-size: 12px; } .pnerr { color: #B42318; font-size: 12.5px; min-height: 16px; margin-top: -6px; }
+@keyframes pnup { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: none; } }
+/* 1.20.0 abertura dos departamentos (uma vez por login) */
+#home.intro { animation: none; }
+#home.intro .hbrand { animation: hbr .6s cubic-bezier(.2,.8,.2,1) both; }
+#home h1 .hw { display: inline-block; white-space: nowrap; }
+#home.intro h1 .hl { display: inline-block; opacity: 0; transform: translateY(.45em); filter: blur(4px); animation: hlet .5s cubic-bezier(.2,.8,.2,1) forwards; }
+#home.intro .hsub { opacity: 0; animation: hfade .6s .95s ease forwards; }
+#home.intro .dcard { opacity: 0; transform: translateY(26px) scale(.97); animation: hcard .75s calc(1.05s + var(--i) * .13s) cubic-bezier(.16,.9,.25,1) forwards; }
+#home.intro .dcard .ilu * { stroke-dasharray: 420; stroke-dashoffset: 420; fill-opacity: 0; animation: hdraw 1.1s calc(1.15s + var(--i) * .13s) cubic-bezier(.4,0,.2,1) forwards, hfill .5s calc(1.85s + var(--i) * .13s) ease forwards; }
+#home.intro .dcard .dsit { opacity: 0; animation: hfade .5s calc(1.9s + var(--i) * .13s) ease forwards; }
+#home.intro .hfix { opacity: 0; animation: hfade .5s 2.05s ease forwards; }
+#home.intro.pulou *, #home.intro.pulou h1 .hl { animation-duration: 0s !important; animation-delay: 0s !important; }
+@keyframes hbr { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes hlet { to { opacity: 1; transform: none; filter: none; } }
+@keyframes hfade { to { opacity: 1; } }
+@keyframes hcard { to { opacity: 1; transform: none; } }
+@keyframes hdraw { to { stroke-dashoffset: 0; } }
+@keyframes hfill { to { fill-opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #home.intro * { animation: none !important; opacity: 1 !important; transform: none !important; } }
+.pckpis .kpi2.big small { color: rgba(255,255,255,.88); }
+.pckpis .kpi2.big .muted { color: rgba(255,255,255,.8); }
+.pckpis .kpi2 { margin: 0 !important; transform: none !important; align-self: stretch; }

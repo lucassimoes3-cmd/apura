@@ -69,7 +69,11 @@ export class SupabaseStore {
   async perfil() {
     const s = await this.sessao(); if (!s) return null;
     const { data } = await this.sb.from('perfis').select('nome').eq('id', s.user.id).maybeSingle();
-    return { id: s.user.id, email: s.user.email, nome: data?.nome || s.user.user_metadata?.nome || s.user.email.split('@')[0] };
+    return { id: s.user.id, email: s.user.email, nome: data?.nome || s.user.user_metadata?.nome || s.user.email.split('@')[0], chamar: s.user.user_metadata?.chamar || null };
+  }
+  // como a pessoa quer ser chamada: fica na conta (vale em qualquer computador), perguntado uma vez só
+  async salvarChamar(nome) {
+    try { ok(await this.sb.auth.updateUser({ data: { chamar: nome } })); } catch (e) { throw new Error(erroAmigavel(e)); }
   }
 
   // ---- empresas ----
@@ -429,7 +433,7 @@ export class DemoStore {
   async sair() {}
   async esqueciSenha() {}
   async definirSenha() {}
-  async perfil() { return { id: 'demo', email: 'demo@apura.exemplo', nome: 'Usuário Demonstração' }; }
+  async perfil() { return { id: 'demo', email: 'demo@apura.exemplo', nome: 'Usuário Demonstração', chamar: 'Visitante' }; }
   async empresas() { return [...this.db.empresas].map((e) => ({ owner: 'demo', ...e })).sort((a, b) => a.razao.localeCompare(b.razao)); }
   async salvarEmpresa(e) {
     if (e.id) { const i = this.db.empresas.findIndex((x) => x.id === e.id); this.db.empresas[i] = { ...this.db.empresas[i], ...e }; return this.db.empresas[i]; }

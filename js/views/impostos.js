@@ -37,6 +37,7 @@ export function valoresDoMes(D, comp, nfse = null) {
     if (String(g.competencia).slice(0, 7) !== comp || g.semFatura) continue;
     const paga = g.status === 'concluida';
     if (g.modulo === 'fronteira') put(g.empresa_id, String(g.receita), aPagarGuia(g), { fonte: 'fronteira', desc: g.receita_descricao, venc: g.vencimento, paga });
+    else if (g.modulo === 'piscofins') put(g.empresa_id, String(g.receita), Number(g.valor_calculado) || 0, { fonte: 'piscofins', desc: g.receita_descricao, venc: g.vencimento, paga });
     else if (g.modulo === 'contrib') put(g.empresa_id, String(g.receita), Number(g.valor_calculado) || 0, { fonte: 'contrib', desc: g.receita_descricao, venc: g.vencimento, paga });
     else if (g.modulo === 'nfse') { const cod = /^ISS/.test(g.receita) ? 'ISS' : String(g.receita); const m = out.get(g.empresa_id); if (m?.[cod]) { m[cod].venc = g.vencimento; m[cod].paga = (m[cod].pagaN ?? true) && paga; m[cod].pagaN = m[cod].paga; } }
   }

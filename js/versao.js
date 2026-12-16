@@ -1,6 +1,15 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.19.1';
+export const VERSAO = '1.20.0';
 export const NOVIDADES = [
+  { versao: '1.20.0', data: '2026-12-16', itens: [
+    'Menu da empresa: ICMS (Fronteira e Guias do ICMS) e PIS e COFINS (Apuração) abrem embaixo, como as Declarações Fiscais',
+    'Guias do ICMS: todas as guias de ICMS do mês (SPED Fiscal e Fronteira) por estabelecimento e no total do grupo, com pendente e pago',
+    'PIS e COFINS · Apuração (Lucro Real): importa a planilha de apuração e refaz a conta da matriz, das indústrias e de todas as filiais, batendo centavo por centavo; mostra as fórmulas da planilha que mudam o resultado, com a opção “Corrigir fórmulas”',
+    'PIS e COFINS: SPED Fiscal das filiais (soltos ou em .zip com pastas e recibos) — acha cada filial pelo CNPJ, usa o último transmitido, ignora a baixa de estoque (5927) e confere vendas e ICMS com a planilha',
+    'PIS e COFINS: SPED Contribuições consertado a partir do arquivo do Domínio — CSTs certos, créditos sem nota no bloco F e bloco M fechando com a planilha (ajustes explicados); cadastro das filiais pelo 0140; guias 6912 e 5856, Excel e demonstrativo',
+    'Primeiro acesso: o apura. pergunta como você quer ser chamado (uma vez só; dá para trocar no menu da conta)',
+    'Tela inicial com abertura animada dos departamentos (uma vez por login; um clique pula)',
+  ] },
   { versao: '1.19.1', data: '2026-12-16', itens: [
     'SPED Contribuições: cartão “Guias a pagar (DARF)” com código, valor, período e vencimento (dia 25, antecipado em fim de semana e feriado nacional), botão para copiar o valor e o passo a passo (MIT → DCTFWeb → DARF); aparece também no demonstrativo e no PDF',
     'Lucro Presumido: PIS 8109 e COFINS 2172; Lucro Real: PIS 6912 e COFINS 5856, já descontados os créditos',

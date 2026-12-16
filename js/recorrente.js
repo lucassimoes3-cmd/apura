@@ -84,7 +84,7 @@ export async function perguntarRecorrente({ store, S, emp, modulo, itens, forcar
         for (const it of pend.filter((x) => marcadas.has(x.receita))) {
           const p = prazos[it.receita];
           await store.salvarAtividade({ escritorio_id: esc, titulo: it.titulo, repete: 'mensal', dia: p.dia, mes_offset: p.mes_offset, antecedencia: 3,
-            dia_util: 'antecipar', observacao: `Criada ao concluir no ${({ nfse: 'NFS-e', contrib: 'SPED Contribuições' })[modulo] || 'Fronteira'}. É concluída automaticamente quando a guia é concluída no apura.`, ativo: true,
+            dia_util: 'antecipar', observacao: `Criada ao concluir no ${({ nfse: 'NFS-e', contrib: 'SPED Contribuições', piscofins: 'PIS e COFINS' })[modulo] || 'Fronteira'}. É concluída automaticamente quando a guia é concluída no apura.`, ativo: true,
             alcance: { tipo: alvo.length === 1 ? 'uma' : 'varias', empresas: alvo, regimes: [], depto: 'fiscal', vinculo: { modulo, receita: it.receita } } });
           n++;
         }
@@ -114,7 +114,7 @@ export async function marcarVinculadas({ store, S, emp, modulo, receitas }) {
     for (const a of atvs) {
       if (!empresasDaAtividade(a, empresas).some((e) => e?.id === emp.id)) continue;
       if (feitas.some((f) => f.atividade_id === a.id && (f.empresa_id || null) === emp.id)) continue;
-      await store.marcarFeita({ atividade_id: a.id, empresa_id: emp.id, competencia: comp, status: 'feita', comentario: `Concluída no ${({ nfse: 'NFS-e', contrib: 'SPED Contribuições' })[modulo] || 'Fronteira'}`, feito_nome: S.perfil?.nome || '' });
+      await store.marcarFeita({ atividade_id: a.id, empresa_id: emp.id, competencia: comp, status: 'feita', comentario: `Concluída no ${({ nfse: 'NFS-e', contrib: 'SPED Contribuições', piscofins: 'PIS e COFINS' })[modulo] || 'Fronteira'}`, feito_nome: S.perfil?.nome || '' });
       n++;
     }
     return n;

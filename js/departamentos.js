@@ -38,7 +38,7 @@ const saudacao = () => { const hr = new Date().getHours(); return hr < 12 ? 'Bom
 /**
  * Tela inicial: escolher o departamento. resumo(k) → Promise<{texto, cor}> com a situação de cada um.
  */
-export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, fixo, aoFixar }) {
+export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, fixo, aoFixar, animar = false }) {
   const cartoes = Object.entries(DEPTOS).map(([k, d], i) => {
     const sit = h('small', { class: 'dsit' }, '…');
     resumo(k).then((r) => { sit.textContent = r.texto; sit.className = 'dsit ' + (r.cor || ''); }).catch(() => { sit.textContent = ''; });
@@ -55,13 +55,24 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   }
   const tecla = (e) => { if (e.target.closest?.('input,textarea')) return; const k = Object.keys(DEPTOS)[Number(e.key) - 1]; if (k) escolher(k, cartoes[Number(e.key) - 1]); };
   document.addEventListener('keydown', tecla);
+  const frase = `${saudacao()}, ${(nome || '').trim().split(' ')[0] || 'bem-vindo'}.`;
+  // abertura: só uma vez por login; letras entram em sequência (agrupadas por palavra para não quebrar no meio)
+  const palavras = frase.split(' ');
+  const titulo = animar ? h('h1', { 'aria-label': frase }, ...palavras.flatMap((w, wi) => [wi ? ' ' : null, h('span', { class: 'hw', 'aria-hidden': 'true' }, ...[...w].map((ch, ci) => h('span', { class: 'hl', style: { animationDelay: `${0.34 + (palavras.slice(0, wi).join(' ').length + (wi ? 1 : 0) + ci) * 0.022}s` } }, ch)))]).filter(Boolean)) : h('h1', null, frase);
+  cartoes.forEach((c, i) => c.style.setProperty('--i', i));
   const chk = h('input', { type: 'checkbox', checked: !!fixo, onchange: (e) => aoFixar(e.target.checked) });
   const home = h('div', { id: 'home' },
     h('div', { class: 'htop' }, h('div', { class: 'hbrand' }, logo), menuConta),
     h('div', { class: 'hcorpo' },
-      h('h1', null, `${saudacao()}, ${(nome || '').split(' ')[0] || 'bem-vindo'}.`),
+      titulo,
       h('p', { class: 'hsub' }, 'Escolha um departamento para começar.'),
       h('div', { class: 'dgrid' }, ...cartoes),
       h('label', { class: 'hfix' }, chk, 'Abrir sempre no último departamento usado')));
+  if (animar && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    home.classList.add('intro');
+    const pula = () => { home.classList.add('pulou'); home.removeEventListener('pointerdown', pula, true); };
+    home.addEventListener('pointerdown', pula, true);
+    setTimeout(() => { home.classList.remove('intro'); home.removeEventListener('pointerdown', pula, true); }, 2400);
+  }
   root.replaceChildren(home);
 }
