@@ -44,14 +44,14 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
     const lst = await store.adminChamados();
     let filtro = 'aberto';
     const box = h('div');
-    const nomeCat = { duvida: 'Dúvida', problema: 'Problema', sugestao: 'Sugestão' };
+    const nomeCat = { duvida: 'Dúvida', problema: 'Problema', sugestao: 'Sugestão ou pedido' };
     const desenhaLista = () => {
       const vis = lst.filter((c) => filtro === 'todos' || c.status === filtro);
       box.replaceChildren(h('div', { class: 'seg', style: { marginBottom: '12px' } }, ...[['aberto', 'Abertos'], ['respondido', 'Respondidos'], ['resolvido', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) =>
         h('button', { class: filtro === k ? 'on' : '', onclick: () => { filtro = k; desenhaLista(); } }, `${t} (${k === 'todos' ? lst.length : lst.filter((c) => c.status === k).length})`))),
       vis.length ? h('div', { class: 'tcard' }, h('table', { class: 'tbl res' }, h('thead', null, h('tr', null, h('th', null, 'Quando'), h('th', null, 'De'), h('th', null, 'Assunto'), h('th', null, 'Tipo'), h('th', null, 'Situação'))),
         h('tbody', null, ...vis.map((c) => h('tr', { class: 'clic', onclick: () => responder(c) }, h('td', { class: 'num' }, fmtDataHora(c.criado_em)), h('td', null, c.email || '—'),
-          h('td', null, h('div', { class: 'pn' }, h('b', null, c.assunto)), h('div', { class: 'small muted pn' }, c.mensagem)), h('td', null, h('span', { class: 'pill' }, nomeCat[c.categoria])),
+          h('td', null, h('div', { class: 'pn' }, h('b', null, c.assunto), c.anexos?.length ? h('span', { class: 'small muted' }, ` · 📎 ${c.anexos.length}`) : null), h('div', { class: 'small muted pn' }, c.mensagem)), h('td', null, h('span', { class: 'pill' }, nomeCat[c.categoria])),
           h('td', null, h('span', { class: 'pill ' + ({ aberto: 'amber', respondido: 'blue', resolvido: 'green' }[c.status]) }, c.status))))))) : h('div', { class: 'card allok' }, 'Nenhum chamado neste filtro.'));
     };
     const responder = (c) => {
@@ -59,6 +59,9 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
       const fechar = abrirModal(c.assunto, [
         h('div', { class: 'small muted' }, `${c.email || ''} · ${fmtDataHora(c.criado_em)}${c.contexto ? ' · ' + c.contexto : ''}`),
         h('div', { class: 'carta', style: { margin: '10px 0 14px', padding: '10px 12px', background: 'var(--bg)', borderRadius: '9px' } }, c.mensagem || '(sem mensagem)'),
+        c.anexos?.length ? h('div', { class: 'anexos', style: { marginBottom: '14px' } }, h('div', { class: 'lbl' }, 'Anexos'), ...c.anexos.map((a) => h('button', { class: 'btn ghost xs', style: { marginRight: '6px', marginBottom: '6px' }, onclick: async () => {
+          try { const url = await store.linkAnexo(a.caminho); const l = document.createElement('a'); l.href = url; l.target = '_blank'; l.rel = 'noopener'; l.download = a.nome; l.click(); } catch (e) { toast(e.message); }
+        } }, '📎 ' + a.nome))) : null,
         h('label', { class: 'lbl' }, 'Sua resposta'), ta],
       [['Marcar como resolvido', async () => { await store.adminResponder(c.id, ta.value, 'resolvido'); Object.assign(c, { resposta: ta.value, status: 'resolvido' }); fechar(); desenhaLista(); toast('Chamado resolvido.'); }, 'ghost'],
         ['Responder', async () => { if (!ta.value.trim()) { ta.focus(); return; } await store.adminResponder(c.id, ta.value, 'respondido'); Object.assign(c, { resposta: ta.value, status: 'respondido' }); fechar(); desenhaLista(); toast('Resposta enviada. O usuário vê em “Falar com o suporte”.'); }, 'primary']], true);
@@ -201,22 +204,37 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
 }
 
 // ---------------------------------------------------------------------- suporte (todos os usuários)
-export async function abrirSuporte(store, contexto = '') {
+export async function abrirSuporte(store, contexto = '', pre = {}) {
   const meus = await store.meusChamados().catch(() => []);
-  let cat = 'duvida';
+  let cat = pre.categoria || 'duvida';
   const seg = h('div', { class: 'seg', style: { marginBottom: '12px' } });
-  const desenhaSeg = () => seg.replaceChildren(...[['duvida', 'Dúvida'], ['problema', 'Problema'], ['sugestao', 'Sugestão']].map(([k, t]) => h('button', { class: cat === k ? 'on' : '', onclick: () => { cat = k; desenhaSeg(); } }, t)));
+  const desenhaSeg = () => seg.replaceChildren(...[['duvida', 'Dúvida'], ['problema', 'Problema'], ['sugestao', 'Sugestão ou pedido']].map(([k, t]) => h('button', { class: cat === k ? 'on' : '', onclick: () => { cat = k; desenhaSeg(); } }, t)));
   desenhaSeg();
   const assunto = h('input', { class: 'input', placeholder: 'Resumo em poucas palavras', maxlength: '120' });
-  const msg = h('textarea', { class: 'input', rows: '4', style: { height: 'auto', padding: '10px 14px' }, placeholder: 'Conte o que aconteceu ou o que você precisa.' });
+  const msg = h('textarea', { class: 'input', rows: '4', style: { height: 'auto', padding: '10px 14px' }, placeholder: pre.dica || 'Conte o que aconteceu ou o que você precisa.' });
+  if (pre.assunto) assunto.value = pre.assunto;
+  // anexos: até 5 arquivos de até 10 MB (print, planilha, PDF...)
+  let arquivos = [];
+  const lista = h('div', { class: 'anexos small' });
+  const desenhaAnexos = () => lista.replaceChildren(...arquivos.map((f, i) => h('span', { class: 'anx' }, '📎 ' + f.name, h('button', { type: 'button', title: 'Tirar', onclick: () => { arquivos.splice(i, 1); desenhaAnexos(); } }, '×'))));
+  const inpArq = h('input', { type: 'file', multiple: true, id: 'sup-anexo', style: { display: 'none' }, onchange: (ev) => {
+    for (const f of ev.target.files) {
+      if (arquivos.length >= 5) { toast('No máximo 5 anexos por chamado.'); break; }
+      if (f.size > 10 * 1024 * 1024) { toast(`${f.name} passa de 10 MB.`); continue; }
+      arquivos.push(f);
+    }
+    ev.target.value = ''; desenhaAnexos();
+  } });
+  const btnAnexo = h('button', { type: 'button', class: 'btn ghost sm', id: 'sup-anexar', onclick: () => inpArq.click() }, '📎 Anexar arquivo');
   const hist = meus.length ? h('details', { style: { marginTop: '14px' } }, h('summary', { class: 'small', style: { cursor: 'pointer', fontWeight: 600 } }, `Meus chamados (${meus.length})`),
     ...meus.slice(0, 10).map((c) => h('div', { class: 'gl', style: { marginTop: '8px', display: 'block' } }, h('div', null, h('b', null, c.assunto), ' ', h('span', { class: 'pill ' + ({ aberto: 'amber', respondido: 'blue', resolvido: 'green' }[c.status]) }, c.status)),
       h('div', { class: 'small muted' }, fmtDataHora(c.criado_em)), c.resposta ? h('div', { class: 'carta small', style: { marginTop: '6px' } }, 'Resposta: ' + c.resposta) : null))) : null;
   const fechar = abrirModal('Falar com o suporte', [seg, h('label', { class: 'lbl' }, 'Assunto'), assunto, h('label', { class: 'lbl', style: { marginTop: '10px' } }, 'Mensagem'), msg,
-    h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Não envie senhas. O suporte não vê os dados das suas empresas.'), hist],
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '10px' } }, btnAnexo, inpArq, lista),
+    h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Não envie senhas. O suporte só vê o que você escrever e anexar aqui.'), hist],
   [['Enviar', async () => {
     if (!assunto.value.trim()) { assunto.focus(); return; }
-    try { await store.abrirChamado({ categoria: cat, assunto: assunto.value.trim(), mensagem: msg.value.trim(), contexto }); } catch (e) { toast(e.message); return; }
+    try { await store.abrirChamado({ categoria: cat, assunto: assunto.value.trim(), mensagem: msg.value.trim(), contexto }, arquivos); } catch (e) { toast(e.message); return; }
     fechar(); toast('Chamado enviado. A resposta aparece aqui em “Falar com o suporte”.');
   }, 'primary']], true);
 }

@@ -8,10 +8,12 @@ import { aPagarGuia, unicasGuias, guiasRepetidas, ocorrencias, itensDeGuias, ite
 import { viewRegime } from './views/regime.js';
 import { abrirRelatorio } from './views/relatorio.js';
 import { viewMestre, abrirSuporte } from './views/mestre.js';
+import { painelEscritorio, entrarNoEscritorio } from './views/escritorio.js';
 import { viewSped as telaSped } from './views/sped.js';
 import { viewNfse as telaNfse } from './views/nfse.js';
 import { viewPonto as telaPonto } from './views/ponto.js';
 import { viewFuncionarios, baixarModeloFuncionarios } from './views/funcionarios.js';
+import { viewConvencoes } from './views/convencoes.js';
 import { situacaoFerias } from './dp/ferias.js';
 import { viewIntegracaoFolha } from './views/integracao_folha.js';
 import { blocoImpostos } from './views/impostos.js';
@@ -47,6 +49,9 @@ const S = {
   depto: 'fiscal',     // departamento escolhido: 'fiscal' | 'compras' | 'dp'
 };
 let unsubAuth = null;
+// abertura dos departamentos: só logo depois de entrar (login); ao atualizar a página (F5) a primeira tela entra direto
+let aberturaPendente = false;
+let primeiraTela = true;
 
 // ============================== INÍCIO ==============================
 async function iniciar() {
@@ -140,7 +145,8 @@ function telaInicio() {
   S.empresa = null; aplicarTema(null); try { sessionStorage.removeItem('apura.depto'); } catch { /* */ }
   const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)));
   let fixo = false; try { fixo = localStorage.getItem('apura.u.deptoFixo') === '1'; } catch { /* */ }
-  let animar = false; try { animar = sessionStorage.getItem('apura.abertura') !== '1'; sessionStorage.setItem('apura.abertura', '1'); } catch { /* */ }
+  const animar = aberturaPendente ? 'abertura' : primeiraTela ? 'direto' : false;
+  aberturaPendente = false; primeiraTela = false;
   telaDepartamentos({ root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, fixo, animar,
     aoFixar: (v) => { try { localStorage.setItem('apura.u.deptoFixo', v ? '1' : '0'); } catch { /* */ } },
     entrar: (k) => entrarDepto(k), resumo: resumoDepto });
@@ -157,8 +163,9 @@ async function entrarDepto(k) {
   S.depto = deptoValido(k); aplicarTema(S.depto);
   try { sessionStorage.setItem('apura.depto', S.depto); localStorage.setItem('apura.u.deptoUlt', S.depto); } catch { /* */ }
   await carregarEmpresas();
+  const veioDoF5 = primeiraTela && !aberturaPendente; aberturaPendente = false; primeiraTela = false;
   await abrirEscritorio('painel');
-  document.getElementById('app')?.classList.add('chegando');
+  if (!veioDoF5) document.getElementById('app')?.classList.add('chegando');
 }
 function menuDepto(ancora) {
   if (document.querySelector('.dropdown:not(.saindo)')) { fecharMenus(); return; }
@@ -202,7 +209,7 @@ function telaLogin({ erro, info, aviso }) {
     ev.preventDefault();
     if (!email.value.trim() || !senha.value) { mostra('Informe e-mail e senha.', 'err'); return; }
     btn.disabled = true; btn.textContent = 'Entrando…';
-    try { await S.real.entrar(email.value, senha.value); S.store = S.real; try { sessionStorage.removeItem('apura.demo'); } catch { /* */ } await entrarNoSistema(); }
+    try { await S.real.entrar(email.value, senha.value); S.store = S.real; try { sessionStorage.removeItem('apura.demo'); } catch { /* */ } aberturaPendente = true; await entrarNoSistema(); }
     catch (e) { mostra(e.message, 'err'); btn.disabled = false; btn.textContent = 'Entrar'; }
   } },
   msg,
@@ -211,7 +218,7 @@ function telaLogin({ erro, info, aviso }) {
   btn,
   h('div', { class: 'alinks' },
     semBanco ? h('span') : h('a', { onclick: telaEsqueci }, 'Esqueci minha senha'),
-    h('a', { onclick: entrarDemo, id: 'linkdemo' }, 'Modo demonstração')));
+    h('a', { onclick: () => { aberturaPendente = true; entrarDemo(); }, id: 'linkdemo' }, 'Modo demonstração')));
   root.replaceChildren(moldura(form));
   if (!semBanco) email.focus();
 }
@@ -255,7 +262,7 @@ function telaDefinirSenha(modo) {
       S.store = S.real;
       await S.real.registrar(null, 'geral', convite ? 'Acesso criado pelo convite' : 'Senha redefinida');
       toast(convite ? 'Acesso criado. Bem-vindo ao apura.!' : 'Senha alterada.');
-      await entrarNoSistema();
+      aberturaPendente = true; await entrarNoSistema();
     } catch (e) { erro(e.message); btn.disabled = false; btn.textContent = convite ? 'Criar meu acesso' : 'Salvar nova senha'; }
   } },
   h('h2', null, convite ? 'Bem-vindo ao apura.' : 'Criar nova senha'),
@@ -345,16 +352,39 @@ const nomeCurto = (e) => (e ? `${e.razao}${e.estabelecimento ? ' · ' + e.estabe
 S.trocarComp = (c) => { S.comp = c; try { localStorage.setItem('apura.u.comp', JSON.stringify(c)); } catch { /* */ } desenhaView(); };
 S.recarregarEmpresas = () => carregarEmpresas().then(() => desenhaView()).catch(() => {});
 async function carregarEmpresas() {
-  const [emps, parts, escs, eu] = await Promise.all([S.store.empresas(), S.store.participacoes().catch(() => []), S.store.escritorios().catch(() => []), S.store.eu().catch(() => null)]);
-  S.eu = eu; S.escritorios = escs;
-  S.todasEmpresas = emps.map((e) => {
+  const [emps, parts, escs, eu, favs] = await Promise.all([S.store.empresas(), S.store.participacoes().catch(() => []), S.store.escritorios().catch(() => []), S.store.eu().catch(() => null), S.store.favoritos?.().catch(() => []) || []]);
+  S.eu = eu; S.escritorios = escs; S.favoritos = new Set(favs || []);
+  // escritório compartilhado: o que cada um pode em cada departamento (sem escritório compartilhado, pode tudo)
+  const pods = await Promise.all(escs.map((x) => (S.store.meusPoderes ? S.store.meusPoderes(x.id).catch(() => null) : null)));
+  S.poderesEsc = Object.fromEntries(escs.map((x, i) => [x.id, pods[i]]));
+  const doEscritorio = new Set(escs.map((x) => x.id));
+  S.todasEmpresas = emps.filter((e) => !e.juntada_com).map((e) => {
     const compartilhada = !!(eu && e.owner && e.owner !== eu);
     const p = parts.find((x) => x.empresa_id === e.id);
-    return { ...e, compartilhada, meuEscritorio: compartilhada ? (p?.escritorio_id || null) : (e.escritorio_id || null) };
-  });
+    // empresa de outra pessoa dentro de um escritório em que eu estou: fica nesse escritório
+    const noEsc = compartilhada && e.escritorio_id && doEscritorio.has(e.escritorio_id);
+    return { ...e, compartilhada: compartilhada && !noEsc, deOutro: compartilhada, meuEscritorio: compartilhada && !noEsc ? (p?.escritorio_id || null) : (e.escritorio_id || null) };
+  }).filter((e) => nivelDepto(e.meuEscritorio, S.depto) !== 'nenhum');
   if (S.escritorio && !escs.some((x) => x.id === S.escritorio)) S.escritorio = null;
   // Geral (sem escritório escolhido): todas as empresas de todos os escritórios
   S.empresas = S.todasEmpresas.filter((e) => (!S.escritorio || (e.meuEscritorio || null) === S.escritorio) && empresaNoDepto(e, S.depto));
+}
+// nível no departamento: 'editar', 'ver' ou 'nenhum' (definido pelo responsável no escritório compartilhado)
+function nivelDepto(esc, dep) { return (esc && S.poderesEsc?.[esc]?.niveis?.[dep]) || 'editar'; }
+function avisoNivel(esc) {
+  const n = nivelDepto(esc, S.depto); if (n === 'editar') return null;
+  return h('div', { class: 'msg slim info', id: 'aviso-nivel', style: { marginBottom: '12px' } }, `Neste escritório você pode ver o ${DEPTOS[S.depto].nome.toLowerCase()}, mas não alterar. Quem define isso é o responsável pelo departamento.`);
+}
+const ehFav = (e) => !!S.favoritos?.has(e.id);
+// estrela de favorita: as que você mais usa ficam em cima
+function estrela(e, depois) {
+  const b = h('button', { class: 'fav' + (ehFav(e) ? ' on' : ''), type: 'button', title: ehFav(e) ? 'Tirar das favoritas' : 'Marcar como favorita (fica em cima)', 'aria-pressed': String(ehFav(e)), onclick: async (ev) => {
+    ev.stopPropagation(); const ligar = !ehFav(e);
+    ligar ? S.favoritos.add(e.id) : S.favoritos.delete(e.id);
+    try { await S.store.salvarFavorito(e.id, ligar); } catch (err) { ligar ? S.favoritos.delete(e.id) : S.favoritos.add(e.id); toast(err.message); }
+    depois?.();
+  } }, ehFav(e) ? '★' : '☆');
+  return b;
 }
 // tudo que o painel, a agenda e as pendências precisam (só as empresas do escritório escolhido)
 async function carregarDados() {
@@ -364,7 +394,7 @@ async function carregarDados() {
     S.store.guiasDe(ids).catch(() => []), S.store.atividades().catch(() => []), S.store.feitas(comps[0] + '-01', comps[5] + '-01').catch(() => []),
     S.store.resumos(ids, comps[0] + '-01', comps[5] + '-01').catch(() => []), Promise.all(emps.map((e) => S.store.transferidas(e.id).catch(() => []))).then((l) => l.flat()),
     S.depto === 'fiscal' ? S.store.certificados(ids).catch(() => []) : [], S.depto === 'fiscal' ? S.store.capturadas(ids).catch(() => []) : []]);
-  const funcs = S.depto === 'dp' ? await S.store.funcionariosDe?.(ids).catch(() => []) || [] : [];
+  const [funcs, sinds] = S.depto === 'dp' ? await Promise.all([S.store.funcionariosDe?.(ids).catch(() => []) || [], S.store.sindicatosDe?.(ids).catch(() => []) || []]) : [[], []];
   // guias do Fronteira repetidas (versões antigas): ficam só as mais recentes
   const rep = guiasRepetidas(guias0);
   if (rep.length && !S.limpouGuias) { S.limpouGuias = true; for (const g of rep) await S.store.excluirGuia(g.id).catch(() => {}); }
@@ -381,21 +411,29 @@ async function carregarDados() {
   const ocs = ocorrencias(atividades, emps, comps, feitas);
   const fiscal = S.depto === 'fiscal';
   const obrig = fiscal ? itensDeObrigacoes(emps, comps, atividades) : [];
-  const todos = ordenar([...(fiscal ? itensDeGuias(guias, emps) : []), ...itensDeAtividades(ocs), ...obrig, ...(fiscal ? itensDeTransferidas(transf, emps) : []), ...(fiscal ? itensDeCertificados(certs, emps, caps) : []), ...(S.depto === 'dp' ? itensDeDp(funcs, emps) : [])]);
+  const todos = ordenar([...(fiscal ? itensDeGuias(guias, emps) : []), ...itensDeAtividades(ocs), ...obrig, ...(fiscal ? itensDeTransferidas(transf, emps) : []), ...(fiscal ? itensDeCertificados(certs, emps, caps) : []), ...(S.depto === 'dp' ? itensDeDp(funcs, emps, sinds) : [])]);
   const doMes = todos.filter((it) => it.comp === S.comp);
   // de outros meses: o que não foi feito e está atrasado ou vence em até 7 dias (nunca some ao trocar a competência)
   const outros = todos.filter((it) => it.comp !== S.comp && pendente(it) && !it.aguardando && it.venc && it.u.k !== 'prox' && !(it.u.k === 'atrasada' && it.tipo === 'guia' && it.g.modulo === 'fronteira'));
   return { emps, guias, atividades, ocs, feitas, res, todos, doMes, outros, certs, pend: ordenar([...doMes.filter(pendente), ...outros]) };
 }
 // certificado digital vencendo (30 dias antes) e XMLs capturados que serão apagados em até 5 dias
-// DP: férias que precisam começar em até 60 dias (ou vencidas) e rescisões a pagar
-function itensDeDp(funcs, emps) {
+// DP: férias que precisam começar em até 60 dias (ou vencidas), rescisões a pagar e convenções coletivas (consulta no Mediador)
+function itensDeDp(funcs, emps, sinds = []) {
   const out = [];
+  const hoje = new Date().toISOString().slice(0, 10);
+  for (const s of sinds) {
+    const e = emps.find((x) => x.id === s.empresa_id); if (!e || !['nova', 'vencida', 'vence', 'fora_do_ar'].includes(s.status)) continue;
+    const nome = s.nome || 'sindicato ' + fmtCNPJ(s.cnpj);
+    const fimVig = (s.achados || []).map((a) => a.vigencia_fim).filter((d) => d && d >= hoje).sort()[0];
+    const tit = { nova: `Convenção nova registrada: ${nome}`, vencida: `Convenção vencida: ${nome}`, vence: `Convenção vence: ${nome}`, fora_do_ar: `Mediador fora do ar: confira ${nome} pelo PDF` }[s.status];
+    out.push({ tipo: 'convencao', id: 'cv|' + s.id, a: { titulo: 'Convenção coletiva' }, emp: e, comp: S.comp, venc: s.status === 'vence' && fimVig ? fimVig : hoje, titulo: tit, sub2: String(s.status_texto || '').slice(0, 140), acao: 'convencoes' });
+  }
   for (const f of funcs) {
     const e = emps.find((x) => x.id === f.empresa_id); if (!e) continue;
     if (f.situacao === 'demitido') {
       const r = f.rescisao; if (!r?.resultado || r.paga) continue;
-      out.push({ tipo: 'rescisao', id: 'r|' + f.id, a: { titulo: 'Rescisão' }, emp: e, comp: S.comp, venc: r.resultado.prazos[0].data, titulo: `Pagar a rescisão de ${f.nome}`, sub2: `${r.resultado.tipoNome} · CLT, art. 477, § 6º`, valor: r.resultado.totais.liquido, acao: 'funcionarios' });
+      out.push({ tipo: 'rescisao', id: 'r|' + f.id, a: { titulo: 'Rescisão' }, emp: e, comp: S.comp, venc: r.resultado.prazos[0].data, titulo: `Pagar a rescisão de ${f.nome}`, sub2: `${r.resultado.tipoNome} · CLT, art. 477, § 6º`, valor: r.resultado.totais?.liquido ?? null, acao: 'funcionarios' });
       continue;
     }
     const s = situacaoFerias(f); const p = s.periodo;
@@ -474,7 +512,7 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
-  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, folha: { ic: 'link', nome: 'Integração folha' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração folha' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
@@ -525,7 +563,7 @@ function navModulos(item) {
 }
 function casca(modo) {
   const me = h('div', { class: 'me', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } },
-    h('div', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)), h('div', { class: 'txt' }, h('b', null, S.perfil?.chamar || S.perfil?.nome || ''), h('small', null, S.admin ? 'Administrador' : 'Usuário')));
+    h('div', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)), h('div', { class: 'txt' }, h('b', null, S.perfil?.chamar || S.perfil?.nome || ''), h('small', null, 'Usuário')));
   const logo = h('div', { class: 'brand', title: 'Recolher / abrir menu', onclick: alternarMenu }, logoVivo());
   const item = (id, def, ativo, onclick, extra) => h('a', { id: 'nav-' + id, class: (ativo ? 'on' : '') + (extra?.lock ? ' lock' : ''), title: def.nome, onclick },
     icon(def.ic), h('span', { class: 'txt' }, def.nome), extra?.badge ? h('span', { class: 'badge ' + (extra.badgeCor || ''), id: 'badge-' + id }, extra.badge) : h('span', { class: 'badge hide', id: 'badge-' + id }), extra?.lock ? h('span', { class: 'lk txt' }, icon('lock', 13)) : null);
@@ -535,7 +573,7 @@ function casca(modo) {
     const esc = h('div', { class: 'esc', 'data-menu': '1', id: 'esc-card', onclick: (e) => { e.stopPropagation(); menuEscritorio(esc); } },
       h('div', { class: 'emono' }, iniciais(nomeEscritorio())), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
     topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
-    const rap = navRapidas();
+    const rap = S.escritorio ? [] : navRapidas(); // dentro de um escritório não aparecem (são para empresas sem cadastro)
     navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, navAtivoEsc() === k, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k)))),
       ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Utilizar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastro da empresa')),
         h('nav', { class: 'nav rapidas' }, ...(S.depto === 'fiscal'
@@ -555,7 +593,7 @@ function casca(modo) {
         h('div', { class: 'navsec txt' }, 'Resultado'), h('nav', { class: 'nav' }, ...['margem', 'equilibrio', 'dre'].map((k) => { const a = item(k, VIEWS[k], S.view === k, () => irPara(k)); a.classList.add('breve'); a.title = VIEWS[k].nome + ' · em construção'; return a; }))]
       : S.depto === 'dp'
       ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
-        h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('funcionarios', VIEWS.funcionarios, S.view === 'funcionarios', () => irPara('funcionarios')), item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')), item('folha', VIEWS.folha, S.view === 'folha', () => irPara('folha')))]
+        h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('funcionarios', VIEWS.funcionarios, S.view === 'funcionarios', () => irPara('funcionarios')), item('convencoes', VIEWS.convencoes, S.view === 'convencoes', () => irPara('convencoes')), item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')), item('folha', VIEWS.folha, S.view === 'folha', () => irPara('folha')))]
       : [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos'), h('nav', { class: 'nav' }, ...navModulos(item)), h('nav', { class: 'nav afastado' }, item('auditoria', VIEWS.auditoria, S.view === 'auditoria', () => irPara('auditoria')))];
   }
@@ -612,8 +650,11 @@ function menuEscritorio(ancora) {
     h('div', { class: 'small muted', style: { padding: '8px 12px 4px' } }, 'Escritórios'),
     op(null, 'Geral'), ...S.escritorios.map((x) => op(x.id, x.nome)), h('div', { class: 'sep' }),
     S.depto === 'fiscal' ? h('div', { class: 'di', id: 'esc-preench', onclick: () => { fecharMenus(); irEsc('preench'); } }, 'Preenchimento para geração de declarações') : null, S.depto === 'fiscal' ? h('div', { class: 'sep' }) : null,
+    S.escritorio ? h('div', { class: 'di', id: 'esc-compartilhar', onclick: () => { fecharMenus(); abrirPainelEscritorio(); } }, h('span', null, 'Compartilhar escritório e permissões'), S.poderesEsc?.[S.escritorio]?.compartilhado ? h('span', { class: 'small muted' }, '⇄') : null) : null,
+    h('div', { class: 'di', id: 'esc-entrar', onclick: () => { fecharMenus(); entrarComCodigo(); } }, 'Entrar com código'),
+    h('div', { class: 'sep' }),
     h('div', { class: 'di so-pc', id: 'esc-novo', onclick: () => { fecharMenus(); editarEscritorio(null); } }, '+ Novo escritório'),
-    S.escritorio ? h('div', { class: 'di so-pc', onclick: () => { fecharMenus(); editarEscritorio(S.escritorios.find((x) => x.id === S.escritorio)); } }, 'Renomear ou excluir este escritório') : null);
+    S.escritorio && souDonoEsc(S.escritorio) ? h('div', { class: 'di so-pc', onclick: () => { fecharMenus(); editarEscritorio(S.escritorios.find((x) => x.id === S.escritorio)); } }, 'Renomear ou excluir este escritório') : null);
   const r = ancora.getBoundingClientRect(); dd.style.position = 'fixed'; dd.style.left = r.left + 'px'; dd.style.top = (r.bottom + 6) + 'px'; dd.style.right = 'auto'; dd.style.width = Math.max(240, r.width) + 'px';
   document.body.appendChild(dd);
 }
@@ -630,17 +671,29 @@ function menuEstabelecimentos(ancora) {
   const rot = (x) => (ehMatriz(x) ? 'Matriz' : `Filial ${x.cnpj.slice(8, 12)}`);
   const desenhaL = (q = '') => {
     const qd = q.replace(/\D/g, ''); const ql = q.trim().toLowerCase();
-    const f = g.filter((x) => !ql || rot(x).toLowerCase().includes(ql) || (x.estabelecimento || '').toLowerCase().includes(ql) || (qd && x.cnpj.includes(qd)));
-    lista.replaceChildren(...f.slice(0, 200).map((x) => h('div', { class: 'di' + (x.id === e.id ? ' on' : ''), onclick: () => { fecharMenus(); if (x.id !== e.id) abrirEmpresa(x.id, S.view); } },
-      h('span', null, h('b', null, rot(x)), h('small', { class: 'muted', style: { display: 'block' } }, `CNPJ ${fmtCNPJ(x.cnpj)}`)), x.id === e.id ? h('span', { class: 'small muted' }, 'aberta') : null)),
+    const f = g.filter((x) => !ql || rot(x).toLowerCase().includes(ql) || (x.estabelecimento || '').toLowerCase().includes(ql) || (qd && x.cnpj.includes(qd))).sort((a, b) => ehFav(b) - ehFav(a));
+    const nFav = f.filter(ehFav).length;
+    lista.replaceChildren(...f.slice(0, 200).flatMap((x, i) => [i === nFav && nFav ? h('div', { class: 'sep' }) : null, h('div', { class: 'di' + (x.id === e.id ? ' on' : ''), onclick: () => { fecharMenus(); if (x.id !== e.id) abrirEmpresa(x.id, S.view); } },
+      h('span', null, h('b', null, rot(x)), h('small', { class: 'muted', style: { display: 'block' } }, `CNPJ ${fmtCNPJ(x.cnpj)}`)), x.id === e.id ? h('span', { class: 'small muted' }, 'aberta') : null, g.length > 1 ? estrela(x, () => desenhaL(busca?.value || '')) : null)]).filter(Boolean),
       ...(f.length ? [] : [h('div', { class: 'small muted', style: { padding: '8px 12px' } }, 'Nenhum estabelecimento encontrado.')]));
   };
   const busca = g.length > 6 ? h('input', { class: 'input', placeholder: 'Filial ou CNPJ', style: { margin: '4px 10px 6px', width: 'calc(100% - 20px)' }, oninput: (ev) => desenhaL(ev.target.value) }) : null;
   const dd = h('div', { class: 'dropdown', role: 'menu', id: 'menu-estab', onclick: (ev) => ev.stopPropagation() },
-    h('div', { class: 'small muted', style: { padding: '8px 12px 4px' } }, e.razao), g.length > 1 ? null : h('div', { class: 'small muted', style: { padding: '0 12px 8px' } }, 'Esta empresa não tem filiais cadastradas.'), busca, lista);
+    h('div', { class: 'small muted', style: { padding: '8px 12px 4px' } }, e.razao), g.length > 1 ? h('div', { class: 'small muted', style: { padding: '0 12px 6px' } }, 'Toque na estrela para deixar as que você mais usa em cima.') : null, g.length > 1 ? null : h('div', { class: 'small muted', style: { padding: '0 12px 8px' } }, 'Esta empresa não tem filiais cadastradas.'), busca, lista);
   desenhaL();
   const r = ancora.getBoundingClientRect(); dd.style.position = 'fixed'; dd.style.left = r.left + 'px'; dd.style.top = (r.bottom + 6) + 'px'; dd.style.right = 'auto'; dd.style.width = Math.max(260, r.width) + 'px'; dd.style.maxHeight = '60vh'; dd.style.overflow = 'auto';
   document.body.appendChild(dd); busca?.focus();
+}
+const souDonoEsc = (id) => { const x = S.escritorios.find((e) => e.id === id); return !x?.owner || !S.eu || x.owner === S.eu || x.owner === 'demo'; };
+async function irParaEscritorio(id) { S.escritorio = id || null; try { sessionStorage.setItem('apura.esc', S.escritorio || ''); } catch { /* */ } await carregarEmpresas(); abrirEscritorio(S.viewEsc === 'empresas' ? 'empresas' : 'painel'); }
+async function abrirPainelEscritorio() {
+  const esc = S.escritorios.find((x) => x.id === S.escritorio); if (!esc) return;
+  await painelEscritorio({ S, esc,
+    recarregar: async (saiu) => { if (saiu) S.escritorio = null; await carregarEmpresas(); abrirEscritorio(S.viewEsc || 'painel'); },
+    renomear: async (nome) => {
+      if (!nome) { editarEscritorio(esc); return; }
+      try { await S.store.salvarEscritorio({ id: esc.id, nome }); await carregarEmpresas(); abrirEscritorio(S.viewEsc || 'painel'); toast(`Escritório agora se chama ${nome}.`); } catch (e) { toast(e.message); }
+    } });
 }
 function editarEscritorio(x) {
   const nome = h('input', { class: 'input', value: x?.nome || '', placeholder: 'Nome do escritório' });
@@ -661,7 +714,9 @@ async function abrirEscritorio(view = 'painel') {
   casca('escritorio');
   await desenhaEsc();
 }
-function irEsc(k) { if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaEsc(); }
+// recolhe os grupos (empresas com filiais e os grupos do menu lateral): cada entrada começa do zero
+function recolherTudo() { try { for (const k of ['apura.grupos', 'apura.gruposF', 'apura.decl', 'apura.icmsg', 'apura.pcg', 'apura.rdecl', 'apura.rnfse', 'apura.dpconv']) sessionStorage.removeItem(k); } catch { /* */ } }
+function irEsc(k) { if (k === 'empresas') recolherTudo(); if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaEsc(); }
 async function desenhaEsc() {
   const c = document.getElementById('content'); if (!c) return;
   crumb(...(NAV_ESC[S.viewEsc].sub ? [NAV_ESC[NAV_ESC[S.viewEsc].sub].nome, NAV_ESC[S.viewEsc].nome] : [NAV_ESC[S.viewEsc].nome]));
@@ -677,6 +732,7 @@ async function desenhaEsc() {
       avulsos: () => viewAvulsos({ S, cabecalho, irEsc }), captura: () => viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp: () => seletorComp(desenhaEsc) }) }[S.viewEsc];
     let el = await v(D);
     if (NAV_ESC[S.viewEsc]?.sub === 'agenda') el = h('div', null, abas([['pendencias', 'Pendências'], ['calendario', 'Calendário'], ['atividades', 'Atividades']], S.viewEsc, (k) => irEsc(k)), el);
+    const avn = S.escritorio ? avisoNivel(S.escritorio) : null; if (avn) el = h('div', null, avn, el);
     mostrar(c, chave, el);
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
 }
@@ -693,6 +749,7 @@ async function irItem(it) {
   if (it.acao === 'pagar') { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'resumo'); return; }
   if (it.acao === 'certificado') { await abrirEmpresa(it.emp.id, 'config'); return; }
   if (it.acao === 'funcionarios') { await abrirEmpresa(it.emp.id, 'funcionarios'); return; }
+  if (it.acao === 'convencoes') { await abrirEmpresa(it.emp.id, 'convencoes'); return; }
   if (it.acao === 'captura') { abrirEscritorio('captura'); return; }
   await abrirEmpresa(it.emp.id, 'resumo');
 }
@@ -755,7 +812,7 @@ function botaoItem(it, primario) {
   if (it.tipo === 'atividade' || it.tipo === 'obrigacao') return h('button', { class: 'btn sm so-pc ' + (it.feita ? 'ghost' : primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, it.feita ? 'Reabrir' : '✓ Concluir');
   if (it.acao === 'orfa') return h('button', { class: 'btn ghost sm', onclick: (e) => { e.stopPropagation(); resolverOrfa(it); } }, 'Resolver');
   if (it.acao === 'pagar' && !it.feita) return h('button', { class: 'btn ghost sm so-pc', onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, 'Marcar paga');
-  return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : it.acao === 'certificado' ? 'Renovar' : it.acao === 'funcionarios' ? (it.tipo === 'rescisao' ? 'Ver rescisão' : 'Ver férias') : it.acao === 'captura' ? 'Baixar .zip' : 'Abrir');
+  return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : it.acao === 'certificado' ? 'Renovar' : it.acao === 'funcionarios' ? (it.tipo === 'rescisao' ? 'Ver rescisão' : 'Ver férias') : it.acao === 'captura' ? 'Baixar .zip' : it.acao === 'convencoes' ? 'Ver convenção' : 'Abrir');
 }
 // guia que ficou sem a fatura (fatura excluída): refazer ou excluir a guia
 function resolverOrfa(it) {
@@ -788,8 +845,39 @@ function viewPainel(D) {
       kp('conf', 'blue', 'Empresas', String(D.emps.length), `${matriz} matri${matriz === 1 ? 'z' : 'zes'} e ${D.emps.length - matriz} filia${D.emps.length - matriz === 1 ? 'l' : 'is'}`),
       kp('alerta', urg ? 'amber' : 'green', 'Pendências urgentes', String(urg), 'Atrasadas ou vencendo em até 3 dias'),
       kp('tarefa', 'green', 'Atividades do mês', ocsMes.length ? `${ocsMes.filter((o) => o.feita).length} de ${ocsMes.length}` : '—', ocsMes.length ? `concluídas em ${compLonga(S.comp).split('/')[0]}` : 'Nenhuma atividade cadastrada')),
-    h('div', { class: 'two' }, carteira(D, { limite: 8 }), agendaSemana(D)),
+    h('div', { class: 'two' }, fechamentoMes(D), agendaSemana(D)),
     S.depto === 'fiscal' ? blocoImpostos({ S, D, abrirEmpresa: (id, v) => abrirEmpresa(id, v) }) : null);
+}
+// Visão geral: como está o fechamento do mês (as empresas ficam no menu Empresas)
+function fechamentoMes(D) {
+  const box = h('div', { class: 'card fmes' });
+  const fs = D.emps.map((e) => ({ e, f: fechamentoDe(e, D.res, D), sit: situacaoEmpresa(e, D) }));
+  const ok = fs.filter((x) => x.f.completo || x.f.travada).length; const tot = fs.length;
+  const falta = fs.filter((x) => !(x.f.completo || x.f.travada)).sort((a, b) => (b.sit[1] === 'red') - (a.sit[1] === 'red') || a.f.itens.filter((i) => i.ok).length - b.f.itens.filter((i) => i.ok).length || a.e.razao.localeCompare(b.e.razao));
+  const pct = tot ? Math.round((ok / tot) * 100) : 0;
+  const mes = compLonga(S.comp).split('/')[0];
+  box.append(h('div', { class: 'ch2' }, h('h3', null, `Fechamento de ${mes.toLowerCase()}`), h('a', { onclick: () => irEsc('empresas') }, 'Ver empresas')),
+    h('div', { class: 'fmbar' }, h('div', { class: 'fmnum' }, h('b', { class: 'num' }, `${ok} de ${tot}`), h('small', null, tot ? `empresa${tot === 1 ? '' : 's'} com o mês fechado` : 'Nenhuma empresa neste escritório ainda')), h('div', { class: 'fmpro' }, h('i', { style: { width: pct + '%' } }))));
+  if (tot) {
+    box.append(h('div', { class: 'fmsub' }, falta.length ? `Faltam ${falta.length}` : 'Todas fechadas ✓'));
+    for (const x of falta.slice(0, 6)) {
+      const faltam = x.f.itens.filter((i) => !i.ok).map((i) => i.nome);
+      box.append(h('div', { class: 'fmrow', tabindex: '0', role: 'button', onclick: () => abrirEmpresa(x.e.id), onkeydown: (ev) => { if (ev.key === 'Enter') abrirEmpresa(x.e.id); } },
+        h('div', { class: 'mm' }, iniciais(x.e.razao)), h('div', { class: 'cn' }, h('b', { class: 'pn' }, nomeCurto(x.e)), h('small', { class: 'pn' }, faltam.length ? 'Falta: ' + faltam.join(', ') : 'Falta concluir')),
+        h('span', { class: 'pill ' + x.sit[1] }, x.sit[0])));
+    }
+    if (falta.length > 6) box.append(h('a', { class: 'mais', onclick: () => irEsc('empresas') }, `Ver as outras ${falta.length - 6}`));
+  }
+  if (S.depto === 'fiscal') {
+    const hoje = new Date(); const venc = (D.certs || []).map((c) => ({ c, e: D.emps.find((e) => e.id === c.empresa_id), d: Math.ceil((new Date(c.validade + 'T23:59:59') - hoje) / 864e5) })).filter((x) => x.e && x.d <= 30).sort((a, b) => a.d - b.d);
+    if (venc.length) {
+      box.append(h('div', { class: 'fmsub' }, 'Certificados digitais'));
+      for (const x of venc.slice(0, 3)) box.append(h('div', { class: 'fmrow', tabindex: '0', role: 'button', onclick: () => abrirEmpresa(x.e.id, 'config') },
+        h('div', { class: 'mm' }, icon('cert', 14)), h('div', { class: 'cn' }, h('b', { class: 'pn' }, nomeCurto(x.e)), h('small', { class: 'pn' }, x.d < 0 ? `Venceu em ${fmtData(x.c.validade)}` : `Vence em ${fmtData(x.c.validade)}`)),
+        h('span', { class: 'pill ' + (x.d < 0 ? 'red' : 'amber') }, x.d < 0 ? 'vencido' : `${x.d} dia${x.d === 1 ? '' : 's'}`)));
+    }
+  }
+  return box;
 }
 // faixa do topo: um item por vez, do mais urgente ao menos urgente, trocando sozinho
 function carrossel(D) {
@@ -830,11 +918,10 @@ function carrossel(D) {
 }
 // carteira: matriz com filiais abaixo (seta), situação de cada CNPJ
 function carteira(D, { limite, completa } = {}) {
-  let aba = lembrado('abaCart', 'todas'); let q = '';
+  let aba = lembrado('abaCart', 'todas'); let q = ''; let uf = '';
   let abertos = new Set(); try { abertos = new Set(JSON.parse(sessionStorage.getItem('apura.grupos') || '[]')); } catch { /* */ }
-  let fechados = new Set(); try { fechados = new Set(JSON.parse(sessionStorage.getItem('apura.gruposF') || '[]')); } catch { /* */ }
-  // grupo pequeno (até 5 estabelecimentos) já vem aberto; grupo grande abre ao clicar
-  const aberto = (g) => (g.filhas.length < 5 ? !fechados.has(g.k) : abertos.has(g.k));
+  // todos os grupos começam recolhidos; abrem ao clicar (ao voltar para Empresas, recolhem de novo)
+  const aberto = (g) => abertos.has(g.k);
   const box = h('div', { class: 'card cart' });
   const corpo = h('div');
   const desenha = () => {
@@ -843,6 +930,7 @@ function carteira(D, { limite, completa } = {}) {
       if (aba === 'pend' && !(cor === 'red' || cor === 'amber' || cor === 'blue')) return false;
       if (aba === 'dia' && !(cor === 'green')) return false;
       if (aba === 'comp' && !e.compartilhada) return false;
+      if (uf && (e.uf || '').toUpperCase() !== uf) return false;
       const qq = q.trim().toLowerCase(); const qd = qq.replace(/\D/g, '');
       return !qq || e.razao.toLowerCase().includes(qq) || (e.estabelecimento || '').toLowerCase().includes(qq) || (qd.length > 2 && e.cnpj.includes(qd));
     };
@@ -850,13 +938,13 @@ function carteira(D, { limite, completa } = {}) {
     const chaveGrupo = (e) => { const m = ehFilial(e) && e.perfil_fiscal?.matriz_id ? porId.get(e.perfil_fiscal.matriz_id) : null; return (m || e).cnpj.slice(0, 8); };
     const grupos = new Map(); for (const e of D.emps) { const k = chaveGrupo(e); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(e); }
     const grs = [...grupos.entries()].map(([k, lst]) => { const ord = [...lst].sort((a, b) => ehMatriz(b) - ehMatriz(a) || a.cnpj.localeCompare(b.cnpj)); const cab = ord.find(ehMatriz) || ord[0]; return { k, cab, filhas: ord.filter((e) => e !== cab) }; })
-      .sort((a, b) => a.cab.razao.localeCompare(b.cab.razao));
+      .sort((a, b) => [a.cab, ...a.filhas].some(ehFav) * -1 - [b.cab, ...b.filhas].some(ehFav) * -1 || a.cab.razao.localeCompare(b.cab.razao));
     const linha = (e, { filial, filhos, raiz, ctx }) => {
       const [sit, cor] = situacaoEmpresa(e, D); const ab = abertos.has(raiz);
       const f = completa ? fechamentoDe(e, D.res, D) : null;
       return h('div', { class: 'crow' + (filial ? ' fil' : '') + (ctx ? ' ctx' : ''), tabindex: '0', role: 'button', onclick: () => abrirEmpresa(e.id), onkeydown: (ev) => { if (ev.key === 'Enter') abrirEmpresa(e.id); } },
         filial ? h('span', { class: 'ram' }, '└') : filhos ? h('button', { class: 'eseta' + (ab ? ' on' : ''), title: ab ? 'Fechar filiais' : 'Abrir filiais', onclick: (ev) => { ev.stopPropagation(); ab ? abertos.delete(raiz) : abertos.add(raiz); try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); } catch { /* */ } desenha(); } }, '▸') : h('span', { class: 'eseta vazio' }),
-        h('div', { class: 'mm' + (filial ? ' l' : '') }, iniciais(e.razao)),
+        estrela(e, desenha), h('div', { class: 'mm' + (filial ? ' l' : '') }, iniciais(e.razao)),
         h('div', { class: 'cn' }, h('b', { class: 'pn' }, filial ? (e.estabelecimento || 'Filial ' + e.cnpj.slice(8, 12)) : e.razao, e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null, !S.escritorio && !filial && e.meuEscritorio ? h('span', { class: 'esctag' }, S.escritorios?.find((x) => x.id === e.meuEscritorio)?.nome || 'Escritório') : null),
           h('small', { class: 'pn' }, [filial ? 'Filial' : (e.estabelecimento || (ehMatriz(e) ? 'Matriz' : 'Filial')), fmtCNPJ(e.cnpj), filhos ? `${filhos} filia${filhos === 1 ? 'l' : 'is'}` : ''].filter(Boolean).join(' · '))),
         completa ? h('span', { class: 'ci small muted pn' }, [e.uf, rotulosTipo(e.tipos).join(', '), e.regime].filter(Boolean).join(' · ')) : null,
@@ -870,7 +958,7 @@ function carteira(D, { limite, completa } = {}) {
       const [sit, cor] = situacaoEmpresa(e, D);
       const f = completa ? fechamentoDe(e, D.res, D) : null;
       return h('div', { class: 'crow est', tabindex: '0', role: 'button', 'data-grupo': raiz, onclick: () => abrirEmpresa(e.id), onkeydown: (ev) => { if (ev.key === 'Enter') abrirEmpresa(e.id); } },
-        h('span', { class: 'estp' }, '•'),
+        estrela(e, desenha),
         h('div', { class: 'cn' }, h('b', { class: 'pn' }, rotEst(e), h('span', { class: 'estc' }, ` · CNPJ ${fmtCNPJ(e.cnpj)}`), e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null),
           e.estabelecimento && !/^(matriz|filial\b)/i.test(e.estabelecimento) ? h('small', { class: 'pn' }, e.estabelecimento) : null),
         completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, x.nome[0]))) : null,
@@ -882,7 +970,7 @@ function carteira(D, { limite, completa } = {}) {
       const sits = membros.map((e) => situacaoEmpresa(e, D)); const its = D.pend.filter((it) => membros.some((e) => e.id === it.emp?.id));
       const atr = its.filter((it) => it.u.k === 'atrasada' && it.u.cor === 'red').length; const pend = its.filter((it) => !it.aguardando).length;
       const [sit, cor] = atr ? [`${atr} atrasada${atr > 1 ? 's' : ''}`, 'red'] : pend ? [`${pend} pendência${pend > 1 ? 's' : ''}`, 'amber'] : sits.every(([, c]) => c === 'green') ? ['Em dia', 'green'] : ['Revisão enviada', 'blue'];
-      const alterna = () => { if (filtro) return; if (g.filhas.length < 5) { ab ? fechados.add(g.k) : fechados.delete(g.k); } else { ab ? abertos.delete(g.k) : abertos.add(g.k); } try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); sessionStorage.setItem('apura.gruposF', JSON.stringify([...fechados])); } catch { /* */ } desenha(); };
+      const alterna = () => { if (filtro) return; ab ? abertos.delete(g.k) : abertos.add(g.k); try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); } catch { /* */ } desenha(); };
       const nEst = 1 + g.filhas.length;
       return h('div', { class: 'crow grp', tabindex: '0', role: 'button', 'aria-expanded': String(ab), onclick: alterna, onkeydown: (ev) => { if (ev.key === 'Enter') alterna(); } },
         h('span', { class: 'eseta' + (ab ? ' on' : '') }, '▸'),
@@ -890,10 +978,10 @@ function carteira(D, { limite, completa } = {}) {
         h('div', { class: 'cn' }, h('b', { class: 'pn' }, g.cab.razao), h('small', { class: 'pn' }, `${nEst} estabelecimentos · matriz e ${g.filhas.length} filia${g.filhas.length === 1 ? 'l' : 'is'}`)),
         h('span', { class: 'pill ' + cor }, sit));
     };
-    const filtro = aba !== 'todas' || !!q.trim();
+    const filtro = aba !== 'todas' || !!q.trim() || !!uf;
     const linhas = [];
     for (const g of grs) {
-      const membros = [g.cab, ...g.filhas];
+      const membros = [g.cab, ...g.filhas].sort((a, b) => ehFav(b) - ehFav(a));
       const passam = membros.filter(passa);
       if (!passam.length) continue;
       if (!g.filhas.length) { linhas.push(linha(g.cab, { raiz: g.k })); continue; }
@@ -905,9 +993,15 @@ function carteira(D, { limite, completa } = {}) {
     corpo.replaceChildren(...[h('div', { class: 'thd' }, h('span', null, 'Empresa / CNPJ'), h('span', null, 'Situação')), ...(lim.length ? lim : [h('div', { class: 'small muted', style: { padding: '18px 4px' } }, D.emps.length ? 'Nenhuma empresa neste filtro.' : 'Nenhuma empresa neste escritório ainda.')]),
       limite && linhas.length > limite ? h('a', { class: 'mais', onclick: () => irEsc('empresas') }, `Ver todas (${D.emps.length})`) : null].filter(Boolean));
   };
+  // filtro por UF: aparece quando as empresas são de mais de um estado; as UFs entram sozinhas conforme surgem
+  function selUF() {
+    const ufs = [...new Set(D.emps.map((e) => (e.uf || '').toUpperCase()).filter(Boolean))].sort();
+    if (ufs.length < 2) return null;
+    return h('select', { class: 'input ufsel', id: 'filtro-uf', title: 'Filtrar por UF', onchange: (e) => { uf = e.target.value; desenha(); } }, h('option', { value: '' }, 'Todas as UF'), ...ufs.map((u) => h('option', { value: u }, u)));
+  }
   const tabs = h('div', { class: 'tabs' }, ...[['todas', 'Todas'], ['pend', 'Com pendência'], ['dia', 'Em dia'], ['comp', 'Compartilhadas']].map(([k, t]) => h('button', { class: aba === k ? 'on' : '', onclick: (e) => { aba = k; lembrar('abaCart', k); [...e.target.parentElement.children].forEach((b) => b.classList.toggle('on', b === e.target)); desenha(); } }, t)));
   box.append(h('div', { class: 'ch2' }, h('h3', null, completa ? 'Empresas' : 'Carteira de empresas'),
-    completa ? h('label', { class: 'search' }, icon('search', 15), h('input', { placeholder: 'Nome ou CNPJ', oninput: (e) => { q = e.target.value; desenha(); } })) : h('a', { onclick: () => irEsc('empresas') }, 'Ver todas')), tabs, corpo);
+    completa ? h('div', { class: 'cfil' }, selUF(), h('label', { class: 'search' }, icon('search', 15), h('input', { placeholder: 'Nome ou CNPJ', oninput: (e) => { q = e.target.value; desenha(); } }))) : h('a', { onclick: () => irEsc('empresas') }, 'Ver todas')), tabs, corpo);
   desenha();
   return box;
 }
@@ -948,12 +1042,18 @@ function novaEmpresa() {
     aoSalvar: async (e) => { await carregarEmpresas(); if (!S.empresas.some((x) => x.id === e.id)) { S.escritorio = e.escritorio_id || null; await carregarEmpresas(); } abrirEmpresa(e.id, 'resumo'); }, aoCancelar: () => abrirEscritorio('empresas') }));
 }
 function entrarComCodigo() {
-  const inp = h('input', { class: 'input num', placeholder: 'APR-XXXX-XXXX', style: { textTransform: 'uppercase', letterSpacing: '.06em', fontSize: '16px' } });
+  const inp = h('input', { class: 'input num', id: 'cod-entrar', placeholder: 'APR-XXXX-XXXX ou ESC-XXXX-XXXX', style: { textTransform: 'uppercase', letterSpacing: '.06em', fontSize: '16px' } });
   const msg = h('div', { class: 'msg slim hide' });
-  const fechar = abrirModal('Entrar com código', [h('p', { class: 'small muted', style: { marginBottom: '12px' } }, `Digite o código que o dono da empresa gerou em “Compartilhar”. A empresa entra no escritório ${nomeEscritorio()}.`), msg, inp],
+  const fechar = abrirModal('Entrar com código', [h('p', { class: 'small muted', style: { marginBottom: '12px' } }, `Código de empresa (APR): a empresa entra no escritório ${nomeEscritorio()}. Código de escritório (ESC): você entra no escritório de quem convidou e escolhe quais empresas suas levar.`), msg, inp],
     [['Entrar', async () => {
-      try { const r = await S.store.usarCodigo(inp.value, S.escritorio); fechar(); await carregarEmpresas(); toast(`Você agora tem acesso a ${r.razao}.`); abrirEmpresa(r.empresa_id, 'resumo'); }
-      catch (e) { msg.className = 'msg err slim'; msg.textContent = e.message; }
+      const cod = inp.value.trim().toUpperCase();
+      try {
+        if (cod.startsWith('ESC')) {
+          await entrarNoEscritorio({ S, codigo: cod, depois: async (escId) => { await carregarEmpresas(); await irParaEscritorio(escId); } });
+          fechar(); return;
+        }
+        const r = await S.store.usarCodigo(cod, S.escritorio); fechar(); await carregarEmpresas(); toast(`Você agora tem acesso a ${r.razao}.`); abrirEmpresa(r.empresa_id, 'resumo');
+      } catch (e) { msg.className = 'msg err slim'; msg.textContent = e.message; }
     }, 'primary']]);
   setTimeout(() => inp.focus(), 50);
 }
@@ -1156,6 +1256,7 @@ async function abrirEmpresa(id, view = 'resumo') {
   if (!S.empresa) { await abrirEscritorio('painel'); return; }
   if ((S.empresa.meuEscritorio || null) !== (S.escritorio || null)) { S.escritorio = S.empresa.meuEscritorio || null; await carregarEmpresas(); S.empresa = S.todasEmpresas.find((e) => e.id === id); }
   if (bloqueado(view)) view = 'resumo';
+  recolherTudo(); // menu lateral recolhido (o grupo do módulo aberto continua aceso)
   S.view = view;
   casca('empresa');
   await desenhaView();
@@ -1184,9 +1285,10 @@ async function desenhaView() {
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
-    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
     let el = VIEWS[S.view]?.construcao ? telaConstrucao(S.view) : await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
+    const avn = avisoNivel(S.empresa.meuEscritorio); if (avn) el = h('div', null, avn, el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
     if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
@@ -1272,14 +1374,14 @@ async function compartilhar(e) {
   const carregaMembros = async () => {
     const ms = await S.store.membros(e.id).catch(() => []);
     lista.replaceChildren(h('b', { style: { fontSize: '13px' } }, 'Com acesso'), ...ms.map((m) => h('div', { class: 'r' }, h('span', { class: 'avatar sm' }, iniciais(m.nome || m.email)),
-      h('div', null, h('b', null, m.nome || m.email || 'Usuário'), h('small', null, m.dono ? ' · dono' : ` · desde ${fmtData(String(m.desde).slice(0, 10))}`)),
+      h('div', null, h('b', null, m.nome || m.email || 'Usuário'), h('small', null, m.desde ? ` · desde ${fmtData(String(m.desde).slice(0, 10))}` : ' · usuário')),
       !m.dono && !e.compartilhada ? h('a', { onclick: async () => { if (!(await confirmar({ titulo: 'Remover o acesso?', texto: `${m.nome || 'Esta pessoa'} deixa de ver esta empresa.`, ok: 'Remover', perigo: true }))) return; await S.store.removerMembro(e.id, m.user_id); await S.store.registrar(e.id, 'geral', 'Acesso removido', { texto: m.nome || m.email || '' }); carregaMembros(); } }, 'Remover acesso') : null)));
   };
   if (e.compartilhada) {
     const escSel = h('select', { class: 'input' }, h('option', { value: '' }, 'Geral'), ...(S.escritorios || []).map((x) => h('option', { value: x.id, selected: x.id === e.meuEscritorio }, x.nome)));
-    const fechar = abrirModal('Empresa compartilhada com você', [h('p', null, 'Você e o dono trabalham juntos nesta empresa. O histórico mostra quem fez cada coisa.'), lista,
+    const fechar = abrirModal('Empresa compartilhada com você', [h('p', null, 'Vocês trabalham juntos nesta empresa. O histórico mostra quem fez cada coisa.'), lista,
       h('div', { class: 'field', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'Mostrar no escritório'), escSel)],
-    [['Sair desta empresa', async () => { if (!(await confirmar({ titulo: 'Sair desta empresa?', texto: 'Você deixa de ver esta empresa. Para voltar, precisa de um novo código do dono.', ok: 'Sair', perigo: true }))) return; await S.store.sairEmpresa(e.id); fechar(); await carregarEmpresas(); abrirEscritorio('painel'); }],
+    [['Sair desta empresa', async () => { if (!(await confirmar({ titulo: 'Sair desta empresa?', texto: 'Você deixa de ver esta empresa. Para voltar, precisa de um novo código de quem compartilhou.', ok: 'Sair', perigo: true }))) return; await S.store.sairEmpresa(e.id); fechar(); await carregarEmpresas(); abrirEscritorio('painel'); }],
       ['Salvar', async () => { await S.store.salvarParticipacao(e.id, escSel.value || null); fechar(); await carregarEmpresas(); abrirEmpresa(e.id, 'resumo'); toast('Salvo.'); }, 'primary']]);
     void fechar; carregaMembros(); return;
   }

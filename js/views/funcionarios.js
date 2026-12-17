@@ -5,7 +5,7 @@ import { periodosFerias, situacaoFerias, STATUS_FERIAS } from '../dp/ferias.js';
 import { calcularRescisao, TIPOS } from '../dp/rescisao.js';
 import { dataBr, hojeIso, addDias, diasEntre } from '../dp/datas.js';
 import { lerPlanilha, dataPlanilha, numPlanilha } from '../dp/planilha.js';
-import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
+import { gerarXlsx, gerarXlsxCelulas, baixar } from '../fiscal/xlsx.js';
 import { chaveFunc } from '../fiscal/ponto.js';
 import { sugerirSexo } from '../dp/nomes.js';
 
@@ -90,7 +90,7 @@ export async function viewFuncionarios({ S, cabecalho }) {
         return h('tr', { class: 'clic' + (sel.has(f.id) ? ' selr' : ''), onclick: () => ficha(f) },
           h('td', { onclick: (e) => e.stopPropagation() }, h('input', { type: 'checkbox', checked: sel.has(f.id), onchange: (e) => { if (e.target.checked) sel.add(f.id); else sel.delete(f.id); e.target.closest('tr').classList.toggle('selr', e.target.checked); conta(); } })),
           h('td', null, h('b', null, f.nome), h('div', { class: 'small muted' }, [f.cargo, fmtCPF(f.cpf), sug ? `sugestão: ${sug === 'F' ? 'mulher' : 'homem'}` : ''].filter(Boolean).join(' · '))),
-          h('td', { class: 'num' }, f.admissao ? dataBr(f.admissao) : h('span', { class: 'pill amber' }, 'Informar')), h('td', { class: 'r num' }, f.salario ? fmtMoeda(f.salario) : '—'), h('td', null, dom(f)),
+          h('td', { class: 'num' }, f.admissao ? dataBr(f.admissao) : h('span', { class: 'pill amber' }, 'Informar')), h('td', { class: 'r num' }, f.salarioRestrito ? h('span', { class: 'small muted', title: 'O responsável pelo DP restringiu os salários' }, 'restrito') : f.salario ? fmtMoeda(f.salario) : '—'), h('td', null, dom(f)),
           h('td', null, f.admissao ? pill(s.status) : '—'), h('td', { class: 'num' }, p?.limiteInicio ? dataBr(p.limiteInicio) : p?.status === 'aquisicao' ? `aquisição ${p.avos}/12` : '—'),
           h('td', null, h('span', { class: 'pill ' + SIT[f.situacao || 'ativo'][1] }, SIT[f.situacao || 'ativo'][0])), h('td', { class: 'r' }, h('span', { class: 'small', style: { color: 'var(--b-d)' } }, 'Abrir ›'))); })))));
   }
@@ -123,12 +123,12 @@ export async function viewFuncionarios({ S, cabecalho }) {
     const lin = (r, v) => h('div', { class: 'nfl' }, h('span', null, r), h('b', null, v || '—'));
     const fechar = abrirModal(f.nome, [
       h('div', { class: 'nfgrid' },
-        h('div', { class: 'nfb' }, h('h4', null, 'Identificação'), lin('CPF', fmtCPF(f.cpf)), lin('Nº folha', f.folha), lin('Cargo', f.cargo), lin('Departamento', f.depto), lin('Admissão', f.admissao ? dataBr(f.admissao) : ''), lin('Salário', f.salario ? fmtMoeda(f.salario) : ''), lin('Jornada', f.jornada),
+        h('div', { class: 'nfb' }, h('h4', null, 'Identificação'), lin('CPF', fmtCPF(f.cpf)), lin('Nº folha', f.folha), lin('Cargo', f.cargo), lin('Departamento', f.depto), lin('Admissão', f.admissao ? dataBr(f.admissao) : ''), lin('Salário', f.salarioRestrito ? 'Restrito pelo responsável do DP' : f.salario ? fmtMoeda(f.salario) : ''), lin('Jornada', f.jornada),
           lin('Regra dos domingos (ponto)', f.funcionaria === true ? 'Recebe (funcionária)' : f.funcionaria === false ? 'Não recebe' : 'A marcar'), lin('Situação', SIT[f.situacao || 'ativo'][0] + (f.demissao ? ' em ' + dataBr(f.demissao) : ''))),
         h('div', { class: 'nfb' }, h('h4', null, 'Férias'), !f.admissao ? h('div', { class: 'small muted' }, 'Informe a admissão para calcular as férias.') : h('div', null,
           ...per.slice().reverse().map((p) => h('div', { class: 'ptdec' }, h('div', null, h('b', null, `${dataBr(p.aqIni)} a ${dataBr(p.aqFim)}`), h('small', { class: 'muted' }, p.status === 'aquisicao' ? `Em aquisição · ${p.avos}/12` : `Saldo ${p.saldo} de ${p.direito} dias · concessivo até ${dataBr(p.concFim)}${p.limiteInicio ? ' · iniciar até ' + dataBr(p.limiteInicio) : ''}`),
             ...p.gozos.map((g) => h('small', null, `Gozou ${g.dias} dia(s) a partir de ${dataBr(g.ini)}${g.abono ? ` + ${g.abono} vendido(s)` : ''} `, h('a', { onclick: () => removerFerias(f, g, fechar) }, 'remover')))), pill(p.status)))))),
-      f.rescisao?.resultado ? h('div', { class: 'nfb' }, h('h4', null, 'Rescisão'), lin('Tipo', f.rescisao.resultado.tipoNome), lin('Líquido a pagar', fmtMoeda(f.rescisao.resultado.totais.liquido)), lin('Pagar até', dataBr(f.rescisao.resultado.prazos[0].data)), lin('Calculada por', `${f.rescisao.quem || ''} · ${f.rescisao.em ? new Date(f.rescisao.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}`)) : null],
+      f.rescisao?.resultado ? h('div', { class: 'nfb' }, h('h4', null, 'Rescisão'), lin('Tipo', f.rescisao.resultado.tipoNome), lin('Líquido a pagar', f.rescisao.protegida ? 'Restrito pelo responsável do DP' : fmtMoeda(f.rescisao.resultado.totais?.liquido)), lin('Pagar até', dataBr(f.rescisao.resultado.prazos[0].data)), lin('Calculada por', `${f.rescisao.quem || ''} · ${f.rescisao.em ? new Date(f.rescisao.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}`)) : null],
     [['Excluir', () => excluir(f, fechar)], ['Editar', () => { fechar(); editar(f); }],
       ...(f.situacao !== 'demitido' ? [['Registrar férias', () => { fechar(); registrarFerias(f); }], ['Informar demissão', () => { fechar(); demitir(f); }, 'primary']] : [['Ver rescisão', () => { fechar(); verRescisao(f); }, 'primary']])], true);
   }
@@ -139,7 +139,7 @@ export async function viewFuncionarios({ S, cabecalho }) {
     const v = f || { situacao: 'ativo' };
     const I = (k, extra = {}) => h('input', { class: 'input', value: v[k] ?? '', ...extra });
     const nome = I('nome'); const cpf = I('cpf', { value: v.cpf ? fmtCPF(v.cpf) : '', placeholder: '000.000.000-00' }); const folha = I('folha'); const cargo = I('cargo'); const depto = I('depto');
-    const adm = I('admissao', { type: 'date' }); const sal = I('salario', { value: v.salario ? String(v.salario).replace('.', ',') : '', placeholder: '0,00', inputmode: 'decimal' }); const jor = I('jornada', { placeholder: 'Ex.: 44h semanais · 6x1' });
+    const adm = I('admissao', { type: 'date' }); const sal = I('salario', { value: v.salario ? String(v.salario).replace('.', ',') : '', placeholder: v.salarioRestrito ? 'restrito pelo responsável do DP' : '0,00', inputmode: 'decimal', disabled: !!v.salarioRestrito }); const jor = I('jornada', { placeholder: 'Ex.: 44h semanais · 6x1' });
     const fem = h('select', { class: 'input' }, ...[['', 'A marcar'], ['true', 'Mulher · recebe domingos'], ['false', 'Homem · não recebe domingos']].map(([x, t]) => h('option', { value: x, selected: String(v.funcionaria ?? '') === x }, t)));
     const sit = h('select', { class: 'input' }, ...[['ativo', 'Ativo'], ['afastado', 'Afastado']].map(([x, t]) => h('option', { value: x, selected: v.situacao === x }, t)));
     const fechar = abrirModal(f ? 'Editar funcionário' : 'Cadastrar funcionário', [h('div', { class: 'fgrid2' },
@@ -283,6 +283,13 @@ export async function viewFuncionarios({ S, cabecalho }) {
   }
   function verRescisao(f) {
     const R = f.rescisao; const r = R?.resultado; if (!r) return;
+    // valores restritos pelo responsável do DP: só tipo, prazos e se foi paga
+    if (R.protegida) {
+      const fechar = abrirModal(`Rescisão · ${f.nome}`, [h('div', { class: 'msg slim info', style: { marginBottom: '12px' } }, 'Os valores desta rescisão estão restritos pelo responsável do DP.'),
+        h('div', { class: 'nfb' }, h('h4', null, r.tipoNome || 'Rescisão'), ...(r.prazos || []).map((p) => h('div', { class: 'nfl' }, h('span', null, p.rotulo), h('b', null, dataBr(p.data)))), h('div', { class: 'nfl' }, h('span', null, 'Situação'), h('b', null, R.paga ? 'Paga' : 'A pagar')))],
+      R.paga ? [] : [['Marcar como paga', async () => { try { await store.salvarFuncionario({ ...f, rescisao: { ...R, paga: true, pagaEm: new Date().toISOString(), pagaPor: quem } }); } catch (e) { toast(e.message); return; } await store.registrar?.(emp.id, 'dp', 'Rescisão marcada como paga', { texto: f.nome }).catch(() => {}); fechar(); await carregar(); desenha(); toast('Rescisão marcada como paga.'); }, 'primary']], true);
+      return;
+    }
     const E = R.entrada || {};
     const tab = (titulo, l, total) => h('div', { class: 'nfb' }, h('h4', null, titulo), h('table', { class: 'tbl res rstab' },
       h('thead', null, h('tr', null, h('th', null, 'Verba'), h('th', null, 'Referência'), h('th', null, 'Base legal'), h('th', { class: 'r' }, 'Valor'))),
@@ -312,8 +319,14 @@ export async function viewFuncionarios({ S, cabecalho }) {
   return raiz;
 }
 
-// modelo da planilha de importação
+// modelo da planilha de importação (padrão apura.: logo, cores e células de preenchimento em amarelo)
 export function baixarModeloFuncionarios() {
-  baixar(gerarXlsx([{ nome: 'Funcionários', titulo: 'Modelo de importação · apura.', colunas: [{ titulo: 'Nome', largura: 36 }, { titulo: 'CPF', largura: 16 }, { titulo: 'Cargo', largura: 24 }, { titulo: 'Departamento', largura: 18 }, { titulo: 'Admissão', largura: 12 }, { titulo: 'Salário', tipo: 'moeda', largura: 12 }, { titulo: 'Nº folha', largura: 10 }, { titulo: 'Jornada', largura: 16 }, { titulo: 'Sexo', largura: 8 }],
-    linhas: [['FUNCIONÁRIA EXEMPLO (APAGUE ESTA LINHA)', '000.000.000-00', 'ATENDENTE DE LOJA', 'LOJA', '01/03/2025', 1621, '1001', '44h · 6x1', 'F']] }], 'apura.'), 'Modelo funcionarios apura.xlsx');
+  const C = new Map(); const mg = ['A2:I2', 'A3:I3']; const alt = { 1: 52, 2: 24, 3: 34, 4: 8, 5: 30 };
+  C.set('A2', { v: 'Modelo de importação de funcionários', s: 'h1' });
+  C.set('A3', { v: 'Um funcionário por linha, a partir da linha 6. Exemplo: MARIA DA SILVA · 000.000.000-00 · ATENDENTE · LOJA · 01/03/2025 · 1.621,00 · 1001 · 44h 6x1 · F. Não mude os títulos das colunas.', s: 'nota' });
+  const cols = [['A', 'Nome', 'intxt'], ['B', 'CPF', 'intxt'], ['C', 'Cargo', 'intxt'], ['D', 'Departamento', 'intxt'], ['E', 'Admissão', 'intxt'], ['F', 'Salário', 'in'], ['G', 'Nº folha', 'intxt'], ['H', 'Jornada', 'intxt'], ['I', 'Sexo', 'intxt']];
+  cols.forEach(([c, t]) => C.set(c + '5', { v: t, s: 'th' }));
+  for (let r = 6; r < 306; r++) cols.forEach(([c, , st]) => C.set(c + r, { v: '', s: st }));
+  baixar(gerarXlsxCelulas([{ nome: 'Funcionários', cels: C, larguras: { A: 38, B: 17, C: 24, D: 18, E: 13, F: 14, G: 10, H: 14, I: 8 }, mesclar: mg, alturas: alt, grade: false, imagem: { tam: [165, 43], col: 0, lin: 0, dx: 4, dy: 12 }, congelar: 'A6', paisagem: true }], 'Modelo de importação de funcionários · apura.'), 'Modelo funcionarios apura.xlsx');
 }
+

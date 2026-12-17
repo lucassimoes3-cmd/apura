@@ -1,6 +1,21 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.20.6';
+export const VERSAO = '1.21.0';
 export const NOVIDADES = [
+  { versao: '1.21.0', data: '2026-12-17', itens: [
+    'PIS e COFINS · Gerar contribuições: importe o SPED Fiscal da matriz e das filiais e o apura. monta a EFD-Contribuições do mês (Lucro Real ou Presumido), pedindo só o que falta: energia, aluguéis, serviços, depreciação, saldo credor anterior e retificadora',
+    'Gerar contribuições: créditos puxados da planilha do PIS e COFINS do mês e do cadastro, conferência dos CFOPs (CST das saídas e quais entradas dão crédito) e conferência da estrutura antes de baixar o TXT',
+    'PIS e COFINS · Planilha do mês: modelo no padrão apura. (logo, cores, sem dados de outra empresa) e o preenchimento pelos SPED Fiscal agora inclui a matriz e toda filial que vier nos arquivos',
+    'Vendas das filiais pelos SPED Fiscal só com CFOPs de receita (vendas e serviços): baixa de estoque (5.927), transferências, remessas e devoluções não entram nas vendas nem levam o ICMS, mesmo dentro da mesma nota; a mesma regra vale no Gerar contribuições',
+    'Suporte: ao pedir para incluir algo na planilha, o pedido vai para Falar com o suporte, com anexo',
+    'Visão geral do escritório reorganizada, sem a caixa repetida da carteira de empresas',
+    'Ferramentas rápidas aparecem só no Geral; dentro de um escritório ficam escondidas',
+    'Ao abrir Empresas ou entrar numa empresa, tudo começa recolhido e no Resumo',
+    'Empresas favoritas no topo da lista lateral e filtro por UF nas empresas do escritório',
+    'Escritório compartilhado: código do escritório, quem entra escolhe quais empresas suas vai mover, empresas repetidas são juntadas, responsável por departamento e níveis de acesso (ver, editar, gerar código)',
+    'Salários protegidos: o responsável pelo Departamento Pessoal escolhe quem pode ver os salários',
+    'DP · Convenção coletiva: cadastre o CNPJ do sindicato, o apura. consulta o Mediador sozinho, avisa quando sai convenção nova ou quando a vigente vence e compara cláusula por cláusula com a anterior',
+    'Abertura dos departamentos mais fluida, uma animação só, e sem animação ao atualizar a página',
+  ] },
   { versao: '1.20.6', data: '2026-12-17', itens: [
     'Excluir competência no PIS e COFINS, SPED Contribuições, SPED Fiscal e NFS-e: apaga a apuração, o demonstrativo e as guias do mês, depois de um aviso, para refazer do zero',
     'Fechamento: concluir o PIS e COFINS com o SPED Contribuições consertado gerado marca o SPED Contribuições como feito (matriz e filiais)',

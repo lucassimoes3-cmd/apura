@@ -1516,23 +1516,22 @@ b.pn .esctag { white-space: nowrap; }
 .pncard h2 { margin: 6px 0 0; font-size: 22px; letter-spacing: -.01em; } .pncard p { margin: 0 0 6px; color: var(--mut); }
 .pncard .input { text-align: center; font-size: 17px; height: 48px; } .pncard .btn { height: 46px; font-size: 15px; } .pncard small { color: var(--mut2); font-size: 12px; } .pnerr { color: #B42318; font-size: 12.5px; min-height: 16px; margin-top: -6px; }
 @keyframes pnup { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: none; } }
-/* 1.20.0 abertura dos departamentos (uma vez por login) */
-#home.intro { animation: none; }
-#home.intro .hbrand { animation: hbr .6s cubic-bezier(.2,.8,.2,1) both; }
+/* 1.20.7 abertura dos departamentos: só depois do login, uma animação só (≈1,2 s), só movimento e transparência.
+   O fim de cada passo é a própria tela parada (#home.direto), então nada se mexe quando a abertura termina. */
+#home.intro, #home.direto { animation: none; }
+#home { --ab-ease: cubic-bezier(.22, 1, .36, 1); }
 #home h1 .hw { display: inline-block; white-space: nowrap; }
-#home.intro h1 .hl { display: inline-block; opacity: 0; transform: translateY(.45em); filter: blur(4px); animation: hlet .5s cubic-bezier(.2,.8,.2,1) forwards; }
-#home.intro .hsub { opacity: 0; animation: hfade .6s .95s ease forwards; }
-#home.intro .dcard { opacity: 0; transform: translateY(26px) scale(.97); animation: hcard .75s calc(1.05s + var(--i) * .13s) cubic-bezier(.16,.9,.25,1) forwards; }
-#home.intro .dcard .ilu * { stroke-dasharray: 420; stroke-dashoffset: 420; fill-opacity: 0; animation: hdraw 1.1s calc(1.15s + var(--i) * .13s) cubic-bezier(.4,0,.2,1) forwards, hfill .5s calc(1.85s + var(--i) * .13s) ease forwards; }
-#home.intro .dcard .dsit { opacity: 0; animation: hfade .5s calc(1.9s + var(--i) * .13s) ease forwards; }
-#home.intro .hfix { opacity: 0; animation: hfade .5s 2.05s ease forwards; }
-#home.intro.pulou *, #home.intro.pulou h1 .hl { animation-duration: 0s !important; animation-delay: 0s !important; }
-@keyframes hbr { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
-@keyframes hlet { to { opacity: 1; transform: none; filter: none; } }
-@keyframes hfade { to { opacity: 1; } }
-@keyframes hcard { to { opacity: 1; transform: none; } }
-@keyframes hdraw { to { stroke-dashoffset: 0; } }
-@keyframes hfill { to { fill-opacity: 1; } }
+#home.intro:not(.play) :is(.hbrand, .hme, h1 .hw, .hsub, .dcard, .hfix) { opacity: 0; }
+#home.intro.play :is(.hbrand, .hme) { animation: abTopo .5s var(--ab-ease) both; }
+#home.intro.play h1 .hw { animation: abSobe .6s calc(.08s + var(--w, 0) * .07s) var(--ab-ease) both; }
+#home.intro.play .hsub { animation: abSobe .55s .26s var(--ab-ease) both; }
+#home.intro.play .dcard { animation: abCartao .62s calc(.36s + var(--i, 0) * .11s) var(--ab-ease) both; }
+#home.intro.play .hfix { animation: abFade .5s .72s ease-out both; }
+#home .dcard .dsit.chegou { animation: abFade .3s ease-out both; }
+@keyframes abTopo { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes abSobe { from { opacity: 0; transform: translateY(10px); } }
+@keyframes abCartao { from { opacity: 0; transform: translateY(18px); } }
+@keyframes abFade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #home.intro * { animation: none !important; opacity: 1 !important; transform: none !important; } }
 .pckpis .kpi2.big small { color: rgba(255,255,255,.88); }
 .pckpis .kpi2.big .muted { color: rgba(255,255,255,.8); }
@@ -1609,3 +1608,59 @@ b.pn .esctag { white-space: nowrap; }
 .rpt td:nth-child(2) { min-width: 120px; }
 @media print { .printarea .rpt td { word-break: normal; } }
 .btn.dexcl { color: #B42318; } .dhero .btn.dexcl { color: #FECACA; border-color: rgba(254,202,202,.35); } .btn.dexcl:hover { background: #FEF3F2; color: #B42318; }
+/* 1.21.0 visão geral: fechamento do mês */
+.fmes .fmbar{display:flex;align-items:center;gap:16px;margin:4px 0 6px}.fmes .fmnum b{display:block;font-size:24px;font-weight:700}.fmes .fmnum small{color:var(--mut);font-size:12px}
+.fmes .fmpro{flex:1;height:8px;border-radius:99px;background:var(--line2);overflow:hidden}.fmes .fmpro i{display:block;height:100%;background:var(--blue,#2E7DD7);border-radius:99px;transition:width .4s}
+.fmes .fmsub{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 2px}
+.fmes .fmrow{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line2);cursor:pointer;outline:none;min-width:0}.fmes .fmrow:hover,.fmes .fmrow:focus{background:#FAFBFC}
+.fmes .fmrow .mm{width:30px;height:30px;border-radius:8px;background:var(--graf);color:#fff;font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center;flex:none}
+.fmes .fmrow .cn{flex:1;min-width:0}.fmes .fmrow .cn b{display:block;font-size:13.5px}.fmes .fmrow .cn small{display:block;color:var(--mut);font-size:12px}.fmes .fmrow .pill{flex:none}
+.fmes .mais{display:block;text-align:center;padding:10px;font-weight:600;font-size:12.5px}
+.cart .cfil{display:flex;gap:8px;align-items:center}.cart .ufsel{height:36px;width:auto;min-width:130px;padding:0 10px}
+
+/* 1.21: favoritas (estrela) */
+.fav{border:0;background:none;cursor:pointer;color:var(--mut2);font-size:16px;line-height:1;width:22px;height:22px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;opacity:.45;transition:opacity var(--t1) ease,color var(--t1) ease,background var(--t1) ease}
+.fav:hover{opacity:1;background:var(--bg);color:#D9A21B}
+.fav.on{opacity:1;color:#E0A915}
+.crow:hover .fav,.di:hover .fav{opacity:.9}
+.di .fav{margin-left:auto}
+.crow.est .fav{margin-left:-4px}
+.anexos .anx{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border-radius:7px;padding:4px 8px;margin:0 6px 4px 0}
+.anexos .anx button{border:0;background:none;cursor:pointer;color:var(--mut);font-size:14px;line-height:1}
+
+/* 1.21: escritório compartilhado */
+.escbar{display:flex;gap:12px;align-items:center;margin-bottom:8px}.escbar .input{flex:1}.escbar a{font-size:12px;white-space:nowrap;cursor:pointer;color:var(--blue)}
+.escl{max-height:46vh;overflow:auto;border:1px solid var(--line2);border-radius:10px;padding:4px}
+.escg,.esce{display:flex;align-items:center;gap:10px;padding:8px 8px;border-radius:8px;cursor:pointer}
+.escg:hover,.esce:hover{background:var(--bg)}
+.escg .mm,.escp .mm{width:28px;height:28px;border-radius:8px;background:var(--graf);color:#fff;font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center;flex:none}
+.esce{padding-left:46px}
+.escg .cn,.esce .cn,.escp .cn{flex:1;min-width:0}.escg .cn b,.esce .cn b,.escp .cn b{display:block;font-size:13px}.escg .cn small,.esce .cn small,.escp .cn small{display:block;color:var(--mut);font-size:11.5px}
+.escpainel{display:flex;flex-direction:column;gap:12px}
+.escsec{padding:14px 16px}.escsec h4{margin:0 0 6px;font-size:14px}.escsec p{margin:0 0 10px}
+.esccod{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;background:var(--blue-50);border-radius:9px}.esccod b{font-size:18px;letter-spacing:.08em}
+.escp{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line2);flex-wrap:wrap}.escp:last-of-type{border-bottom:0}
+.escpod{display:flex;align-items:center;gap:14px;flex-wrap:wrap;width:100%;padding-left:38px}
+.esct{display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer}
+.escdep{border-top:1px solid var(--line2);padding:10px 0}.escdep:first-of-type{border-top:0}
+.escdh{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:6px}
+.escrow{display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap}.escrow > .small:first-child{min-width:110px}
+.escrow .input.sm{height:32px;padding:0 10px;font-size:12.5px;width:auto;min-width:150px}
+/* 1.21 · convenção coletiva */
+.cvcl details{border-bottom:1px solid var(--line);padding:8px 2px}
+.cvcl summary{cursor:pointer;font-size:12.5px;list-style:none}
+.cvcl summary::-webkit-details-marker{display:none}
+.cvcl p{margin:8px 0 2px;line-height:1.5;color:var(--ink-2,#3b4252);white-space:pre-wrap}
+/* 1.21.0: Gerar contribuições (EFD-Contribuições a partir do SPED Fiscal) */
+.gcsec { padding: 18px 22px; margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.gch { display: flex; gap: 12px; align-items: center; } .gch small { display: block; color: var(--mut); font-size: 12px; }
+.gcn { width: 28px; height: 28px; border-radius: 50%; background: #EAF1FD; color: var(--blue); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; } .gcn.ok { background: #E6F6EC; color: #1E8E4A; }
+.gctab { width: 100%; font-size: 13px; } .gctab td, .gctab th { padding: 6px 8px; } .gctab .r { text-align: right; } .gctab .input { height: 32px; font-size: 13px; } .gctab select.input { max-width: 260px; }
+.gcrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.gcops { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.gcchk { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+.gcgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.gcval { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--mut); } .gcval .input { height: 36px; }
+.gcsub { margin-top: 6px; } .gcsub small { display: block; color: var(--mut); font-size: 12px; }
+.gcpe { flex-direction: row; justify-content: space-between; align-items: center; } .gcpe .btn { min-width: 200px; height: 42px; }
+#gc-contas summary { cursor: pointer; } .gcsobra td { color: #1E8E4A; }

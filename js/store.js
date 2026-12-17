@@ -17,6 +17,7 @@ function erroAmigavel(e) {
   if (/duplicate key.*cnpj|empresas_owner_cnpj_key/i.test(m)) return 'Você já cadastrou uma empresa com este CNPJ.';
   if (/funcionarios_cpf/i.test(m)) return 'Já existe um funcionário com este CPF nesta empresa.';
   if (/funcionarios.*(does not exist|schema cache|Could not find)|(does not exist|Could not find).*funcionarios/i.test(m)) return 'Rode o SQL da versão 1.15 (schema_v17.sql) no Supabase para usar o cadastro de funcionários.';
+  if (/row-level security|violates row-level|permission denied/i.test(m)) return 'Você não tem permissão para alterar isso neste escritório. Fale com o responsável pelo departamento.';
   if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
   if (/JWT|session|not authenticated|autenticado/i.test(m)) return 'Sua sessão expirou. Entre novamente.';
   return 'Não foi possível concluir: ' + m;
@@ -25,6 +26,7 @@ const ok = ({ data, error }) => { if (error) throw new Error(erroAmigavel(error)
 const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(String(e?.message || ''));
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
+const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
 const msgSql = (e) => String(e?.message || e || '').replace(/^.*?ERROR:\s*/, '');
 
 // ============================ SUPABASE ============================
@@ -263,14 +265,14 @@ export class SupabaseStore {
   // ---- 1.17.2: NFS-e do mês com as notas (painel de impostos recalcula direto das notas)
   async nfseDoMes(ids, comp) { const l = [].concat(ids); if (!l.length) return []; return ok(await this.sb.from('apuracoes').select('id,empresa_id,status,competencia,dados').in('empresa_id', l).eq('competencia', comp).eq('dados->>modulo', 'nfse')); }
   // ---- 1.15.0: Departamento Pessoal — funcionários (tabela funcionarios, schema_v17.sql)
-  async funcionarios(empresaId) { return ok(await this.sb.from('funcionarios').select('*').eq('empresa_id', empresaId).order('nome', { ascending: true })); }
+  async funcionarios(empresaId) { return this._privado(ok(await this.sb.from('funcionarios').select('*').eq('empresa_id', empresaId).order('nome', { ascending: true }))); }
   async funcionariosDe(ids) {
     const l = [].concat(ids); if (!l.length) return []; const out = [];
     for (let i = 0; ; i += 1000) { const r = ok(await this.sb.from('funcionarios').select('id,empresa_id,nome,admissao,ferias,dados,situacao,demissao,rescisao').in('empresa_id', l).range(i, i + 999)); out.push(...r); if (r.length < 1000) break; }
-    return out;
+    return this._privado(out);
   }
   async salvarFuncionario(f) {
-    const { id, criado_em, atualizado_em, criado_por, ...resto } = f; // eslint-disable-line no-unused-vars
+    const { id, criado_em, atualizado_em, criado_por, salarioRestrito, ...resto } = f; // eslint-disable-line no-unused-vars
     if (id) return ok(await this.sb.from('funcionarios').update(resto).eq('id', id).select('*').single());
     return ok(await this.sb.from('funcionarios').insert(resto).select('*').single());
   }
@@ -381,9 +383,93 @@ export class SupabaseStore {
     if (error) throw new Error(erroAmigavel(error));
   }
   async lerAvulso(id, nome) { const uid = await this.eu(); const { data, error } = await this.sb.storage.from('arquivos').download(`av_${uid}/${id}/${nome}.gz`); if (error || !data) return null; return gunzip(new Uint8Array(await data.arrayBuffer())); }
+  // ---- 1.21: salários protegidos pelo responsável do DP (o banco guarda à parte e só mostra a quem pode ver)
+  async _privado(lista) {
+    const emps = [...new Set(lista.map((f) => f.empresa_id))]; if (!emps.length) return lista;
+    const prot = {}; const ve = {};
+    for (let i = 0; i < emps.length; i += 300) {
+      const { data, error } = await this.sb.rpc('apura_salarios_info', { ids: emps.slice(i, i + 300) });
+      if (error) return lista; // SQL 1.21 ainda não rodado: tudo como antes
+      for (const x of data || []) { prot[x.empresa_id] = !!x.protegido; ve[x.empresa_id] = !!x.ve; }
+    }
+    if (!emps.some((e) => prot[e])) return lista;
+    const ids = lista.filter((f) => prot[f.empresa_id] && ve[f.empresa_id]).map((f) => f.id); const priv = {};
+    for (let i = 0; i < ids.length; i += 200) { const { data } = await this.sb.from('funcionarios_privado').select('funcionario_id,salario,rescisao').in('funcionario_id', ids.slice(i, i + 200)); for (const p of data || []) priv[p.funcionario_id] = p; }
+    return lista.map((f) => {
+      if (!prot[f.empresa_id]) return f;
+      if (!ve[f.empresa_id]) return { ...f, salarioRestrito: true };
+      const p = priv[f.id]; if (!p) return f;
+      return { ...f, salario: Number(p.salario) || 0, rescisao: p.rescisao ?? f.rescisao };
+    });
+  }
+  // ---- 1.21: empresas favoritas (ficam no topo)
+  async favoritos() {
+    const { data, error } = await this.sb.from('favoritos').select('empresa_id');
+    if (error) { try { return JSON.parse(localStorage.getItem('apura.favoritas') || '[]'); } catch { return []; } }
+    return data.map((x) => x.empresa_id);
+  }
+  async salvarFavorito(empresaId, ligar) {
+    const r = ligar ? await this.sb.from('favoritos').upsert({ user_id: await this.eu(), empresa_id: empresaId }, { onConflict: 'user_id,empresa_id' }) : await this.sb.from('favoritos').delete().eq('empresa_id', empresaId);
+    if (r.error) {
+      if (!semTabela(r.error)) throw new Error(erroAmigavel(r.error));
+      let l = []; try { l = JSON.parse(localStorage.getItem('apura.favoritas') || '[]'); } catch { /* */ }
+      l = l.filter((x) => x !== empresaId); if (ligar) l.push(empresaId); localStorage.setItem('apura.favoritas', JSON.stringify(l));
+    }
+  }
+  // ---- 1.21: escritório compartilhado
+  async _rpc(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(semTabela(error) || /function .* does not exist|Could not find the function/i.test(error.message || '') ? PRECISA_V18 : msgSql(error)); return data; }
+  async conviteEscritorio(esc) { return this._rpc('apura_convite_escritorio', { esc }); }
+  async verConvite(c) { return this._rpc('apura_ver_convite', { c }); }
+  async entrarEscritorio(c, ids) { return this._rpc('apura_entrar_escritorio', { c, ids }); }
+  async moverEmpresas(esc, ids) { return this._rpc('apura_mover_empresas', { esc, ids }); }
+  async retirarEmpresas(esc, ids) { return this._rpc('apura_retirar_empresas', { esc, ids }); }
+  async sairEscritorio(esc) { return this._rpc('apura_sair_escritorio', { esc }); }
+  async removerDoEscritorio(esc, u) { return this._rpc('apura_remover_do_escritorio', { esc, u }); }
+  async pessoasEscritorio(esc) { return this._rpc('apura_escritorio_pessoas', { esc }) || []; }
+  async definirPoderes(esc, u, gerarEmpresa, convidar) { return this._rpc('apura_definir_poderes', { esc, u, gerar_empresa: !!gerarEmpresa, convidar: !!convidar }); }
+  async definirResponsavel(esc, dep, u) { return this._rpc('apura_definir_responsavel', { esc, dep, u: u || null }); }
+  async responderResponsavel(esc, dep, aceitar) { return this._rpc('apura_responder_responsavel', { esc, dep, aceitar: !!aceitar }); }
+  async definirAcesso(esc, u, dep, niv, salarios) { return this._rpc('apura_definir_acesso', { esc, u, dep, niv, salarios: !!salarios }); }
+  async protegerSalarios(esc, ligar) { return this._rpc('apura_proteger_salarios', { esc, ligar: !!ligar }); }
+  async meusPoderes(esc) { if (!esc) return null; const { data, error } = await this.sb.rpc('apura_meus_poderes', { esc }); return error ? null : data; }
+  // ---- 1.21: convenção coletiva (DP)
+  async sindicatos(empresaId) { const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').eq('empresa_id', empresaId).order('nome'); if (error) { if (semTabela(error)) throw new Error(PRECISA_V18); throw new Error(erroAmigavel(error)); } return data; }
+  async sindicatosDe(ids) { const l = [].concat(ids); if (!l.length) return []; const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').in('empresa_id', l); return error ? [] : data; }
+  async salvarSindicato(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes_sindicatos').update(r).eq('id', id).select().single() : await this.sb.from('convencoes_sindicatos').insert(r).select().single()); }
+  async excluirSindicato(id) { ok(await this.sb.from('convencoes_sindicatos').delete().eq('id', id)); }
+  async convencoes(empresaId) { const { data, error } = await this.sb.from('convencoes').select('*').eq('empresa_id', empresaId).order('vigencia_ini', { ascending: false }); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
+  async salvarConvencao(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes').update(r).eq('id', id).select().single() : await this.sb.from('convencoes').insert(r).select().single()); }
+  async excluirConvencao(c) { if (c.arquivo) await this.sb.storage.from('convencoes').remove([c.arquivo]); ok(await this.sb.from('convencoes').delete().eq('id', c.id)); }
+  async guardarConvencaoPdf(empresaId, bytes, nome) {
+    const caminho = `${empresaId}/${crypto.randomUUID()}/${String(nome || 'convencao.pdf').replace(/[^\w.\-]+/g, '_')}`;
+    const { error } = await this.sb.storage.from('convencoes').upload(caminho, new Blob([bytes], { type: 'application/pdf' }), { contentType: 'application/pdf' });
+    if (error) throw new Error(erroAmigavel(error)); return caminho;
+  }
+  async linkConvencaoPdf(caminho) { const { data, error } = await this.sb.storage.from('convencoes').createSignedUrl(caminho, 600); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
+  async consultarConvencoes(empresaId, sindicatoId) {
+    const tk = (await this.sessao())?.access_token; if (!tk) throw new Error('Sua sessão expirou. Entre novamente.');
+    let r; try { r = await fetch('/.netlify/functions/apura-convencoes', { method: 'POST', headers: { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'consultar', empresa_id: empresaId, sindicato_id: sindicatoId || null }) }); } catch { throw new Error('Não foi possível chamar a consulta agora.'); }
+    if (r.status === 404) throw new Error('A consulta ainda não foi publicada no servidor (aguarde o Netlify terminar a publicação).');
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.erro) throw new Error(j.erro || `O servidor respondeu ${r.status}.`); return j;
+  }
   // ---- suporte ----
   async meusChamados() { const { data, error } = await this.sb.from('chamados').select('*').order('criado_em', { ascending: false }); return error ? [] : data; }
-  async abrirChamado(c) { ok(await this.sb.from('chamados').insert(c)); }
+  async abrirChamado(c, arquivos = []) {
+    const anexos = [];
+    if (arquivos.length) {
+      const uid = await this.eu(); const pasta = `${uid}/${crypto.randomUUID()}`;
+      for (const f of arquivos) {
+        const nome = String(f.name || 'anexo').replace(/[^\w.\-]+/g, '_'); const caminho = `${pasta}/${nome}`;
+        const { error } = await this.sb.storage.from('suporte').upload(caminho, f, { contentType: f.type || 'application/octet-stream' });
+        if (error) throw new Error(/not found|bucket/i.test(error.message || '') ? PRECISA_V18 : erroAmigavel(error));
+        anexos.push({ nome: f.name || nome, caminho, tamanho: f.size || 0 });
+      }
+    }
+    const r = await this.sb.from('chamados').insert(anexos.length ? { ...c, anexos } : c);
+    if (r.error && /anexos/i.test(r.error.message || '')) throw new Error(PRECISA_V18);
+    ok(r);
+  }
+  async linkAnexo(caminho) { const { data, error } = await this.sb.storage.from('suporte').createSignedUrl(caminho, 600); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
   // ---- Área Mestre (o banco recusa se não for o Mestre) ----
   async adminResumo() { return ok(await this.sb.rpc('apura_admin_resumo')); }
   async adminUsuarios() { return ok(await this.sb.rpc('apura_admin_usuarios')); }
@@ -468,6 +554,60 @@ export class DemoStore {
   async removerMembro(eid, uid) { this.db.membros = (this.db.membros || []).filter((m) => !(m.empresa_id === eid && m.user_id === uid)); }
   async gerarCodigo() { const L = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const r = () => Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join(''); return `APR-${r()}-${r()}`; }
   async usarCodigo() { throw new Error('No modo demonstração não há códigos de outros usuários.'); }
+  // ---- 1.21 (demonstração): favoritas, escritório compartilhado e convenções, tudo em memória
+  async favoritos() { return [...(this.db.favoritos ||= [])]; }
+  async salvarFavorito(id, ligar) { this.db.favoritos = (this.db.favoritos || []).filter((x) => x !== id); if (ligar) this.db.favoritos.push(id); }
+  _esc(esc) { this.db.escCompart ||= {}; return (this.db.escCompart[esc] ||= { membros: [], deptos: {}, acessos: {} }); }
+  async conviteEscritorio() { const L = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const r = () => Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join(''); return `ESC-${r()}-${r()}`; }
+  async verConvite(c) {
+    if (String(c).trim().toUpperCase() !== 'ESC-DEMO-0000') throw new Error('No modo demonstração só o código ESC-DEMO-0000 funciona.');
+    const x = (this.db.escritorios || []).find((e) => e.owner === 'outro');
+    if (x && this._esc(x.id).membros.some((m) => m.user_id === 'demo')) throw new Error('Você já está neste escritório.');
+    return { escritorio_id: x?.id || 'esc-demo-outro', nome: 'Escritório de exemplo', dono: 'Arthur (exemplo)', empresas: 1, cnpjs: [this.db.empresas[0]?.cnpj].filter(Boolean) };
+  }
+  async entrarEscritorio(c, ids) {
+    await this.verConvite(c);
+    this.db.escritorios ||= []; let x = this.db.escritorios.find((e) => e.owner === 'outro');
+    if (!x) { x = { id: 'esc-demo-outro', nome: 'Escritório de exemplo', owner: 'outro' }; this.db.escritorios.push(x); }
+    this._esc(x.id).membros.push({ user_id: 'demo', pode_gerar_codigo_empresa: false, pode_convidar: false });
+    return { escritorio_id: x.id, nome: x.nome, resultado: await this.moverEmpresas(x.id, ids) };
+  }
+  async moverEmpresas(esc, ids) { let movidas = 0; for (const e of this.db.empresas) if (ids.includes(e.id)) { e.escritorio_id = esc; movidas++; } return { movidas, juntadas: 0 }; }
+  async retirarEmpresas(esc, ids) { let n = 0; for (const e of this.db.empresas) if (ids.includes(e.id) && e.escritorio_id === esc) { e.escritorio_id = null; n++; } return n; }
+  async sairEscritorio(esc) { const s = this._esc(esc); s.membros = s.membros.filter((m) => m.user_id !== 'demo'); for (const e of this.db.empresas) if (e.escritorio_id === esc) e.escritorio_id = null; }
+  async removerDoEscritorio(esc, u) { const s = this._esc(esc); s.membros = s.membros.filter((m) => m.user_id !== u); }
+  async pessoasEscritorio(esc) {
+    const x = (this.db.escritorios || []).find((e) => e.id === esc); const s = this._esc(esc); const dono = x?.owner || 'demo';
+    const nomes = { demo: 'Você (demonstração)', outro: 'Arthur (exemplo)' };
+    const ac = (u) => Object.entries(s.acessos).filter(([k]) => k.startsWith(u + ':')).map(([k, v]) => ({ depto: k.split(':')[1], ...v }));
+    return [{ user_id: dono, nome: nomes[dono] || dono, email: '', dono: true, desde: null, pode_gerar_codigo_empresa: true, pode_convidar: true, empresas: this.db.empresas.filter((e) => e.escritorio_id === esc).length, acessos: ac(dono) },
+      ...s.membros.map((m) => ({ ...m, nome: nomes[m.user_id] || m.user_id, email: '', dono: false, desde: null, empresas: 0, acessos: ac(m.user_id) }))];
+  }
+  async definirPoderes(esc, u, g, c) { const m = this._esc(esc).membros.find((x) => x.user_id === u); if (m) Object.assign(m, { pode_gerar_codigo_empresa: !!g, pode_convidar: !!c }); }
+  async definirResponsavel(esc, dep, u) { const d = (this._esc(esc).deptos[dep] ||= { responsavel: null, proposto: null, protege_salarios: false }); d.responsavel = u || null; d.proposto = null; return 'definido'; }
+  async responderResponsavel(esc, dep, aceitar) { const d = this._esc(esc).deptos[dep]; if (d && aceitar) d.responsavel = d.proposto; if (d) d.proposto = null; }
+  async definirAcesso(esc, u, dep, niv, sal) { this._esc(esc).acessos[`${u}:${dep}`] = { nivel: niv, ver_salarios: !!sal }; }
+  async protegerSalarios(esc, ligar) { const d = (this._esc(esc).deptos.dp ||= { responsavel: 'demo', proposto: null, protege_salarios: false }); d.protege_salarios = !!ligar; }
+  async meusPoderes(esc) {
+    if (!esc) return null; const x = (this.db.escritorios || []).find((e) => e.id === esc); if (!x) return null; const s = this._esc(esc); const dono = (x.owner || 'demo') === 'demo';
+    const deptos = Object.fromEntries(Object.entries(s.deptos).map(([k, d]) => [k, { ...d, eu_responsavel: d.responsavel === 'demo', proposto_a_mim: d.proposto === 'demo' }]));
+    const niv = (dep) => { const d = s.deptos[dep]; if (dono && !d?.responsavel) return 'editar'; if (d?.responsavel === 'demo') return 'editar'; return s.acessos[`demo:${dep}`]?.nivel || 'editar'; };
+    return { dono, compartilhado: s.membros.length > 0, pode_gerar_codigo_empresa: dono, pode_convidar: dono, deptos, niveis: { fiscal: niv('fiscal'), compras: niv('compras'), dp: niv('dp') }, ver_salarios: true };
+  }
+  async sindicatos(eid) { return (this.db.sindicatos ||= []).filter((x) => x.empresa_id === eid); }
+  async sindicatosDe(ids) { return (this.db.sindicatos ||= []).filter((x) => ids.includes(x.empresa_id)); }
+  async salvarSindicato(x) { this.db.sindicatos ||= []; if (x.id) { const i = this.db.sindicatos.findIndex((y) => y.id === x.id); this.db.sindicatos[i] = { ...this.db.sindicatos[i], ...x }; return this.db.sindicatos[i]; } if (this.db.sindicatos.some((y) => y.empresa_id === x.empresa_id && y.cnpj === x.cnpj)) throw new Error('Este sindicato já está cadastrado nesta empresa.'); const n = { status: 'novo', status_texto: '', achados: [], monitorar: true, ...x, id: 'sd-' + Date.now() + Math.random().toString(36).slice(2, 6), criado_em: new Date().toISOString() }; this.db.sindicatos.push(n); return n; }
+  async excluirSindicato(id) { this.db.sindicatos = (this.db.sindicatos || []).filter((x) => x.id !== id); }
+  async convencoes(eid) { return (this.db.convencoes ||= []).filter((x) => x.empresa_id === eid).sort((a, b) => String(b.vigencia_ini || '').localeCompare(String(a.vigencia_ini || ''))); }
+  async salvarConvencao(x) { this.db.convencoes ||= []; if (x.id) { const i = this.db.convencoes.findIndex((y) => y.id === x.id); this.db.convencoes[i] = { ...this.db.convencoes[i], ...x }; return this.db.convencoes[i]; } const n = { ...x, id: 'cv-' + Date.now() + Math.random().toString(36).slice(2, 6), criado_em: new Date().toISOString() }; this.db.convencoes.push(n); return n; }
+  async excluirConvencao(c) { this.db.convencoes = (this.db.convencoes || []).filter((x) => x.id !== c.id); }
+  async guardarConvencaoPdf() { return ''; }
+  async linkConvencaoPdf() { throw new Error('No modo demonstração o PDF não fica guardado.'); }
+  async consultarConvencoes(eid, sid) {
+    const l = (await this.sindicatos(eid)).filter((x) => !sid || x.id === sid); const agora = new Date().toISOString();
+    for (const x of l) Object.assign(x, { status: 'fora_do_ar', status_texto: 'No modo demonstração a consulta ao Mediador não roda. Confira pelo PDF.', ultima_consulta: agora });
+    return { ok: true, resultado: l.map((x) => ({ id: x.id, status: x.status, texto: x.status_texto, achados: [] })) };
+  }
   async preench(chave) { return (this.db.preenchimentos ||= []).find((x) => x.chave === chave)?.dados || null; }
   async salvarPreench(chave, empresaId, dados) { const l = (this.db.preenchimentos ||= []); const i = l.findIndex((x) => x.chave === chave); const n = { chave, empresa_id: empresaId || null, dados, atualizado_em: new Date().toISOString() }; if (i >= 0) l[i] = n; else l.push(n); return n; }
   async auditorias(empresaId) { return (this.db.auditorias ||= []).filter((x) => x.empresa_id === empresaId).sort((a, b) => String(b.competencia).localeCompare(a.competencia)); }
@@ -550,7 +690,8 @@ export class DemoStore {
   async excluirFuncionario(id) { this.db.funcionarios = (this.db.funcionarios || []).filter((f) => f.id !== id); }
   async modulosFeitos(eid, mod) { return this.db.apuracoes.filter((a) => a.empresa_id === eid && (a.dados?.modulo || a.modulo) === mod).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia))); }
   async meusChamados() { return this.db.chamados; }
-  async abrirChamado(c) { this.db.chamados.unshift({ ...c, id: 'c-' + Date.now(), owner: 'demo', email: 'demo@apura.exemplo', status: 'aberto', resposta: '', criado_em: new Date().toISOString() }); }
+  async abrirChamado(c, arquivos = []) { this.db.chamados.unshift({ ...c, anexos: arquivos.map((f) => ({ nome: f.name, caminho: '', tamanho: f.size || 0 })), id: 'c-' + Date.now(), owner: 'demo', email: 'demo@apura.exemplo', status: 'aberto', resposta: '', criado_em: new Date().toISOString() }); }
+  async linkAnexo() { throw new Error('No modo demonstração o anexo não fica guardado.'); }
   async adminResumo() { return { usuarios: 3, usuarios_ativos_30d: 2, bloqueados: 0, empresas: 5, apuracoes_mes: 4, chamados_abertos: this.db.chamados.filter((c) => c.status === 'aberto').length, st_conferir: (this.db.tabelaST || []).filter((t) => t.conferir).length }; }
   async adminUsuarios() { return this.db.usuarios; }
   async adminBloquear(alvo, b) { const u = this.db.usuarios.find((x) => x.id === alvo); if (u) u.bloqueado = b; }

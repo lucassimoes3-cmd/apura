@@ -3,6 +3,7 @@
 // fórmula, segue a planilha e mostra a diferença. Resultado: matriz (com as indústrias), filiais e a consolidação.
 import { gerarXlsxCelulas } from './xlsx.js';
 import { lerZip } from './leitura.js';
+import { ehReceita } from './cfop.js';
 
 const dec = (b) => new TextDecoder().decode(b);
 const xmlDec = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
@@ -57,7 +58,77 @@ const ALQ = { pis: 0.0165, cof: 0.076 };
 const ALQ_EST = { pis: 0.0065, cof: 0.03 }; // estoque de abertura (crédito presumido)
 const ALQ_FIN = { pis: 0.0065, cof: 0.04 }; // receitas financeiras
 
-export function lerPlanilhaPC(abas) {
+// layout 2 (modelo padrão apura., a partir da 1.21): converte para as mesmas coordenadas do layout antigo,
+// para a leitura e a conferência continuarem iguais. O layout antigo continua sendo lido como sempre.
+const trocaRefs = (f, mapa) => (f ? f.replace(/(^|[^A-Z!])([A-Z]{1,2})(\d+)\b/g, (m, pre, c, n) => pre + (mapa[c] || c) + n) : f);
+function converterLayout2(abas) {
+  const main = abas.find((a) => /^\d{2}-\d{4}$/.test(a.nome.trim()));
+  if (!main) return null;
+  const C = main.cel; const t = (ref) => txt(C.get(ref)?.v);
+  let maxR = 0; for (const k of C.keys()) maxR = Math.max(maxR, Number(k.replace(/[A-Z]+/, '')));
+  let cab = 0; for (let r = 1; r <= Math.min(maxR, 40); r++) if (/^cfop$/i.test(t('A' + r)) && /^descri/i.test(t('B' + r))) { cab = r; break; }
+  if (!cab) return null;
+  const N = new Map(); const put = (ref, c) => { if (c) N.set(ref, { v: c.v, f: c.f }); };
+  let empresa = '', cnpj = '';
+  for (let r = 1; r < cab; r++) for (const c of 'ABCDEFGH') { if (/^empresa$/i.test(t(c + r))) empresa = t(String.fromCharCode(c.charCodeAt(0) + 1) + r); if (/^cnpj$/i.test(t(c + r))) cnpj = t(String.fromCharCode(c.charCodeAt(0) + 1) + r); }
+  N.set('A1', { v: empresa, f: null }); N.set('A2', { v: cnpj ? 'CNPJ ' + cnpj : '', f: null });
+  const M_CFOP = { C: 'H', D: 'I', E: 'J', F: 'K', G: 'L', H: 'M', I: 'N', J: 'O' };
+  const M_COMP = { F: 'G', H: 'H', J: 'I' };
+  const M_AP = { H: 'B', J: 'E' };
+  let sec = null;
+  for (let r = 1; r <= maxR; r++) {
+    const a = t('A' + r);
+    if (/^cr[eé]dito de pis|^d[eé]bitos de pis/i.test(a)) sec = 'cfop';
+    else if (/^composi[cç][aã]o/i.test(a)) sec = 'comp';
+    else if (/^apura[cç][aã]o$/i.test(a)) sec = 'ap';
+    if (r < cab - 1) continue;
+    if (sec === 'cfop') {
+      const cod = String(C.get('A' + r)?.v ?? '').trim();
+      if (/^\d{4}$/.test(cod)) N.set('A' + r, { v: `${cod} ${t('B' + r)}`, f: null }); else if (a) N.set('A' + r, { v: a, f: null });
+      for (const [de, para] of Object.entries(M_CFOP)) { const c = C.get(de + r); if (c) N.set(para + r, { v: c.v, f: trocaRefs(c.f, M_CFOP) }); }
+    } else if (sec === 'comp') {
+      if (a) N.set('A' + r, { v: a, f: null });
+      for (const [de, para] of Object.entries(M_COMP)) { const c = C.get(de + r); if (c) N.set(para + r, { v: c.v, f: trocaRefs(c.f, M_COMP) }); }
+    } else if (sec === 'ap') {
+      if (/recolher/i.test(a)) { N.set('A' + r, { v: 'PIS a recolher (Receita 6912-01)', f: null }); N.set('D' + r, { v: 'COFINS a recolher (Receita 5856-01)', f: null }); }
+      else if (a) N.set('A' + r, { v: a, f: null });
+      for (const [de, para] of Object.entries(M_AP)) { const c = C.get(de + r); if (c) N.set(para + r, { v: c.v, f: c.f }); }
+    } else if (a) put('A' + r, C.get('A' + r));
+  }
+  const out = abas.map((x) => x);
+  out[out.indexOf(main)] = { nome: main.nome, cel: N };
+  // FILIAIS: colunas novas → antigas (o antigo tinha colunas vazias entre os grupos)
+  const fi = out.findIndex((x) => /^filiais$/i.test(x.nome.trim()));
+  if (fi >= 0 && /^compras$/i.test(txt(out[fi].cel.get('G1')?.v))) {
+    const M_F = { A: 'A', B: 'B', C: 'C', D: 'D', E: 'E', F: 'F', G: 'H', H: 'I', I: 'J', J: 'K', K: 'L', L: 'M', M: 'O', N: 'P', O: 'Q', P: 'S', Q: 'T', R: 'U', S: 'W' };
+    const NF = new Map();
+    for (const [ref, c] of out[fi].cel) { const col = ref.replace(/\d+/, ''); const lin = ref.replace(/[A-Z]+/, ''); if (M_F[col]) NF.set(M_F[col] + lin, { v: c.v, f: trocaRefs(c.f, M_F) }); }
+    out[fi] = { nome: out[fi].nome, cel: NF };
+  }
+  // aluguéis (A..G → E..K) e CNPJs (A..C) numa aba só, como no layout antigo
+  const ai = out.findIndex((x) => /alugu/i.test(x.nome)); const ci = out.findIndex((x) => /^cnpjs$/i.test(x.nome.trim()));
+  if (ai >= 0 && /^filial$/i.test(txt(out[ai].cel.get('A1')?.v))) {
+    const NA = new Map(); const L = 'ABCDEFG';
+    for (const [ref, c] of out[ai].cel) { const col = ref.replace(/\d+/, ''); const i = L.indexOf(col); if (i >= 0) NA.set('EFGHIJK'[i] + ref.replace(/[A-Z]+/, ''), c); }
+    if (ci >= 0) for (const [ref, c] of out[ci].cel) if (/^[ABC]\d+$/.test(ref)) NA.set(ref, c);
+    out[ai] = { nome: out[ai].nome, cel: NA };
+  }
+  return out;
+}
+// referência de célula do layout antigo → layout 2 (para os avisos apontarem a célula certa na planilha nova)
+function celulaLayout2(s) {
+  if (!s) return s;
+  const INV_COMP = { G: 'F', H: 'H', I: 'J' }; const INV_CFOP = { H: 'C', I: 'D', J: 'E', K: 'F', L: 'G', M: 'H', N: 'I', O: 'J' };
+  const INV_F = { H: 'G', I: 'H', J: 'I', K: 'J', L: 'K', M: 'L', O: 'M', P: 'N', Q: 'O', S: 'P', T: 'Q', U: 'R', W: 'S' };
+  let m;
+  if ((m = s.match(/^(Créditos|Débitos) ([A-Z])(\d+)$/))) return `${m[1]} ${INV_COMP[m[2]] || m[2]}${m[3]}`;
+  if ((m = s.match(/^FILIAIS!([A-Z])(\d+)$/))) return `FILIAIS!${INV_F[m[1]] || m[1]}${m[2]}`;
+  if ((m = s.match(/^([A-Z])(\d+)$/))) return `${INV_CFOP[m[1]] || m[1]}${m[2]}`;
+  return s;
+}
+
+export function lerPlanilhaPC(abas0) {
+  const conv = converterLayout2(abas0); const abas = conv || abas0;
   const main = abas.find((a) => /^\d{2}-\d{4}$/.test(a.nome.trim())) || abas.find((a) => [...a.cel.values()].some((c) => /cr[eé]dito de pis/i.test(txt(c.v))));
   if (!main) throw new Error('Não encontrei a aba da apuração (ex.: “10-2026”) com “Crédito de PIS-COFINS”.');
   const C = main.cel; const v = (ref) => C.get(ref)?.v; const f = (ref) => C.get(ref)?.f;
@@ -121,6 +192,7 @@ export function lerPlanilhaPC(abas) {
     }
   }
   if (!out.cred.length || !out.deb.length) throw new Error('A planilha não tem as linhas de créditos e débitos por CFOP no layout esperado.');
+  out.layout = conv ? 2 : 1;
   return out;
 }
 
@@ -212,10 +284,12 @@ export function calcular(P, { seguirPlanilha = true } = {}) {
   cons.rec = { pis: cons.saldo.pis - compensar.pis, cof: cons.saldo.cof - compensar.cof };
   // conferência final com a planilha
   const fp = P.plan.final;
-  const bate = fp ? Math.abs(c2(cons.rec.pis) - c2(fp.pis)) < 0.005 && Math.abs(c2(cons.rec.cof) - c2(fp.cof)) < 0.005 : null;
+  const ok0 = (x, y) => Math.abs(c2(x) - c2(y)) < 0.005 || (c2(x) < 0 && Math.abs(c2(y)) < 0.005); // saldo credor: a planilha mostra 0 a recolher
+  const bate = fp ? ok0(cons.rec.pis, fp.pis) && ok0(cons.rec.cof, fp.cof) : null;
   // estoque de abertura: só 12 parcelas
   if ((P.compCred.estoque?.G || 0) > 0) alertas.push({ tipo: 'estoque', onde: 'Estoque de abertura', texto: 'Crédito presumido do estoque de abertura (Lei 10.833/2003, art. 12): vale só em 12 parcelas a partir da entrada no regime não cumulativo. Informe o mês de início para o apura. contar as parcelas.' });
   if (comp.insumos.G > 0) alertas.push({ tipo: 'insumos', onde: 'Uso e consumo como insumo', texto: `Base de ${brl(comp.insumos.G)} (CFOP ${GRUPOS_CRED.insumos.join(', ')}). Só gera crédito o que for insumo pela essencialidade (STJ, REsp 1.221.170); material de escritório, limpeza e EPI comum não.` });
+  if (P.layout === 2) for (const a of alertas) if (a.celula) a.celula = celulaLayout2(a.celula);
   return { cred, deb, comp, compD, totCred, totDeb, fil, FT, matriz, filiais, compensar, cons, bate, alertas, seguirPlanilha };
 }
 
@@ -272,10 +346,9 @@ const brl = (v) => (v < 0 ? '−' : '') + 'R$ ' + Math.abs(c2(v)).toLocaleString
 export { brl, r6 };
 
 // ================================================================== SPED Fiscal das filiais (vários arquivos, zip dentro de zip)
-// receita da filial = C100 de saída válida, sem as notas só de baixa de estoque/remessas (5927, 5949…); vale o último arquivo transmitido
+// receita da filial = soma do C190 (valor da operação e ICMS) só dos CFOPs de receita (js/fiscal/cfop.js); baixa de estoque, transferências, remessas e devoluções ficam de fora; vale o último arquivo transmitido
 // compras das filiais com crédito (como na planilha: VL_ITEM − desconto do C170; IPI e ICMS do item)
 const COMPRAS_FIL = new Set(['1102', '2102', '1403', '2403', '1117', '1118', '2117', '2118']);
-const NAO_RECEITA = new Set(['5927', '5929', '5949', '5152', '5409', '5151', '5408', '5915', '5916', '5910', '5911', '5907', '6152', '6409', '6949']);
 function zipEntradas(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const out = [];
   let eocd = -1; for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -305,11 +378,10 @@ function lerFiscalTxt(bytes, nome, data) {
   const r0 = ini.slice(i0).split(/\r?\n/)[0].split('|');
   if (!/^\d{8}$/.test(r0[4] || '')) return { tipo: 'contrib', nome, cnpj: r0[9] || '' };
   const txt = new TextDecoder('latin1').decode(bytes); const n = (x) => (x ? Number(x.replace(',', '.')) : 0);
-  let rec = 0, icms = 0, cur = null, cf = new Set(), nDoc = 0; const fora = {}; const compras = { val: 0, ipi: 0, icms: 0 };
+  let rec = 0, icms = 0, cur = null, cf = new Set(), nDoc = 0; const fora = {}; const compras = { val: 0, ipi: 0, icms: 0 }; const cfops = {};
   const fecha = () => {
     if (cur && cur[2] === '1' && ['00', '01', '06', '07', '08'].includes(cur[6])) {
-      if (cf.size && [...cf].every((c) => NAO_RECEITA.has(c))) { const k = [...cf].sort().join('/'); fora[k] = (fora[k] || 0) + n(cur[12]); }
-      else { rec += n(cur[12]); icms += n(cur[22]); nDoc++; }
+      if ([...cf].some(ehReceita)) nDoc++;
     }
     cur = null;
   };
@@ -318,13 +390,13 @@ function lerFiscalTxt(bytes, nome, data) {
     let q = txt.indexOf('\n', p); if (q < 0) q = txt.length;
     if (txt.charCodeAt(p + 1) === 67) { // |C…
       const l = txt.slice(p, q).replace(/\r$/, '');
-      if (l.startsWith('|C100|')) { fecha(); cur = l.split('|'); cf = new Set(); } else if (l.startsWith('|C190|') && cur) cf.add(l.split('|')[3]);
+      if (l.startsWith('|C100|')) { fecha(); cur = l.split('|'); cf = new Set(); } else if (l.startsWith('|C190|') && cur) { const r = l.split('|'); cf.add(r[3]); if (['00', '01', '06', '07', '08'].includes(cur[6])) { const x = (cfops[r[3]] ||= { val: 0, icms: 0, ipiSt: 0 }); x.val += n(r[5]); x.icms += n(r[7]); x.ipiSt += n(r[9]) + n(r[11]); if (cur[2] === '1') { if (ehReceita(r[3])) { rec += n(r[5]); icms += n(r[7]); } else fora[r[3]] = (fora[r[3]] || 0) + n(r[5]); } } }
       else if (l.startsWith('|C170|') && cur && cur[2] === '0' && ['00', '01'].includes(cur[6])) { const r = l.split('|'); if (COMPRAS_FIL.has(r[11])) { compras.val += n(r[7]) - n(r[8]); compras.ipi += n(r[24]); compras.icms += n(r[15]); } }
     } else if (cur) fecha();
     p = q + 1;
   }
   fecha();
-  const di = r0[4]; return { tipo: 'fiscal', nome, data, cnpj: r0[7], razao: r0[6], fin: r0[3], comp: `${di.slice(4)}-${di.slice(2, 4)}`, rec: c2(rec), icms: c2(icms), compras: { val: c2(compras.val), ipi: c2(compras.ipi), icms: c2(compras.icms) }, nDoc, fora: Object.fromEntries(Object.entries(fora).map(([k, v]) => [k, c2(v)])), remessa: /remessa/i.test(nome) };
+  const di = r0[4]; return { tipo: 'fiscal', nome, data, cnpj: r0[7], razao: r0[6], fin: r0[3], comp: `${di.slice(4)}-${di.slice(2, 4)}`, rec: c2(rec), icms: c2(icms), compras: { val: c2(compras.val), ipi: c2(compras.ipi), icms: c2(compras.icms) }, cfops: Object.fromEntries(Object.entries(cfops).map(([k, x]) => [k, { val: c2(x.val), icms: c2(x.icms), ipiSt: c2(x.ipiSt) }])), nDoc, fora: Object.fromEntries(Object.entries(fora).map(([k, v]) => [k, c2(v)])), remessa: /remessa/i.test(nome) };
 }
 // files: File[] (txt, zip). onProg(feitos, total, nome)
 export async function lerFiscalFiliais(files, onProg = () => {}) {
@@ -630,7 +702,7 @@ export async function consertarContrib(file, P, K, onProg = () => {}, { estoque 
 // ================================================================== modelo da planilha (vazio ou preenchido pelos SPED Fiscal das filiais)
 // mesmo layout que o apura. lê; fórmulas certas em todas as linhas (cada filial usa só a própria linha)
 const NOME_CFOP = { 1101: 'Compra para industrialização', 1401: 'Compra para industrialização (ST)', 2101: 'Compra para industrialização', 2401: 'Compra para industrialização (ST)', 1102: 'Compra para comercialização', 1403: 'Compra para comercialização (ST)', 2102: 'Compra para comercialização', 2403: 'Compra para comercialização (ST)', 1407: 'Compra de material de uso e consumo (ST)', 1556: 'Compra de material de uso e consumo', 2407: 'Compra de material de uso e consumo (ST)', 2556: 'Compra de material de uso e consumo', 1352: 'Aquisição de serviço de transporte (industrialização)', 1353: 'Aquisição de serviço de transporte (comercialização)', 2352: 'Aquisição de serviço de transporte (industrialização)', 2353: 'Aquisição de serviço de transporte (comercialização)', 1201: 'Devolução de venda de produção do estabelecimento', 1410: 'Devolução de venda de produção do estabelecimento (ST)', 2201: 'Devolução de venda de produção do estabelecimento', 2410: 'Devolução de venda de produção do estabelecimento (ST)', 1202: 'Devolução de venda de mercadoria adquirida de terceiros', 1411: 'Devolução de venda de mercadoria adquirida de terceiros (ST)', 2202: 'Devolução de venda de mercadoria adquirida de terceiros', 2411: 'Devolução de venda de mercadoria adquirida de terceiros (ST)', 5101: 'Venda de produção do estabelecimento', 5401: 'Venda de produção do estabelecimento (ST)', 6101: 'Venda de produção do estabelecimento', 6401: 'Venda de produção do estabelecimento (ST)', 5102: 'Venda de mercadoria adquirida de terceiros', 5403: 'Venda de mercadoria adquirida de terceiros (ST)', 5405: 'Venda de mercadoria adquirida de terceiros (ST)', 6102: 'Venda de mercadoria adquirida de terceiros', 6403: 'Venda de mercadoria adquirida de terceiros (ST)', 5201: 'Devolução de compra para industrialização', 5410: 'Devolução de compra para industrialização (ST)', 6201: 'Devolução de compra para industrialização', 6410: 'Devolução de compra para industrialização (ST)', 5202: 'Devolução de compra para comercialização', 5411: 'Devolução de compra para comercialização (ST)', 6202: 'Devolução de compra para comercialização', 6411: 'Devolução de compra para comercialização (ST)', 5927: 'Baixa de estoque (perda, roubo ou deterioração)' };
-const ROT_CRED = { industrializacao: 'Aquisição para industrialização', comercializacao: 'Aquisição para comercialização', insumos: 'Insumos (material de uso e consumo)', fretes: 'Fretes sobre compras', energia: 'Aquisição de Energia Elétrica', dev_ind: 'Devolução de vendas de produção própria', dev_com: 'Devolução de vendas de mercadorias de terceiros', aluguel_maq: 'Aluguel de máquinas e equipamentos', servicos_pj: 'Serviços de pessoa jurídica (insumo)', depreciacao: 'Depreciação do ativo imobilizado', estoque: 'Estoque de abertura' };
+const ROT_CRED = { industrializacao: 'Aquisição para industrialização', comercializacao: 'Aquisição para comercialização', insumos: 'Insumos (material de uso e consumo)', fretes: 'Fretes sobre compras', energia: 'Aquisição de Energia Elétrica', dev_ind: 'Devolução de vendas de produção própria', dev_com: 'Devolução de vendas de mercadorias de terceiros', aluguel_maq: 'Aluguel de máquinas e equipamentos', servicos_pj: 'Serviços tomados de pessoa jurídica', depreciacao: 'Depreciação do ativo imobilizado', estoque: 'Estoque de abertura' };
 const ROT_DEB = { venda_ind: 'Venda de produção (industrialização)', venda_terc: 'Venda de mercadorias adquiridas de terceiros', dev_comp_ind: 'Devolução de compras para industrialização', dev_comp_com: 'Devolução de compras para comercialização', baixa: 'Baixa de estoque ou perda', financeiras: 'Receitas financeiras' };
 const ORD_CRED = ['industrializacao', 'comercializacao', 'insumos', 'fretes', 'energia', 'dev_ind', 'dev_com', 'aluguel_maq', 'servicos_pj', 'depreciacao', 'estoque'];
 const ORD_DEB = ['venda_ind', 'venda_terc', 'dev_comp_ind', 'dev_comp_com', 'baixa', 'financeiras'];
@@ -640,118 +712,178 @@ const rotFil = (suf) => `${suf.slice(0, 4)}-${suf.slice(4)}`;
 
 // emp {razao, cnpj}; comp 'AAAA-MM'; P = planilha do mês anterior (modelo) ou null; filiais [{ suf }] do cadastro;
 // versoes = lerFiscalFiliais(...) ou null (modelo vazio); alter = { suf: novo valor do aluguel }
+// Modelo vazio: genérico, sem nenhum dado de empresa. Planilha preenchida: dados da própria empresa.
+// Layout 2 (padrão apura.): CFOP e descrição em colunas separadas, colunas de valor lado a lado, sem colunas vazias.
 export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = null, alter = {} }) {
-  const [ano, mes] = comp.split('-'); const raiz = String(emp.cnpj).slice(0, 8); const vazio = !versoes;
+  const [ano, mes] = comp.split('-'); const raiz = String(emp?.cnpj || '').slice(0, 8); const vazio = !versoes;
   const M = new Map(); const set = (ref, c) => M.set(ref, c); const r2 = (x) => Math.round(x * 100) / 100;
-  set('A1', { v: emp.razao, s: 'titulo' }); set('A2', { v: `CNPJ: ${String(emp.cnpj).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}` });
-  set('A3', { v: 'Apuração do PIS e da COFINS · regime não cumulativo' }); set('A5', { v: `Competência: ${mes}/${ano}`, s: 'negrito' });
+  const mg = []; const alt = {};
+  const fmtCnpj = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  // cabeçalho: logo, título, aviso e os campos da empresa
+  alt[1] = 52; alt[2] = 24; alt[3] = 30; alt[4] = 8; alt[5] = 22; alt[6] = 12;
+  set('A2', { v: 'Apuração do PIS e da COFINS · regime não cumulativo', s: 'h1' }); mg.push('A2:J2');
+  set('A3', { v: 'Preencha só as células amarelas: as demais são calculadas. Para incluir algo que não está no modelo, peça pelo apura. em “Falar com o suporte” e anexe esta planilha.', s: 'nota' }); mg.push('A3:J3');
+  set('A5', { v: 'Empresa', s: 'rot' }); set('B5', { v: vazio ? '' : emp.razao, s: 'campo' });
+  set('C5', { v: 'CNPJ', s: 'rot' }); set('D5', { v: vazio ? '' : fmtCnpj(emp.cnpj), s: 'campo' }); set('E5', { v: '', s: 'campo' }); mg.push('D5:E5');
+  set('F5', { v: 'Competência', s: 'rot' }); set('G5', { v: `${mes}/${ano}`, s: 'campo' }); set('H5', { v: '', s: 'campo' }); mg.push('G5:H5');
   let r = 7;
-  const cab = () => { [['A', 'CFOP'], ['H', 'Valor total'], ['I', 'IPI / ICMS ST'], ['J', 'ICMS'], ['K', 'BC PIS/COFINS'], ['L', 'Alíq. PIS'], ['M', 'Vl. PIS'], ['N', 'Alíq. COFINS'], ['O', 'Vl. COFINS']].forEach(([c, t]) => set(c + r, { v: t, s: 'cab' })); r++; };
+  const secao = (t) => { set('A' + r, { v: t, s: 'sec' }); for (const c of 'BCDEFGHIJ') set(c + r, { v: '', s: 'sec' }); mg.push(`A${r}:J${r}`); alt[r] = 22; r++; };
   const linhasCfop = (titulo, lista, totRot) => {
-    set('A' + r, { v: titulo, s: 'secao' }); r++; cab(); const ini = r; const rows = {};
+    secao(titulo);
+    [['A', 'CFOP'], ['B', 'Descrição'], ['C', 'Valor total'], ['D', 'IPI / ICMS ST'], ['E', 'ICMS'], ['F', 'Base PIS e COFINS'], ['G', 'Alíq. PIS'], ['H', 'PIS'], ['I', 'Alíq. COFINS'], ['J', 'COFINS']].forEach(([c, t]) => set(c + r, { v: t, s: 'th' })); alt[r] = 30; r++;
+    const ini = r; const rows = {};
     for (const { cfop, nome } of lista) {
-      set('A' + r, { v: `${cfop} ${nome}` }); ['H', 'I', 'J'].forEach((c) => set(c + r, { v: '', s: 'preencher' }));
-      set('K' + r, { f: `H${r}-I${r}-J${r}`, v: 0, s: 'moeda' }); set('L' + r, { v: ALQ.pis, s: 'pct2' }); set('M' + r, { f: `K${r}*L${r}`, v: 0, s: 'moeda' }); set('N' + r, { v: ALQ.cof, s: 'pct2' }); set('O' + r, { f: `K${r}*N${r}`, v: 0, s: 'moeda' });
-      rows[cfop] = r; r++;
+      set('A' + r, { v: Number(cfop), s: 'cod' }); set('B' + r, { v: nome, s: 'td' }); ['C', 'D', 'E'].forEach((c) => set(c + r, { v: '', s: 'in' }));
+      set('F' + r, { f: `C${r}-D${r}-E${r}`, v: 0, s: 'calc' }); set('G' + r, { v: ALQ.pis, s: 'pctc' }); set('H' + r, { f: `F${r}*G${r}`, v: 0, s: 'calc' }); set('I' + r, { v: ALQ.cof, s: 'pctc' }); set('J' + r, { f: `F${r}*I${r}`, v: 0, s: 'calc' });
+      alt[r] = 18; rows[cfop] = r; r++;
     }
-    set('A' + r, { v: totRot, s: 'negrito' }); ['H', 'I', 'J', 'K', 'M', 'O'].forEach((c) => set(c + r, { f: `SUM(${c}${ini}:${c}${r - 1})`, v: 0, s: 'total' })); r += 2;
+    set('A' + r, { v: totRot, s: 'totr' }); set('B' + r, { v: '', s: 'totr' }); mg.push(`A${r}:B${r}`);
+    ['C', 'D', 'E', 'F', 'H', 'J'].forEach((c) => set(c + r, { f: `SUM(${c}${ini}:${c}${r - 1})`, v: 0, s: 'totv' })); ['G', 'I'].forEach((c) => set(c + r, { v: '', s: 'totr' })); alt[r] = 20; r += 2;
     return rows;
   };
-  const lista = (tpl, grupos) => { const vis = new Set(); const out = []; for (const l of tpl || []) if (!vis.has(l.cfop)) { vis.add(l.cfop); out.push({ cfop: l.cfop, nome: l.nome || NOME_CFOP[l.cfop] || '' }); } for (const c of Object.values(grupos).flat()) if (!vis.has(c)) { vis.add(c); out.push({ cfop: c, nome: NOME_CFOP[c] || '' }); } return out; };
-  const rowsC = linhasCfop('Crédito de PIS-COFINS sobre compras', lista(P?.cred, GRUPOS_CRED), 'Total dos créditos sobre compras');
-  const rowsD = linhasCfop('Débitos de PIS-COFINS sobre vendas', lista(P?.deb, GRUPOS_DEB), 'Total dos débitos sobre vendas');
-  // composição
-  const comp_ = (titulo, ordem, rot, grupos, tpl, totRot, manuais) => {
-    set('A' + r, { v: titulo, s: 'secao' }); r++; [['A', ''], ['G', 'Base'], ['H', 'PIS'], ['I', 'COFINS']].forEach(([c, t]) => set(c + r, { v: t, s: 'cab' })); r++; const ini = r;
+  const lista = (tpl, grupos) => { const vis = new Set(); const out = []; for (const l of tpl || []) if (!vis.has(l.cfop)) { vis.add(l.cfop); out.push({ cfop: l.cfop, nome: NOME_CFOP[l.cfop] || l.nome || '' }); } for (const c of Object.values(grupos).flat()) if (!vis.has(c)) { vis.add(c); out.push({ cfop: c, nome: NOME_CFOP[c] || '' }); } return out.sort((a, b) => String(a.cfop).localeCompare(String(b.cfop))); };
+  // modelo vazio: lista padrão de CFOPs (não repete nada da planilha anterior)
+  const rowsC = linhasCfop('Crédito de PIS-COFINS sobre compras', lista(vazio ? null : P?.cred, GRUPOS_CRED), 'Total dos créditos sobre compras');
+  const rowsD = linhasCfop('Débitos de PIS-COFINS sobre vendas', lista(vazio ? null : P?.deb, GRUPOS_DEB), 'Total dos débitos sobre vendas');
+  // matriz: valores por CFOP do SPED Fiscal da própria matriz (C190: valor da operação, IPI + ICMS ST, ICMS)
+  const res0 = { matriz: false, cfopsFora: [] };
+  if (versoes && emp) {
+    const vm = versoes.filter((x) => x.tipo === 'fiscal' && x.comp === comp && String(x.cnpj) === String(emp.cnpj));
+    if (vm.length) {
+      const s2 = [...vm].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0)); const tr = s2.filter((x) => x.remessa); const um = (tr.length ? tr : s2).at(-1);
+      res0.matriz = true;
+      for (const [cf, x] of Object.entries(um.cfops || {})) {
+        const row = rowsC[cf] || rowsD[cf];
+        if (!row) { if (/^[1256]/.test(cf) && Math.abs(x.val) > 0.005) res0.cfopsFora.push(cf); continue; }
+        set('C' + row, { v: x.val, s: 'in' }); set('D' + row, { v: x.ipiSt, s: 'in' }); set('E' + row, { v: x.icms, s: 'in' });
+      }
+    }
+  }
+  // composição: base (F), PIS (H) e COFINS (J), alinhados com as colunas de cima
+  const comp_ = (titulo, ordem, rot, grupos, tpl, totRot, manuais, rowsX) => {
+    secao(titulo);
+    set('A' + r, { v: 'Linha', s: 'th' }); ['B', 'C', 'D', 'E'].forEach((c) => set(c + r, { v: '', s: 'th' })); mg.push(`A${r}:E${r}`);
+    [['F', 'Base'], ['G', ''], ['H', 'PIS'], ['I', ''], ['J', 'COFINS']].forEach(([c, t]) => set(c + r, { v: t, s: 'th' })); alt[r] = 22; r++; const ini = r;
     for (const k of ordem) {
-      set('A' + r, { v: tpl?.[k]?.rotulo || rot[k] });
-      const cf = (grupos[k] || []).filter((c) => (titulo.startsWith('Composição dos créditos') ? rowsC : rowsD)[c]);
-      const rowsX = titulo.startsWith('Composição dos créditos') ? rowsC : rowsD;
+      set('A' + r, { v: rot[k], s: 'td' }); ['B', 'C', 'D', 'E', 'G', 'I'].forEach((c) => set(c + r, { v: '', s: 'td' })); mg.push(`A${r}:E${r}`);
+      const cf = (grupos[k] || []).filter((c) => rowsX[c]);
       if (manuais[k]) {
         const val = !vazio && REPETE_CRED.has(k) ? Number(tpl?.[k]?.G || 0) : '';
-        set('G' + r, { v: val, s: 'preencher' }); const g = Number(val) || 0;
-        set('H' + r, { f: `G${r}*${manuais[k].pis}`, v: r2(g * manuais[k].pis), s: 'moeda' }); set('I' + r, { f: `G${r}*${manuais[k].cof}`, v: r2(g * manuais[k].cof), s: 'moeda' });
+        set('F' + r, { v: val, s: 'in' }); const g = Number(val) || 0;
+        set('H' + r, { f: `F${r}*${manuais[k].pis}`, v: r2(g * manuais[k].pis), s: 'calc' }); set('J' + r, { f: `F${r}*${manuais[k].cof}`, v: r2(g * manuais[k].cof), s: 'calc' });
+        set('G' + r, { v: manuais[k].pis, s: 'pctc' }); set('I' + r, { v: manuais[k].cof, s: 'pctc' });
       } else if (cf.length) {
-        set('G' + r, { f: cf.map((c) => `K${rowsX[c]}`).join('+'), v: 0, s: 'moeda' }); set('H' + r, { f: cf.map((c) => `M${rowsX[c]}`).join('+'), v: 0, s: 'moeda' }); set('I' + r, { f: cf.map((c) => `O${rowsX[c]}`).join('+'), v: 0, s: 'moeda' });
-      } else { ['G', 'H', 'I'].forEach((c) => set(c + r, { v: '', s: 'preencher' })); }
-      r++;
+        set('F' + r, { f: cf.map((c) => `F${rowsX[c]}`).join('+'), v: 0, s: 'calc' }); set('H' + r, { f: cf.map((c) => `H${rowsX[c]}`).join('+'), v: 0, s: 'calc' }); set('J' + r, { f: cf.map((c) => `J${rowsX[c]}`).join('+'), v: 0, s: 'calc' });
+      } else { ['F', 'H', 'J'].forEach((c) => set(c + r, { v: '', s: 'in' })); }
+      alt[r] = 18; r++;
     }
-    set('A' + r, { v: totRot, s: 'negrito' }); ['G', 'H', 'I'].forEach((c) => set(c + r, { f: `SUM(${c}${ini}:${c}${r - 1})`, v: 0, s: 'total' })); const tot = r; r += 2;
+    set('A' + r, { v: totRot, s: 'totr' }); ['B', 'C', 'D', 'E', 'G', 'I'].forEach((c) => set(c + r, { v: '', s: 'totr' })); mg.push(`A${r}:E${r}`);
+    ['F', 'H', 'J'].forEach((c) => set(c + r, { f: `SUM(${c}${ini}:${c}${r - 1})`, v: 0, s: 'totv' })); alt[r] = 20; const tot = r; r += 2;
     return tot;
   };
-  const totCred = comp_('Composição dos créditos de PIS e COFINS', ORD_CRED, ROT_CRED, GRUPOS_CRED, P?.compCred, 'Total dos créditos de PIS e COFINS', MANUAL_CRED);
-  const totDeb = comp_('Composição dos débitos de PIS e COFINS', ORD_DEB, ROT_DEB, GRUPOS_DEB, P?.compDeb, 'Total dos débitos de PIS e COFINS', { financeiras: ALQ_FIN });
-  // ---- FILIAIS
+  const totCred = comp_('Composição dos créditos de PIS e COFINS', ORD_CRED, ROT_CRED, GRUPOS_CRED, P?.compCred, 'Total dos créditos de PIS e COFINS', MANUAL_CRED, rowsC);
+  const totDeb = comp_('Composição dos débitos de PIS e COFINS', ORD_DEB, ROT_DEB, GRUPOS_DEB, P?.compDeb, 'Total dos débitos de PIS e COFINS', { financeiras: ALQ_FIN }, rowsD);
+  // ---- FILIAIS (uma linha por filial; grupos com cores: vendas, compras, aluguel e energia)
   const F = new Map(); const fs = (ref, c) => F.set(ref, c);
-  const CABF = { A: 'Filiais', B: 'Vendas', C: 'ICMS', D: 'BC. PIS-COFINS', E: 'Vl. PIS', F: 'VL. COFINS', H: 'Compras', I: 'IPI', J: 'ICMS', K: 'BC. PIS-COFINS', L: 'Vl. PIS', M: 'VL. COFINS', O: 'Aluguel', P: 'PIS', Q: 'COFINS', S: 'ENERGIA', T: 'PIS', U: 'COFINS', W: 'Observação' };
-  Object.entries(CABF).forEach(([c, t]) => fs(c + '1', { v: t, s: 'cab' }));
+  const CABF = [['A', 'Filial', 'th'], ['B', 'Vendas', 'thv'], ['C', 'ICMS das vendas', 'thv'], ['D', 'Base das vendas', 'thv'], ['E', 'PIS sobre vendas', 'thv'], ['F', 'COFINS sobre vendas', 'thv'],
+    ['G', 'Compras', 'thc'], ['H', 'IPI das compras', 'thc'], ['I', 'ICMS das compras', 'thc'], ['J', 'Base das compras', 'thc'], ['K', 'PIS sobre compras', 'thc'], ['L', 'COFINS sobre compras', 'thc'],
+    ['M', 'Aluguel PJ', 'tha'], ['N', 'PIS sobre aluguel', 'tha'], ['O', 'COFINS sobre aluguel', 'tha'], ['P', 'Energia', 'the'], ['Q', 'PIS sobre energia', 'the'], ['R', 'COFINS sobre energia', 'the'], ['S', 'Observação', 'th']];
+  CABF.forEach(([c, t, st]) => fs(c + '1', { v: t, s: st }));
   const tplF = Object.fromEntries((P?.filiais || []).map((x) => [x.suf, x]));
-  const sufs = [...new Set([...(P?.filiais || []).map((x) => x.suf), ...filiais.map((x) => x.suf)])].filter((x) => x && x !== String(emp.cnpj).slice(8)).sort();
   // SPED Fiscal: o último transmitido de cada filial no mês
   const porSuf = {};
   if (versoes) for (const v of versoes.filter((x) => x.tipo === 'fiscal' && x.comp === comp && x.cnpj.slice(0, 8) === raiz)) (porSuf[v.cnpj.slice(8)] ||= []).push(v);
+  // filiais: as da planilha anterior, as do cadastro e as que vieram nos arquivos (mesmo sem cadastro)
+  const sufs = vazio ? [] : [...new Set([...(P?.filiais || []).map((x) => x.suf), ...filiais.map((x) => x.suf), ...Object.keys(porSuf)])].filter((x) => x && x !== String(emp.cnpj).slice(8)).sort();
   const ultimo = (l) => { const s2 = [...l].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0)); const tr = s2.filter((v) => v.remessa); return (tr.length ? tr : s2).at(-1); };
-  const res = { preenchidas: [], faltam: [], conferir: [], aluguelAlterado: [], energiaEmBranco: 0 };
+  const res = { preenchidas: [], faltam: [], conferir: [], aluguelAlterado: [], energiaEmBranco: 0, ...res0 };
+  const n0 = (x) => Number(x) || 0;
+  const linhaFil = (fr, rot, B, C, H, I, J, O, obs) => {
+    fs('A' + fr, rot === null ? { v: '', s: 'intxt' } : { v: rot, s: 'tdc' }); fs('B' + fr, { v: B, s: 'in' }); fs('C' + fr, { v: C, s: 'in' });
+    const D = n0(B) - n0(C); fs('D' + fr, { f: `B${fr}-C${fr}`, v: r2(D), s: 'calc' }); fs('E' + fr, { f: `D${fr}*1.65%`, v: r2(D * ALQ.pis), s: 'calc' }); fs('F' + fr, { f: `D${fr}*7.6%`, v: r2(D * ALQ.cof), s: 'calc' });
+    fs('G' + fr, { v: H, s: 'in' }); fs('H' + fr, { v: I, s: 'in' }); fs('I' + fr, { v: J, s: 'in' });
+    const K = n0(H) - n0(I) - n0(J); fs('J' + fr, { f: `G${fr}-H${fr}-I${fr}`, v: r2(K), s: 'calc' }); fs('K' + fr, { f: `J${fr}*1.65%`, v: r2(K * ALQ.pis), s: 'calc' }); fs('L' + fr, { f: `J${fr}*7.6%`, v: r2(K * ALQ.cof), s: 'calc' });
+    fs('M' + fr, { v: O, s: 'in' }); fs('N' + fr, { f: `M${fr}*1.65%`, v: r2(n0(O) * ALQ.pis), s: 'calc' }); fs('O' + fr, { f: `M${fr}*7.6%`, v: r2(n0(O) * ALQ.cof), s: 'calc' });
+    fs('P' + fr, { v: '', s: 'in' }); fs('Q' + fr, { f: `P${fr}*1.65%`, v: 0, s: 'calc' }); fs('R' + fr, { f: `P${fr}*7.6%`, v: 0, s: 'calc' });
+    fs('S' + fr, { v: obs || '', s: rot === null ? 'intxt' : 'obs' });
+  };
   let fr = 2;
   for (const suf of sufs) {
     const t = tplF[suf]; const rot = t?.rot || rotFil(suf); const v = porSuf[suf] ? ultimo(porSuf[suf]) : null;
     let B = '', C = '', H = '', I = '', J = '', obs = '';
-    if (!vazio) {
-      if (t && !t.B && !t.H && !t.C && v && (v.rec || v.compras.val)) { B = 0; C = 0; H = 0; I = 0; J = 0; obs = `conferir: SPED Fiscal com vendas de ${brl(v.rec)} e compras de ${brl(v.compras.val)} (na planilha anterior a linha estava zerada)`; res.conferir.push(rot); }
-      else if (v) { B = v.rec; C = v.icms; H = v.compras.val; I = v.compras.ipi; J = v.compras.icms; res.preenchidas.push(rot); }
-      else { obs = 'falta o SPED Fiscal desta filial'; res.faltam.push(rot); }
-    }
-    const O = vazio ? '' : alter[suf] != null && alter[suf] !== '' ? Number(alter[suf]) : Number(t?.O || 0);
-    if (!vazio && alter[suf] != null && alter[suf] !== '' && Number(alter[suf]) !== Number(t?.O || 0)) res.aluguelAlterado.push(rot);
-    const n0 = (x) => Number(x) || 0;
-    fs('A' + fr, { v: rot }); fs('B' + fr, { v: B, s: 'preencher' }); fs('C' + fr, { v: C, s: 'preencher' });
-    const D = n0(B) - n0(C); fs('D' + fr, { f: `B${fr}-C${fr}`, v: r2(D), s: 'moeda' }); fs('E' + fr, { f: `D${fr}*1.65%`, v: r2(D * ALQ.pis), s: 'moeda' }); fs('F' + fr, { f: `D${fr}*7.6%`, v: r2(D * ALQ.cof), s: 'moeda' });
-    fs('H' + fr, { v: H, s: 'preencher' }); fs('I' + fr, { v: I, s: 'preencher' }); fs('J' + fr, { v: J, s: 'preencher' });
-    const K = n0(H) - n0(I) - n0(J); fs('K' + fr, { f: `H${fr}-I${fr}-J${fr}`, v: r2(K), s: 'moeda' }); fs('L' + fr, { f: `K${fr}*1.65%`, v: r2(K * ALQ.pis), s: 'moeda' }); fs('M' + fr, { f: `K${fr}*7.6%`, v: r2(K * ALQ.cof), s: 'moeda' });
-    fs('O' + fr, { v: O, s: 'preencher' }); fs('P' + fr, { f: `O${fr}*1.65%`, v: r2(n0(O) * ALQ.pis), s: 'moeda' }); fs('Q' + fr, { f: `O${fr}*7.6%`, v: r2(n0(O) * ALQ.cof), s: 'moeda' });
-    fs('S' + fr, { v: '', s: 'preencher' }); fs('T' + fr, { f: `S${fr}*1.65%`, v: 0, s: 'moeda' }); fs('U' + fr, { f: `S${fr}*7.6%`, v: 0, s: 'moeda' });
-    if (obs) fs('W' + fr, { v: obs });
-    fr++;
+    if (t && !t.B && !t.H && !t.C && v && (v.rec || v.compras.val)) { B = 0; C = 0; H = 0; I = 0; J = 0; obs = `Conferir: o SPED Fiscal tem vendas de ${brl(v.rec)} e compras de ${brl(v.compras.val)}, e a linha estava zerada no mês anterior.`; res.conferir.push(rot); }
+    else if (v) { B = v.rec; C = v.icms; H = v.compras.val; I = v.compras.ipi; J = v.compras.icms; res.preenchidas.push(rot); }
+    else { obs = 'Falta o SPED Fiscal desta filial.'; res.faltam.push(rot); }
+    const O = alter[suf] != null && alter[suf] !== '' ? Number(alter[suf]) : Number(t?.O || 0);
+    if (alter[suf] != null && alter[suf] !== '' && Number(alter[suf]) !== Number(t?.O || 0)) res.aluguelAlterado.push(rot);
+    linhaFil(fr, rot, B, C, H, I, J, O, obs); fr++;
   }
+  // modelo vazio: linhas em branco prontas para cada filial (código da filial: 0061-02)
+  if (vazio) for (let k = 0; k < 200; k++) { linhaFil(fr, null, '', '', '', '', '', '', ''); fr++; }
   res.energiaEmBranco = sufs.length;
   const filTot = fr;
-  fs('A' + fr, { v: 'Total', s: 'negrito' });
-  ['B', 'C', 'D', 'E', 'F', 'H', 'I', 'J', 'K', 'L', 'M', 'O', 'P', 'Q', 'S', 'T', 'U'].forEach((c) => { let t = 0; for (let x = 2; x < fr; x++) t += Number(F.get(c + x)?.v) || 0; fs(c + fr, { f: `SUM(${c}2:${c}${fr - 1})`, v: r2(t), s: 'total' }); });
-  // ---- apuração (matriz, filiais, consolidação) na aba do mês
+  fs('A' + fr, { v: 'Total', s: 'totr' }); fs('S' + fr, { v: '', s: 'totr' });
+  'BCDEFGHIJKLMNOPQR'.split('').forEach((c) => { let t = 0; for (let x = 2; x < fr; x++) t += Number(F.get(c + x)?.v) || 0; fs(c + fr, { f: `SUM(${c}2:${c}${fr - 1})`, v: r2(t), s: 'totv' }); });
+  // ---- apuração (matriz, filiais e consolidação), com PIS e COFINS nas mesmas colunas de cima
   const V = (ref) => Number(F.get(ref)?.v) || 0;
-  set('A' + r, { v: 'Apuração', s: 'secao' }); set('B' + r, { v: 'PIS', s: 'cab' }); set('E' + r, { v: 'COFINS', s: 'cab' }); r++;
-  set('A' + r, { v: 'Matriz', s: 'negrito' }); r++;
-  const mDeb = r; set('A' + r, { v: 'Débitos' }); set('B' + r, { f: `H${totDeb}`, v: 0, s: 'moeda' }); set('E' + r, { f: `I${totDeb}`, v: 0, s: 'moeda' }); r++;
-  const mCred = r; set('A' + r, { v: 'Créditos' }); set('B' + r, { f: `H${totCred}`, v: 0, s: 'moeda' }); set('E' + r, { f: `I${totCred}`, v: 0, s: 'moeda' }); r++;
-  set('A' + r, { v: 'Saldo da matriz' }); set('B' + r, { f: `B${mDeb}-B${mCred}`, v: 0, s: 'moeda' }); set('E' + r, { f: `E${mDeb}-E${mCred}`, v: 0, s: 'moeda' }); r += 2;
-  set('A' + r, { v: 'Apuração das filiais', s: 'negrito' }); r++;
-  const fDeb = r; set('A' + r, { v: 'Débitos' }); set('B' + r, { f: `FILIAIS!E${filTot}`, v: V('E' + filTot), s: 'moeda' }); set('E' + r, { f: `FILIAIS!F${filTot}`, v: V('F' + filTot), s: 'moeda' }); r++;
-  const fCred = r; set('A' + r, { v: 'Créditos' }); set('B' + r, { f: `FILIAIS!L${filTot}+FILIAIS!P${filTot}+FILIAIS!T${filTot}`, v: r2(V('L' + filTot) + V('P' + filTot) + V('T' + filTot)), s: 'moeda' }); set('E' + r, { f: `FILIAIS!M${filTot}+FILIAIS!Q${filTot}+FILIAIS!U${filTot}`, v: r2(V('M' + filTot) + V('Q' + filTot) + V('U' + filTot)), s: 'moeda' }); r += 2;
-  set('A' + r, { v: 'Consolidação', s: 'negrito' }); r++;
-  const cDeb = r; set('A' + r, { v: 'Débitos' }); set('B' + r, { f: `B${mDeb}+B${fDeb}`, v: M.get('B' + fDeb).v, s: 'moeda' }); set('E' + r, { f: `E${mDeb}+E${fDeb}`, v: M.get('E' + fDeb).v, s: 'moeda' }); r++;
-  const cCred = r; set('A' + r, { v: 'Créditos' }); set('B' + r, { f: `B${mCred}+B${fCred}`, v: M.get('B' + fCred).v, s: 'moeda' }); set('E' + r, { f: `E${mCred}+E${fCred}`, v: M.get('E' + fCred).v, s: 'moeda' }); r++;
-  const cComp = r; set('A' + r, { v: 'Compensar (saldo credor de meses anteriores)' }); set('B' + r, { v: 0, s: 'preencher' }); set('E' + r, { v: 0, s: 'preencher' }); r++;
-  const recP = Math.max(0, r2(M.get('B' + cDeb).v - M.get('B' + cCred).v)), recC = Math.max(0, r2(M.get('E' + cDeb).v - M.get('E' + cCred).v));
-  set('A' + r, { v: 'A recolher (Receita 6912-01)', s: 'negrito' }); set('B' + r, { f: `MAX(0,B${cDeb}-B${cCred}-B${cComp})`, v: recP, s: 'total' }); set('D' + r, { v: 'A recolher (Receita 5856-01)', s: 'negrito' }); set('E' + r, { f: `MAX(0,E${cDeb}-E${cCred}-E${cComp})`, v: recC, s: 'total' });
-  // ---- aluguéis PJ e CNPJs
+  secao('Apuração');
+  const linhaAp = (rot, fP, vP, fC, vC, st = 'td') => { set('A' + r, { v: rot, s: st }); ['B', 'C', 'D', 'E', 'F', 'G', 'I'].forEach((c) => set(c + r, { v: '', s: st })); mg.push(`A${r}:G${r}`); if (fP != null) set('H' + r, { f: fP, v: vP, s: 'calc' }); else set('H' + r, { v: '', s: st }); if (fC != null) set('J' + r, { f: fC, v: vC, s: 'calc' }); else set('J' + r, { v: '', s: st }); alt[r] = 18; return r++; };
+  set('A' + r, { v: '', s: 'th' }); ['B', 'C', 'D', 'E', 'F', 'G', 'I'].forEach((c) => set(c + r, { v: '', s: 'th' })); mg.push(`A${r}:G${r}`); set('H' + r, { v: 'PIS', s: 'th' }); set('J' + r, { v: 'COFINS', s: 'th' }); alt[r] = 22; r++;
+  linhaAp('Matriz', null, 0, null, 0, 'tdc');
+  const mDeb = linhaAp('Débitos', `H${totDeb}`, 0, `J${totDeb}`, 0);
+  const mCred = linhaAp('Créditos', `H${totCred}`, 0, `J${totCred}`, 0);
+  linhaAp('Saldo da matriz', `H${mDeb}-H${mCred}`, 0, `J${mDeb}-J${mCred}`, 0);
+  linhaAp('Apuração das filiais', null, 0, null, 0, 'tdc');
+  const fDeb = linhaAp('Débitos', `FILIAIS!E${filTot}`, V('E' + filTot), `FILIAIS!F${filTot}`, V('F' + filTot));
+  const fCred = linhaAp('Créditos', `FILIAIS!K${filTot}+FILIAIS!N${filTot}+FILIAIS!Q${filTot}`, r2(V('K' + filTot) + V('N' + filTot) + V('Q' + filTot)), `FILIAIS!L${filTot}+FILIAIS!O${filTot}+FILIAIS!R${filTot}`, r2(V('L' + filTot) + V('O' + filTot) + V('R' + filTot)));
+  linhaAp('Consolidação', null, 0, null, 0, 'tdc');
+  const cDeb = linhaAp('Débitos', `H${mDeb}+H${fDeb}`, M.get('H' + fDeb).v, `J${mDeb}+J${fDeb}`, M.get('J' + fDeb).v);
+  const cCred = linhaAp('Créditos', `H${mCred}+H${fCred}`, M.get('H' + fCred).v, `J${mCred}+J${fCred}`, M.get('J' + fCred).v);
+  const cComp = r; linhaAp('Compensar (saldo credor de meses anteriores)', null, 0, null, 0); set('H' + cComp, { v: 0, s: 'in' }); set('J' + cComp, { v: 0, s: 'in' });
+  const recP = Math.max(0, r2(M.get('H' + cDeb).v - M.get('H' + cCred).v)), recC = Math.max(0, r2(M.get('J' + cDeb).v - M.get('J' + cCred).v));
+  set('A' + r, { v: 'A recolher · PIS 6912-01 · COFINS 5856-01', s: 'finr' }); ['B', 'C', 'D', 'E', 'F', 'G', 'I'].forEach((c) => set(c + r, { v: '', s: 'finr' })); mg.push(`A${r}:G${r}`);
+  set('H' + r, { f: `MAX(0,H${cDeb}-H${cCred}-H${cComp})`, v: recP, s: 'finv' }); set('J' + r, { f: `MAX(0,J${cDeb}-J${cCred}-J${cComp})`, v: recC, s: 'finv' }); alt[r] = 24;
+  // ---- aluguéis PJ (uma linha por loja) e CNPJs dos estabelecimentos
   const Al = new Map(); const as = (ref, c) => Al.set(ref, c);
-  [['A', 'CNPJ'], ['B', 'Estabelecimento'], ['C', 'UF'], ['E', 'Filial'], ['F', 'UF'], ['G', 'Loja'], ['H', 'Valor'], ['I', 'Vencimento'], ['J', 'Locador'], ['K', 'CNPJ do locador']].forEach(([c, t]) => as(c + '1', { v: t, s: 'cab' }));
-  const cn = P?.cnpjs?.length ? P.cnpjs : [{ cnpj: String(emp.cnpj), rot: 'Matriz', uf: emp.uf || '' }, ...filiais.map((x) => ({ cnpj: raiz + x.suf, rot: x.rot || rotFil(x.suf), uf: x.uf || '' }))];
-  cn.forEach((c, i) => { as('A' + (i + 2), { v: c.cnpj }); as('B' + (i + 2), { v: c.rot }); as('C' + (i + 2), { v: c.uf }); });
+  [['A', 'Filial'], ['B', 'UF'], ['C', 'Loja'], ['D', 'Valor'], ['E', 'Vencimento'], ['F', 'Locador'], ['G', 'CNPJ do locador']].forEach(([c, t]) => as(c + '1', { v: t, s: 'th' }));
+  const alug = vazio ? [] : (P?.alugueis || []);
+  const cn = vazio ? [] : P?.cnpjs?.length ? P.cnpjs : [{ cnpj: String(emp.cnpj), rot: 'Matriz', uf: emp.uf || '' }, ...filiais.map((x) => ({ cnpj: raiz + x.suf, rot: x.rot || rotFil(x.suf), uf: x.uf || '' }))];
   const fl2suf = Object.fromEntries(cn.map((c) => [c.rot, c.cnpj.slice(8)]));
-  (P?.alugueis || []).forEach((a, i) => {
-    const suf = fl2suf[a.filial]; const so1 = (P.alugueis || []).filter((x) => x.filial === a.filial).length === 1;
-    const val = vazio ? '' : suf && so1 && alter[suf] != null && alter[suf] !== '' ? Number(alter[suf]) : a.valor;
-    as('E' + (i + 2), { v: a.filial }); as('F' + (i + 2), { v: a.uf }); as('G' + (i + 2), { v: a.loja }); as('H' + (i + 2), { v: val, s: 'preencher' }); as('I' + (i + 2), { v: a.data }); as('J' + (i + 2), { v: a.titular }); as('K' + (i + 2), { v: a.cnpj });
-  });
+  const nAl = Math.max(alug.length + 10, 30);
+  for (let i = 0; i < nAl; i++) {
+    const a = alug[i]; const rr = i + 2;
+    const suf = a && fl2suf[a.filial]; const so1 = a && alug.filter((x) => x.filial === a.filial).length === 1;
+    const val = !a ? '' : suf && so1 && alter[suf] != null && alter[suf] !== '' ? Number(alter[suf]) : a.valor;
+    as('A' + rr, { v: a?.filial || '', s: 'intxt' }); as('B' + rr, { v: a?.uf || '', s: 'intxt' }); as('C' + rr, { v: a?.loja || '', s: 'intxt' }); as('D' + rr, { v: val, s: 'in' });
+    as('E' + rr, { v: a?.data || '', s: 'intxt' }); as('F' + rr, { v: a?.titular || '', s: 'intxt' }); as('G' + rr, { v: a?.cnpj || '', s: 'intxt' });
+  }
+  const Cn = new Map(); [['A', 'CNPJ'], ['B', 'Estabelecimento'], ['C', 'UF']].forEach(([c, t]) => Cn.set(c + '1', { v: t, s: 'th' }));
+  const nCn = Math.max(cn.length + 10, 30);
+  for (let i = 0; i < nCn; i++) { const c = cn[i]; const rr = i + 2; Cn.set('A' + rr, { v: c?.cnpj || '', s: 'intxt' }); Cn.set('B' + rr, { v: c?.rot || '', s: 'intxt' }); Cn.set('C' + rr, { v: c?.uf || '', s: 'intxt' }); }
+  // ---- como preencher
+  const Ins = new Map(); const insAlt = { 1: 52, 2: 26 }; const insMg = ['A2:H2'];
+  Ins.set('A2', { v: 'Como preencher este modelo', s: 'h1' });
+  const passos = [
+    ['Células amarelas', 'São as únicas que você preenche. As brancas e cinzas têm fórmula e se calculam sozinhas.'],
+    [`Aba ${mes}-${ano}`, 'Empresa, CNPJ e os valores de cada CFOP da matriz. Créditos, débitos e a apuração saem prontos.'],
+    ['Aba FILIAIS', 'Uma linha por filial. No código da filial, use os 4 números da filial e os 2 do final do CNPJ, por exemplo 0061-02.'],
+    ['Aba Aluguéis PJ', 'Um aluguel por linha: filial (por exemplo FL 61), loja, valor, vencimento, locador e CNPJ do locador.'],
+    ['Aba CNPJs', 'CNPJ e nome de cada estabelecimento (Matriz, FL 61…), para ligar os aluguéis às filiais.'],
+    ['Não mude o layout', 'Não troque colunas nem nomes das abas: o apura. lê a planilha por eles. A competência é o nome da aba do mês.'],
+    ['Precisa de algo a mais?', 'Se faltar um CFOP, uma linha de crédito ou um campo, peça pelo apura. em “Falar com o suporte” e anexe esta planilha. A gente inclui no modelo.'],
+  ];
+  passos.forEach(([t, d], i) => { const rr = 4 + i; Ins.set('A' + rr, { v: t, s: 'tdc' }); Ins.set('B' + rr, { v: '', s: 'tdc' }); insMg.push(`A${rr}:B${rr}`); Ins.set('C' + rr, { v: d, s: 'obs' }); ['D', 'E', 'F', 'G', 'H'].forEach((c) => Ins.set(c + rr, { v: '', s: 'obs' })); insMg.push(`C${rr}:H${rr}`); insAlt[rr] = 34; });
   // valores já calculados nas células de fórmula (quem abrir no apura. sem passar pelo Excel lê o mesmo resultado)
   calcularCelulas({ [`${mes}-${ano}`]: M, FILIAIS: F }, `${mes}-${ano}`);
-  res.recolher = { pis: M.get('B' + r).v, cof: M.get('E' + r).v };
+  res.recolher = { pis: M.get('H' + r).v, cof: M.get('J' + r).v };
+  const logo = { tam: [165, 43], col: 0, lin: 0, dx: 4, dy: 12 };
   const blob = gerarXlsxCelulas([
-    { nome: `${mes}-${ano}`, cels: M, larguras: { A: 58, B: 16, C: 4, D: 26, E: 16, F: 4, G: 16, H: 16, I: 14, J: 14, K: 16, L: 9, M: 14, N: 9, O: 14 } },
-    { nome: 'FILIAIS', cels: F, larguras: { A: 11, B: 14, C: 12, D: 15, E: 12, F: 12, G: 3, H: 14, I: 11, J: 12, K: 15, L: 12, M: 12, N: 3, O: 12, P: 10, Q: 10, R: 3, S: 12, T: 10, U: 10, V: 3, W: 60 }, congelar: 'A2' },
-    { nome: 'aluguéis PJ e CNPJs', cels: Al, larguras: { A: 17, B: 14, C: 5, D: 3, E: 9, F: 5, G: 30, H: 12, I: 12, J: 40, K: 20 }, congelar: 'A2' },
-  ], `PIS e COFINS ${mes}/${ano}`);
+    { nome: `${mes}-${ano}`, cels: M, larguras: { A: 8, B: 52, C: 15, D: 15, E: 15, F: 17, G: 9, H: 15, I: 11, J: 15 }, mesclar: mg, alturas: alt, grade: false, imagem: logo, congelar: 'A7', proteger: true, paisagem: true },
+    { nome: 'FILIAIS', cels: F, larguras: { A: 12, ...Object.fromEntries('BCDEFGHIJKLMNOPQR'.split('').map((c) => [c, 14])), S: 50 }, alturas: { 1: 34 }, grade: false, congelar: 'B2', proteger: true, paisagem: true },
+    { nome: 'Aluguéis PJ', cels: Al, larguras: { A: 11, B: 6, C: 30, D: 15, E: 13, F: 38, G: 21 }, alturas: { 1: 26 }, grade: false, congelar: 'A2' },
+    { nome: 'CNPJs', cels: Cn, larguras: { A: 20, B: 24, C: 7 }, alturas: { 1: 26 }, grade: false, congelar: 'A2' },
+    { nome: 'Como preencher', cels: Ins, larguras: { A: 14, B: 12, C: 11, D: 11, E: 11, F: 11, G: 11, H: 11 }, mesclar: insMg, alturas: insAlt, grade: false, imagem: logo, paisagem: true },
+  ], vazio ? 'Modelo de apuração do PIS e da COFINS · apura.' : `PIS e COFINS ${mes}/${ano}`);
   return { blob, resumo: { ...res, filiais: sufs.length, comp } };
 }
 

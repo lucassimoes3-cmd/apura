@@ -37,15 +37,27 @@ const saudacao = () => { const hr = new Date().getHours(); return hr < 12 ? 'Bom
 
 /**
  * Tela inicial: escolher o departamento. resumo(k) → Promise<{texto, cor}> com a situação de cada um.
+ * animar: 'abertura' (logo depois do login: abertura coreografada), 'direto' (F5: entra sem animação)
+ * ou false (voltando de um departamento: a entrada suave de sempre).
  */
 export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, fixo, aoFixar, animar = false }) {
+  const abertura = animar === 'abertura' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sits = [];
   const cartoes = Object.entries(DEPTOS).map(([k, d], i) => {
-    const sit = h('small', { class: 'dsit' }, '…');
-    resumo(k).then((r) => { sit.textContent = r.texto; sit.className = 'dsit ' + (r.cor || ''); }).catch(() => { sit.textContent = ''; });
+    // na abertura a linha da situação fica vazia e aparece com um esmaecer quando chega (nada troca no meio do movimento)
+    const sit = h('small', { class: 'dsit' }, abertura ? '' : '…');
+    sits.push([k, sit]);
     const b = h('button', { class: 'dcard', id: 'dep-' + k, type: 'button', onclick: () => escolher(k, b) },
       h('span', { class: 'iw', html: ILU[k] }), h('b', null, d.nome), sit, h('span', { class: 'dgo' }, 'Entrar →'), h('kbd', null, String(i + 1)));
     return b;
   });
+  let pediu = false;
+  const pedirResumos = () => {
+    if (pediu) return; pediu = true;
+    for (const [k, sit] of sits) {
+      resumo(k).then((r) => { sit.textContent = r.texto; sit.className = 'dsit ' + (r.cor || '') + (abertura ? ' chegou' : ''); }).catch(() => { sit.textContent = ''; });
+    }
+  };
   let saindo = false;
   function escolher(k, b) {
     if (saindo) return; saindo = true;
@@ -56,23 +68,42 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   const tecla = (e) => { if (e.target.closest?.('input,textarea')) return; const k = Object.keys(DEPTOS)[Number(e.key) - 1]; if (k) escolher(k, cartoes[Number(e.key) - 1]); };
   document.addEventListener('keydown', tecla);
   const frase = `${saudacao()}, ${(nome || '').trim().split(' ')[0] || 'bem-vindo'}.`;
-  // abertura: só uma vez por login; letras entram em sequência (agrupadas por palavra para não quebrar no meio)
+  // na abertura a saudação entra palavra por palavra (letra por letra mudava o espaçamento no fim e dava um pulo)
   const palavras = frase.split(' ');
-  const titulo = animar ? h('h1', { 'aria-label': frase }, ...palavras.flatMap((w, wi) => [wi ? ' ' : null, h('span', { class: 'hw', 'aria-hidden': 'true' }, ...[...w].map((ch, ci) => h('span', { class: 'hl', style: { animationDelay: `${0.34 + (palavras.slice(0, wi).join(' ').length + (wi ? 1 : 0) + ci) * 0.022}s` } }, ch)))]).filter(Boolean)) : h('h1', null, frase);
+  const palavra = (w, wi) => { const s = h('span', { class: 'hw' }, w); s.style.setProperty('--w', wi); return s; };
+  const titulo = abertura ? h('h1', null, ...palavras.flatMap((w, wi) => [wi ? ' ' : null, palavra(w, wi)]).filter(Boolean)) : h('h1', null, frase);
   cartoes.forEach((c, i) => c.style.setProperty('--i', i));
   const chk = h('input', { type: 'checkbox', checked: !!fixo, onchange: (e) => aoFixar(e.target.checked) });
-  const home = h('div', { id: 'home' },
+  const home = h('div', { id: 'home', class: abertura ? 'intro' : animar ? 'direto' : '' },
     h('div', { class: 'htop' }, h('div', { class: 'hbrand' }, logo), menuConta),
     h('div', { class: 'hcorpo' },
       titulo,
       h('p', { class: 'hsub' }, 'Escolha um departamento para começar.'),
       h('div', { class: 'dgrid' }, ...cartoes),
       h('label', { class: 'hfix' }, chk, 'Abrir sempre no último departamento usado')));
-  if (animar && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    home.classList.add('intro');
-    const pula = () => { home.classList.add('pulou'); home.removeEventListener('pointerdown', pula, true); };
-    home.addEventListener('pointerdown', pula, true);
-    setTimeout(() => { home.classList.remove('intro'); home.removeEventListener('pointerdown', pula, true); }, 2400);
-  }
   root.replaceChildren(home);
+  if (!abertura) { pedirResumos(); return; }
+  // abertura: uma animação só (≈1,2 s), que começa depois da fonte e do layout prontos.
+  // No fim a tela fica exatamente como a tela parada ('direto'), então nada se mexe quando a animação termina.
+  let fim = null;
+  const terminar = () => {
+    if (!home.classList.contains('intro')) return;
+    clearTimeout(fim); home.removeEventListener('pointerdown', pula, true);
+    home.classList.remove('intro', 'play'); home.classList.add('direto');
+    pedirResumos();
+  };
+  const pula = () => terminar();
+  home.addEventListener('pointerdown', pula, true);
+  const comecar = () => {
+    if (!home.isConnected || !home.classList.contains('intro')) return;
+    void home.offsetHeight; // layout pronto antes do 1º quadro
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!home.classList.contains('intro')) return;
+      home.classList.add('play');
+      fim = setTimeout(terminar, DURACAO_ABERTURA + 80);
+    }));
+  };
+  const fontes = document.fonts?.ready || Promise.resolve();
+  Promise.race([fontes, new Promise((r) => setTimeout(r, 500))]).then(comecar, comecar);
 }
+export const DURACAO_ABERTURA = 1220; // ms: último cartão termina em 0,36 + 2 × 0,11 + 0,62 s (ver app.css, 1.20.7)

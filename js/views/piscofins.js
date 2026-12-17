@@ -7,8 +7,10 @@ import { vencimentoFederal } from '../fiscal/contrib.js';
 import { landingModulo, demonstrativo, evento, excluirCompetencia } from './modulo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { abrirModal } from './fronteira.js';
+import { abrirSuporte } from './mestre.js';
 import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
 import { dadosPC, caixasPC, opcoesRelatorioPC } from './piscofinsDemo.js';
+import { telaGerarContrib } from './gerarcontrib.js';
 
 const SESS = {};
 const fmtCNPJ = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
@@ -489,13 +491,13 @@ export async function viewPisCofins({ S, cabecalho }) {
     const nomeArq = h('div', { class: 'pcslot-arq' });
     const inp = h('input', { type: 'file', multiple: true, accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => { arqs = [...arqs, ...e.target.files]; nomeArq.textContent = `✓ ${arqs.length} arquivo(s)`; drop.classList.add('ok'); e.target.value = ''; } });
     const drop = h('div', { class: 'pcslot', id: 'pc-mdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); arqs = [...arqs, ...e.dataTransfer.files]; nomeArq.textContent = `✓ ${arqs.length} arquivo(s)`; drop.classList.add('ok'); } },
-      h('span', { class: 'pcslot-n' }, '↑'), h('div', { class: 'pcslot-t' }, h('b', null, 'SPED Fiscal das filiais do mês'), h('small', null, '.txt ou .zip, mesmo com pastas e recibos · vendas, ICMS e compras de cada filial')), nomeArq, inp);
+      h('span', { class: 'pcslot-n' }, '↑'), h('div', { class: 'pcslot-t' }, h('b', null, 'SPED Fiscal da matriz e das filiais do mês'), h('small', null, '.txt ou .zip, mesmo com pastas e recibos · CFOPs da matriz e vendas, ICMS e compras de cada filial')), nomeArq, inp);
     let fecha = null;
     async function gerar(vazio) {
       const P = base(); const [a, m] = comp.split('-');
       let versoes = null;
       if (!vazio) {
-        if (!arqs.length) { st.textContent = 'Anexe os SPED Fiscal das filiais do mês.'; return; }
+        if (!arqs.length) { st.textContent = 'Anexe os SPED Fiscal da matriz e das filiais do mês.'; return; }
         bar.style.display = 'block';
         versoes = await lerFiscalFiliais(arqs, (x, t, nm) => { bar.firstChild.style.width = Math.round((x / t) * 100) + '%'; st.textContent = `Lendo ${x} de ${t} · ${nm}`; });
         if (!versoes.some((v) => v.tipo === 'fiscal' && v.comp === comp)) { st.textContent = `Nenhum SPED Fiscal de ${m}/${a} nos arquivos.`; return; }
@@ -511,7 +513,8 @@ export async function viewPisCofins({ S, cabecalho }) {
           h('li', null, `Aluguéis repetidos de ${P ? compLonga(P.comp) : '—'}${resumo.aluguelAlterado.length ? ` · alterados: ${resumo.aluguelAlterado.join(', ')}` : ''}`),
           resumo.faltam.length ? h('li', null, h('b', null, `${resumo.faltam.length} filiais sem SPED Fiscal: `), resumo.faltam.join(' · '), ' (marcadas na coluna “Observação”)') : null,
           resumo.conferir.length ? h('li', null, h('b', null, 'Conferir: '), resumo.conferir.join(', '), ' — linha zerada no mês anterior e com movimento no SPED (ficou zerada; veja a observação)') : null,
-          h('li', null, 'A matriz (créditos e débitos por CFOP) continua para você preencher, como sempre.')),
+          resumo.matriz ? h('li', null, 'Matriz: créditos e débitos por CFOP preenchidos pelo SPED Fiscal da matriz. Confira as linhas antes de importar.') : h('li', null, 'Matriz: o SPED Fiscal da matriz não veio junto, então os créditos e débitos por CFOP ficam para você preencher.'),
+          resumo.cfopsFora?.length ? h('li', null, h('b', null, 'CFOPs da matriz fora do modelo: '), resumo.cfopsFora.join(', '), '. Se algum gerar crédito ou débito, peça a inclusão pelo suporte.') : null),
       ]);
     }
     desenhaAlug();
@@ -519,6 +522,8 @@ export async function viewPisCofins({ S, cabecalho }) {
       h('div', { class: 'pcmrow' }, h('span', { class: 'small' }, 'Competência'), selComp),
       h('div', { class: 'small muted', style: { margin: '6px 0 12px' } }, 'Mesmo layout que o apura. lê, com as fórmulas certas em todas as linhas e uma linha para cada filial.'),
       drop, h('div', { style: { marginTop: '14px' } }, caixaAlug), bar, st,
+      h('div', { class: 'msg slim info', style: { marginTop: '12px' } }, 'Precisa de uma linha, um CFOP ou um campo que não está no modelo? ',
+        h('a', { id: 'pc-pedido', onclick: () => abrirSuporte(S.store, 'PIS e COFINS · planilha modelo', { categoria: 'sugestao', assunto: 'Pedido: incluir na planilha do PIS e COFINS', dica: 'Diga o que precisa entrar na planilha (linha, CFOP, campo) e anexe a planilha ou um print.' }) }, 'Peça ao suporte'), ' e anexe a planilha.'),
     ], [['Baixar modelo vazio', () => gerar(true)], ['Preencher pelos SPED Fiscal', () => gerar(false), 'primary']], true);
   }
 
@@ -526,7 +531,7 @@ export async function viewPisCofins({ S, cabecalho }) {
   async function landing() {
     return landingModulo({ S, modulo: 'piscofins', titulo: 'PIS e COFINS', sub: 'Apuração não cumulativa · matriz e filiais', cabecalho,
       novo: () => desenha(telaImportar()), abrir: async (reg, o) => desenha(reg.status === 'concluida' && !o?.continuar ? await demoDe(reg) : await abrirReg(reg)),
-      vazio: 'Nenhuma apuração de PIS e COFINS ainda.', acoesExtra: [h('button', { class: 'btn ghost sm', id: 'pc-modelo', onclick: () => modeloPlanilha() }, icon('baixar', 14), 'Planilha do mês')] });
+      vazio: 'Nenhuma apuração de PIS e COFINS ainda.', acoesExtra: [h('button', { class: 'btn ghost sm', id: 'pc-modelo', onclick: () => modeloPlanilha() }, icon('baixar', 14), 'Planilha do mês'), h('button', { class: 'btn ghost sm', id: 'pc-gerar-contrib', onclick: async () => desenha(await telaGerarContrib({ S, cabecalho, voltar: async () => desenha(await landing()) })) }, 'Gerar contribuições')] });
   }
   // depois de trocar o mês do topo para o da planilha, abre direto a apuração
   if (SESS._abrir === k && SESS[k]) { delete SESS._abrir; raiz.replaceChildren(trabalho(SESS[k])); return raiz; }
