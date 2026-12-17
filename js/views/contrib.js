@@ -7,7 +7,7 @@ import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
 import { decodificar, codificar, lerContrib, base, baseDeXmls, lerFiscalResumo, esqueletoContrib, analisar, calcular, opcoesPadrao, gerar, resumoDe, brl } from '../fiscal/contrib.js';
 import { REGRAS, NCM_PC, segmento } from '../fiscal/biblioteca.js';
 import { baixar } from '../fiscal/xlsx.js';
-import { landingModulo, demonstrativo, contar, evento, cardConsertar } from './modulo.js';
+import { landingModulo, demonstrativo, contar, evento, cardConsertar, excluirCompetencia } from './modulo.js';
 import { viewConsertar, conferenciaPva } from './consertar.js';
 
 const SESS = {};
@@ -47,6 +47,7 @@ export async function viewContrib({ S, cabecalho }) {
   const demoDe = (reg) => demonstrativo({ emp, comp: String(reg.competencia).slice(0, 7), modulo: 'SPED Contribuições', reg, extra: [cartaoGuias(reg.resultado?.guias || [], String(reg.competencia).slice(0, 7))],
     voltar: () => viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)),
     continuar: () => abrirReg(reg, { continuar: true }),
+    excluir: () => excluirCompetencia({ S, emp, comp: String(reg.competencia).slice(0, 7), chave: 'contrib', nome: 'SPED Contribuições', limpar: () => { delete SESS[emp.id + '|' + String(reg.competencia).slice(0, 7)]; }, depois: () => viewContrib({ S, cabecalho }).then((el) => raiz.replaceWith(el)) }),
     arquivos: reg.dados?.gerado ? [['TXT gerado', async () => { const b = await S.store.lerArquivo(emp.id, 'contrib_gerado', String(reg.competencia).slice(0, 7)); if (!b) return toast('Arquivo não guardado.'); const { texto, enc } = decodificar(b); const sp = lerContrib(texto); const bb = base(sp, { xml: reg.dados?.xml || null, fiscal: reg.dados?.fiscal || null, seg, gerado: true }); const P = reg.dados?.P || opcoesPadrao(sp, bb, emp); const g = gerar(sp, bb, P, seg); baixar(new Blob([codificar(g.linhas.join('\r\n') + '\r\n', enc)]), 'EFD-Contribuicoes-' + String(reg.competencia).slice(0, 7) + '.txt'); }]] : [['TXT original', async () => { const b = await S.store.lerArquivo(emp.id, 'contrib', String(reg.competencia).slice(0, 7)); if (b) baixar(new Blob([b]), reg.dados?.arquivo || 'efd-contribuicoes.txt'); else toast('Arquivo não guardado.'); }],
       ['TXT corrigido', async () => { const b = await S.store.lerArquivo(emp.id, 'contrib', String(reg.competencia).slice(0, 7)); if (!b) return toast('Arquivo não guardado.'); const { texto, enc } = decodificar(b); const sp = lerContrib(texto); const bb = base(sp, { xml: reg.dados?.xml || null, fiscal: reg.dados?.fiscal || null, seg }); const P = reg.dados?.P || opcoesPadrao(sp, bb, emp); const g = gerar(sp, bb, P, seg); baixar(new Blob([codificar(g.linhas.join('\r\n') + '\r\n', enc)]), 'EFD-Contribuicoes-corrigida-' + compBarra(String(reg.competencia).slice(0, 7)).replace('/', '-') + '.txt'); }]] });
 

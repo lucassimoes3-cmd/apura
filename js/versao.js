@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.20.5';
+export const VERSAO = '1.20.6';
 export const NOVIDADES = [
+  { versao: '1.20.6', data: '2026-12-17', itens: [
+    'Excluir competência no PIS e COFINS, SPED Contribuições, SPED Fiscal e NFS-e: apaga a apuração, o demonstrativo e as guias do mês, depois de um aviso, para refazer do zero',
+    'Fechamento: concluir o PIS e COFINS com o SPED Contribuições consertado gerado marca o SPED Contribuições como feito (matriz e filiais)',
+  ] },
   { versao: '1.20.5', data: '2026-12-17', itens: [
     'PIS e COFINS: tela depois de concluir mostra a competência e os valores certos (antes aparecia “undefined”)',
     'Demonstrativo do PIS e COFINS com caixas: Receitas, Energia, Aluguel, Compras e créditos, Créditos sem nota, Filiais, Conferências e Guias — cada uma abre o detalhe, com busca, filtro por UF e ordenação',

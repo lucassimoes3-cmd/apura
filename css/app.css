@@ -1608,3 +1608,4 @@ b.pn .esctag { white-space: nowrap; }
 .rpt tfoot { display: table-row-group; }
 .rpt td:nth-child(2) { min-width: 120px; }
 @media print { .printarea .rpt td { word-break: normal; } }
+.btn.dexcl { color: #B42318; } .dhero .btn.dexcl { color: #FECACA; border-color: rgba(254,202,202,.35); } .btn.dexcl:hover { background: #FEF3F2; color: #B42318; }

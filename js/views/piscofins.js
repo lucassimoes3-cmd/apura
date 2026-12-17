@@ -4,7 +4,7 @@ import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerZip } from '../fiscal/leitura.js';
 import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F, gerarModeloPC, tipoEscrituracao } from '../fiscal/piscofins.js';
 import { vencimentoFederal } from '../fiscal/contrib.js';
-import { landingModulo, demonstrativo, evento } from './modulo.js';
+import { landingModulo, demonstrativo, evento, excluirCompetencia } from './modulo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { abrirModal } from './fronteira.js';
 import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
@@ -67,8 +67,9 @@ export async function viewPisCofins({ S, cabecalho }) {
       antes: D ? caixasPC({ D, Dant, guias, comp }) : [],
       pdf: D ? () => opcoesRelatorioPC({ emp, comp, D, Dant, guias, quem: S.perfil?.chamar || S.perfil?.nome }) : null,
       extra: [cartaoGuias(guias, comp), cartaoConsolidacao(full.resultado?.cons)],
-      voltar: async () => desenha(await landing()), continuar: async () => desenha(await abrirReg(full)) });
+      voltar: async () => desenha(await landing()), continuar: async () => desenha(await abrirReg(full)), excluir: () => excluirComp(comp) });
   };
+  const excluirComp = (comp) => excluirCompetencia({ S, emp, comp, chave: 'piscofins', nome: 'PIS e COFINS', limpar: () => { delete SESS[emp.id + '|' + comp]; }, depois: async () => desenha(await landing()) });
   function cartaoGuias(guias, comp) {
     if (!guias?.length) return null;
     const per = comp ? comp.split('-').reverse().join('/') : '';
@@ -88,8 +89,8 @@ export async function viewPisCofins({ S, cabecalho }) {
     const K = F.seguir ? F.K : F.Kc;
     const demo = demoInfo(F, K);
     const reg0 = { id: F.reg?.id, empresa_id: emp.id, competencia: F.comp + '-01', modo: 'manual', status,
-      dados: { modulo: 'piscofins', P: F.P, seguir: F.seguir, arquivo: F.nome, sped: F.sped ? { cnpj: F.sped.cnpj, estab: F.sped.estab, vendas: F.sped.vendas, nome: F.sped.nome } : null, eventos: F.eventos, fiscal: F.fiscal || null, escrit: F.escrit || null, contasF: F.contasF || null },
-      resultado: { demo, guias: guiasDe(F, K), cons: { deb: K.cons.deb, cred: K.cons.cred, rec: K.cons.rec }, pis: c2(K.cons.rec.pis), cofins: c2(K.cons.rec.cof) } };
+      dados: { modulo: 'piscofins', P: F.P, seguir: F.seguir, arquivo: F.nome, sped: F.sped ? { cnpj: F.sped.cnpj, estab: F.sped.estab, vendas: F.sped.vendas, nome: F.sped.nome } : null, eventos: F.eventos, fiscal: F.fiscal || null, escrit: F.escrit || null, contasF: F.contasF || null, consertado: F.consertado || null },
+      resultado: { demo, guias: guiasDe(F, K), cons: { deb: K.cons.deb, cred: K.cons.cred, rec: K.cons.rec }, pis: c2(K.cons.rec.pis), cofins: c2(K.cons.rec.cof), txt: !!F.consertado } };
     // o banco devolve só o id: o registro completo (competência, status, demonstrativo) fica com o que foi salvo
     const { id } = await S.store.salvarApuracao(reg0); const reg = { ...reg0, id };
     F.reg = reg; F.salvoEm = new Date();
@@ -114,7 +115,7 @@ export async function viewPisCofins({ S, cabecalho }) {
     const s0 = SESS[emp.id + '|' + String(reg.competencia).slice(0, 7)];
     if (s0 && s0.reg?.id === reg.id) return trabalho(s0);
     const F = await montar({ P, nome: reg.dados.arquivo, sped: reg.dados.sped ? { ...reg.dados.sped, compras: {} } : null, reg, seguir: reg.dados.seguir !== false, eventos: reg.dados.eventos || [], salvarAgora: false });
-    F.fiscal = reg.dados.fiscal || null; F.escrit = reg.dados.escrit || null; F.contasF = reg.dados.contasF || null;
+    F.fiscal = reg.dados.fiscal || null; F.escrit = reg.dados.escrit || null; F.contasF = reg.dados.contasF || null; F.consertado = reg.dados.consertado || null;
     return trabalho(F);
   }
 
@@ -464,7 +465,8 @@ export async function viewPisCofins({ S, cabecalho }) {
       h('button', { class: 'btn ghost sm', id: 'pc-fisc', onclick: importarFiscal }, 'SPED Fiscal das filiais'),
       h('button', { class: 'btn ghost sm', id: 'pc-cons', onclick: gerarConsertado }, 'SPED Contribuições consertado'),
       h('button', { class: 'btn ghost sm', id: 'pc-excel', onclick: excel }, icon('baixar', 14), 'Excel'),
-      h('button', { class: 'btn primary sm', id: 'pc-concluir', onclick: concluir }, 'Concluir competência')]),
+      h('button', { class: 'btn primary sm', id: 'pc-concluir', onclick: concluir }, 'Concluir competência'),
+      h('button', { class: 'btn ghost sm dexcl', id: 'pc-excluir', onclick: () => excluirComp(F.comp) }, 'Excluir competência')]),
       topo, abasEl, corpo);
   }
 

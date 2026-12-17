@@ -2,7 +2,7 @@
 // Cada módulo grava em apuracoes.resultado.demo:
 //   { titulo, kpis:[{rotulo, valor (centavos|número|texto), tipo:'moeda'|'num'|'txt', destaque}], antesDepois:[{rotulo, antes, depois, tipo}],
 //     grafico:{titulo, itens:[{rotulo, valor}]}, eventos:[{quando, quem, texto}], decisoes:[{texto, base}], achados:{erro, atencao, ok} }
-import { h, icon, fmtMoeda, fmtDataHora, compLonga, compLabel, compBarra, toast } from '../ui.js';
+import { h, icon, fmtMoeda, fmtDataHora, compLonga, compLabel, compBarra, toast, confirmar } from '../ui.js';
 import { imprimir } from './fronteira.js';
 
 const fmt = (x, tipo = 'moeda') => (x === null || x === undefined || x === '' ? '—' : typeof x === 'string' ? x : tipo === 'moeda' ? fmtMoeda(x / 100) : tipo === 'num' ? Number(x).toLocaleString('pt-BR') : String(x));
@@ -51,7 +51,7 @@ export async function landingModulo({ alerta, S, modulo, titulo, sub, cabecalho,
 }
 
 /** Demonstrativo: a página do que foi feito na competência. */
-export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refazer, arquivos = [], extra = [], alerta, antes = [], pdf = null }) {
+export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refazer, arquivos = [], extra = [], alerta, antes = [], pdf = null, excluir = null }) {
   const d = reg?.resultado?.demo || {}; const ok = reg?.status === 'concluida' && !alerta;
   const kp = (d.kpis || []).map((k, i) => { const s = h('strong'); contar(s, k.valor, k.tipo || 'moeda'); return h('div', { class: 'dk' + (k.destaque ? ' destaque' : ''), style: { animationDelay: (i * 70) + 'ms' } }, h('small', null, k.rotulo), s, k.sub ? h('em', null, k.sub) : null); });
   const ad = (d.antesDepois || []).length ? h('div', { class: 'dcard' }, h('h4', null, 'Antes × depois'), h('table', { class: 'dad' }, h('tbody', null, ...d.antesDepois.map((x) => h('tr', null, h('td', null, x.rotulo), h('td', { class: 'ant' }, fmt(x.antes, x.tipo || 'moeda')), h('td', { class: 'seta' }, '→'), h('td', { class: 'dep' }, fmt(x.depois, x.tipo || 'moeda'))))))) : null;
@@ -65,7 +65,8 @@ export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refaz
       h('div', null, h('small', null, `${d.titulo || modulo} · ${compLonga(comp)}`), h('h2', null, emp.razao), h('span', { class: 'pill ' + (alerta ? 'red' : ok ? 'green' : 'amber') }, alerta ? alerta.titulo : ok ? `Concluído${reg?.atualizado_em ? ' em ' + new Date(reg.atualizado_em).toLocaleDateString('pt-BR') : ''}` : 'Em andamento')),
       h('div', { class: 'dacts' }, continuar ? h('button', { class: 'btn primary sm', onclick: continuar }, ok ? 'Abrir de novo' : 'Continuar') : null, refazer ? h('button', { class: 'btn ghost sm', onclick: refazer }, 'Refazer') : null,
         h('button', { class: 'btn ghost sm', onclick: () => (pdf ? pdf() : imprimir(pagina.cloneNode(true), `Demonstrativo ${d.titulo || modulo} ${compBarra(comp)} - ${emp.razao}`)) }, icon('doc', 14), 'Demonstrativo em PDF'),
-        voltar ? h('button', { class: 'btn ghost sm', onclick: voltar }, '← Competências') : null)),
+        voltar ? h('button', { class: 'btn ghost sm', onclick: voltar }, '← Competências') : null,
+        excluir ? h('button', { class: 'btn ghost sm dexcl', id: 'btn-excluir-comp', onclick: excluir }, 'Excluir competência') : null)),
     kp.length ? h('div', { class: 'dkpis' }, ...kp) : null,
     ...antes,
     h('div', { class: 'dgrid2' }, ad, gr, de, ev, arq, ...extra));
@@ -76,3 +77,21 @@ export const evento = (texto, quem) => ({ texto, quem: quem || '', quando: new D
 export function avisoSalvo() { toast('Salvo automaticamente.'); }
 // cartão "Consertar erros" (SPED Fiscal e Contribuições)
 export const cardConsertar = (abrir) => h('button', { class: 'mcard conserto', type: 'button', id: 'card-consertar', onclick: abrir }, h('span', { class: 'mplus' }, icon('fix', 18)), h('b', null, 'Consertar erros'), h('small', null, 'Importe o TXT e o relatório de erros do PVA. Revise as correções propostas e gere o TXT corrigido.'));
+
+// excluir a competência inteira de um módulo (para refazer do zero): apurações (rascunho e concluída) e guias lançadas
+export async function excluirCompetencia({ S, emp, comp, chave, nome, limpar, depois }) {
+  const regs = (await S.store.modulosFeitos(emp.id, chave).catch(() => [])).filter((r) => String(r.competencia).slice(0, 7) === comp);
+  const guias = (await S.store.guias(emp.id).catch(() => [])).filter((g) => g.modulo === chave && String(g.competencia).slice(0, 7) === comp);
+  const pagas = guias.filter((g) => g.status === 'concluida').length;
+  if (!(await confirmar({ titulo: `Excluir ${nome} de ${compLonga(comp)}?`, perigo: true, ok: 'Excluir competência',
+    texto: `Vai apagar tudo desta competência no ${nome}: a apuração, o demonstrativo, as escolhas feitas e ${guias.length ? `as ${guias.length} guia(s) lançada(s)${pagas ? ` (${pagas} marcada(s) como paga)` : ''}` : 'as guias lançadas'}. Para refazer, você começa do zero. Não dá para desfazer.` }))) return false;
+  try {
+    for (const g of guias) await S.store.excluirGuia(g.id);
+    for (const r of regs) await S.store.excluirApuracao(r.id);
+    await S.store.registrar?.(emp.id, chave, 'Competência excluída', { texto: `${nome} · ${compLonga(comp)} · ${regs.length} apuração(ões) e ${guias.length} guia(s)` });
+    limpar?.();
+    toast(`${nome} de ${compLonga(comp)} excluído. Pode recomeçar.`);
+    await depois?.();
+    return true;
+  } catch (e) { toast('Não foi possível excluir: ' + e.message); return false; }
+}

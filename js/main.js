@@ -443,7 +443,10 @@ function fechamentoDe(emp, resumos, D) {
   const feito = (m) => rs.some((r) => r.status === 'concluida' && !r.resultado?.semMovimento && (m === 'fronteira' ? ehFronteira(r) : (r.modulo || r.dados?.modulo) === m));
   const semMov = (m) => rs.some((r) => (r.modulo || r.dados?.modulo) === m && r.resultado?.semMovimento);
   const andamento = (m) => rs.some((r) => r.status !== 'concluida' && (m === 'fronteira' ? ehFronteira(r) : (r.modulo || r.dados?.modulo) === m));
-  const itens = modulosDe(emp).map((m) => ({ mod: m, nome: NOME_MOD[m], ok: feito(m) || semMov(m), semMov: semMov(m), andamento: !feito(m) && andamento(m) }));
+  // SPED Contribuições gerado pelo PIS e COFINS (o arquivo é um só para o CNPJ: vale para a matriz e as filiais)
+  const grupo = [emp.id, emp.perfil_fiscal?.matriz_id].filter(Boolean);
+  const pcTxt = resumos.some((r) => grupo.includes(r.empresa_id) && r.status === 'concluida' && (r.modulo || r.dados?.modulo) === 'piscofins' && r.resultado?.txt);
+  const itens = modulosDe(emp).map((m) => { const viaPc = m === 'contrib' && pcTxt && !feito(m); return { mod: m, nome: NOME_MOD[m], ok: feito(m) || semMov(m) || viaPc, semMov: semMov(m), viaPc, andamento: !feito(m) && !viaPc && andamento(m) }; });
   const ocs = (D?.ocs || []).filter((o) => o.emp?.id === emp.id && o.comp === S.comp);
   if (ocs.length) itens.push({ mod: 'atividades', nome: 'Atividades', ok: ocs.every((o) => o.feita), extra: `${ocs.filter((o) => o.feita).length}/${ocs.length}` });
   return { itens, completo: itens.every((x) => x.ok), travada: (emp.travas || []).includes(S.comp) };
@@ -1324,7 +1327,7 @@ function cardFechamento(f) {
     h('div', { class: 'fh' }, h('b', null, `Fechamento de ${compLabel(S.comp)}`),
       f.travada ? h('span', { class: 'pill green' }, '🔒 Fechada') : h('span', { class: 'pill ' + (f.completo ? 'green' : 'amber') }, f.completo ? 'Tudo concluído' : `${f.itens.filter((x) => x.ok).length} de ${f.itens.length}`)),
     h('div', { class: 'fl' }, ...f.itens.map((x) => h('div', { class: 'fi ' + (x.ok ? 'ok' : '') },
-      h('span', { class: 'fck' }, x.ok ? '✓' : ''), h('a', { class: 'fnome', onclick: () => x.mod !== 'atividades' && irPara(x.mod) }, x.nome, x.semMov ? h('span', { class: 'small muted' }, ' · sem movimento') : x.andamento ? h('span', { class: 'small amber-t' }, ' · em andamento') : x.ok ? h('span', { class: 'small green-t' }, ' · concluído') : null, x.extra ? h('span', { class: 'small muted' }, ' · ' + x.extra) : null),
+      h('span', { class: 'fck' }, x.ok ? '✓' : ''), h('a', { class: 'fnome', onclick: () => x.mod !== 'atividades' && irPara(x.viaPc ? 'piscofins' : x.mod) }, x.nome, x.semMov ? h('span', { class: 'small muted' }, ' · sem movimento') : x.viaPc ? h('span', { class: 'small green-t' }, ' · gerado pelo PIS e COFINS') : x.andamento ? h('span', { class: 'small amber-t' }, ' · em andamento') : x.ok ? h('span', { class: 'small green-t' }, ' · concluído') : null, x.extra ? h('span', { class: 'small muted' }, ' · ' + x.extra) : null),
       !x.ok && !x.andamento && !f.travada && x.mod !== 'atividades' ? h('a', { class: 'small so-pc mutelink', title: 'Registrar que não há nada a fazer neste módulo', onclick: () => marcarSem(x.mod) }, 'marcar sem movimento') : null))),
     h('div', { class: 'so-pc fbtns' }, h('button', { class: 'btn ghost sm', id: 'btn-pacote', onclick: () => pacoteFechamento({ S, emp: S.empresa, comp: S.comp, itens: f.itens }) }, icon('doc', 14), 'Pacote de fechamento'), f.travada ? h('button', { class: 'btn ghost sm', id: 'btn-destravar', onclick: () => travar(false) }, 'Destravar') : h('button', { class: 'btn ' + (f.completo ? 'primary' : 'ghost') + ' sm', id: 'btn-fechar', onclick: () => travar(true) }, 'Fechar competência')));
 }

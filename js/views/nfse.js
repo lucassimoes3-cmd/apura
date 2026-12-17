@@ -3,7 +3,7 @@ import { botaoCapturadas, xmlsCapturados } from './captura.js';
 import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, compSoma, confirmar } from '../ui.js';
 import { textoDoPdf, lerZip } from '../fiscal/leitura.js';
 import { lerXmlNfse, lerDanfse, alertas, resumoGuias, csrfDe, totalRet, normalizarRetencoes } from '../fiscal/nfse.js';
-import { landingModulo, demonstrativo } from './modulo.js';
+import { landingModulo, demonstrativo, excluirCompetencia } from './modulo.js';
 import { abrirModal } from './fronteira.js';
 import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
@@ -57,7 +57,7 @@ export async function viewNfse({ S, abrir: abrirEmp, cabecalho }) {
     F.tela = 'demo';
     const comp = String(reg.competencia).slice(0, 7);
     const continuar = () => { if (comp === S.comp) { F.tela = 'trabalho'; redesenha(); } else { S.comp = comp; S.nfseTrabalho = true; abrirEmp?.(emp.id, 'nfse'); } };
-    raiz.replaceChildren(h('div', { class: 'vin' }, demonstrativo({ emp, comp, modulo: 'NFS-e', reg, voltar: entrada, continuar })));
+    raiz.replaceChildren(h('div', { class: 'vin' }, demonstrativo({ emp, comp, modulo: 'NFS-e', reg, voltar: entrada, continuar, excluir: () => excluirCompetencia({ S, emp, comp, chave: 'nfse', nome: 'NFS-e', limpar: () => { const kk = emp.id + '|' + comp; if (ESTADOS[kk]) delete ESTADOS[kk]; }, depois: () => (abrirEmp ? abrirEmp(emp.id, 'nfse') : entrada()) }) })));
   }
   const tipoDe = (x) => (x.prest.cnpj === emp.cnpj ? 'prestada' : x.toma.cnpj === emp.cnpj ? 'tomada' : (x.prest.cnpj.slice(0, 8) === emp.cnpj.slice(0, 8) ? 'prestada' : 'tomada'));
   const daAba = () => F.notas.filter((x) => x.tipo === F.aba);

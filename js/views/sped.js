@@ -6,7 +6,7 @@ import { sugerirClasse, limparDescricao, chaveDesc, ehIndustria, r2 } from '../f
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { nomeLimpo, chaveProduto } from '../fiscal/produto.js';
 import { dicaEntrada, apuracaoEsperada, segmento } from '../fiscal/biblioteca.js';
-import { landingModulo, demonstrativo, evento, cardConsertar } from './modulo.js';
+import { landingModulo, demonstrativo, evento, cardConsertar, excluirCompetencia } from './modulo.js';
 import { viewConsertar, conferenciaPva } from './consertar.js';
 import { conferirEmpresa, guardarImportacao, retomarImportacao } from './conferencia.js';
 import { ehFronteira, separarClassesFatura } from './fronteira.js';
@@ -449,7 +449,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
   async function abrirReg(reg, { continuar } = {}) {
     const comp = String(reg.competencia).slice(0, 7);
     if (reg.status === 'concluida' && !continuar) {
-      raiz.replaceChildren(demonstrativo({ emp, comp, modulo: 'SPED Fiscal', reg, voltar: entrada, continuar: () => abrirReg(reg, { continuar: true }),
+      raiz.replaceChildren(demonstrativo({ emp, comp, modulo: 'SPED Fiscal', reg, voltar: entrada, continuar: () => abrirReg(reg, { continuar: true }), excluir: () => excluirCompetencia({ S, emp, comp, chave: 'sped', nome: 'SPED Fiscal', depois: entrada }),
         arquivos: [['TXT original', async () => { const b = await store.lerArquivo(emp.id, 'sped', comp); if (b) baixar(new Blob([b]), reg.dados?.arquivo || 'sped.txt'); else toast('O arquivo desta competência não está mais disponível (são mantidas as 3 últimas).'); }]] }));
       return;
     }
