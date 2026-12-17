@@ -51,7 +51,7 @@ export async function landingModulo({ alerta, S, modulo, titulo, sub, cabecalho,
 }
 
 /** Demonstrativo: a página do que foi feito na competência. */
-export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refazer, arquivos = [], extra = [], alerta }) {
+export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refazer, arquivos = [], extra = [], alerta, antes = [], pdf = null }) {
   const d = reg?.resultado?.demo || {}; const ok = reg?.status === 'concluida' && !alerta;
   const kp = (d.kpis || []).map((k, i) => { const s = h('strong'); contar(s, k.valor, k.tipo || 'moeda'); return h('div', { class: 'dk' + (k.destaque ? ' destaque' : ''), style: { animationDelay: (i * 70) + 'ms' } }, h('small', null, k.rotulo), s, k.sub ? h('em', null, k.sub) : null); });
   const ad = (d.antesDepois || []).length ? h('div', { class: 'dcard' }, h('h4', null, 'Antes × depois'), h('table', { class: 'dad' }, h('tbody', null, ...d.antesDepois.map((x) => h('tr', null, h('td', null, x.rotulo), h('td', { class: 'ant' }, fmt(x.antes, x.tipo || 'moeda')), h('td', { class: 'seta' }, '→'), h('td', { class: 'dep' }, fmt(x.depois, x.tipo || 'moeda'))))))) : null;
@@ -64,9 +64,10 @@ export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refaz
     h('div', { class: 'dhero' + (ok ? ' ok' : '') },
       h('div', null, h('small', null, `${d.titulo || modulo} · ${compLonga(comp)}`), h('h2', null, emp.razao), h('span', { class: 'pill ' + (alerta ? 'red' : ok ? 'green' : 'amber') }, alerta ? alerta.titulo : ok ? `Concluído${reg?.atualizado_em ? ' em ' + new Date(reg.atualizado_em).toLocaleDateString('pt-BR') : ''}` : 'Em andamento')),
       h('div', { class: 'dacts' }, continuar ? h('button', { class: 'btn primary sm', onclick: continuar }, ok ? 'Abrir de novo' : 'Continuar') : null, refazer ? h('button', { class: 'btn ghost sm', onclick: refazer }, 'Refazer') : null,
-        h('button', { class: 'btn ghost sm', onclick: () => imprimir(pagina.cloneNode(true), `Demonstrativo ${d.titulo || modulo} ${compBarra(comp)} - ${emp.razao}`) }, icon('doc', 14), 'Demonstrativo em PDF'),
+        h('button', { class: 'btn ghost sm', onclick: () => (pdf ? pdf() : imprimir(pagina.cloneNode(true), `Demonstrativo ${d.titulo || modulo} ${compBarra(comp)} - ${emp.razao}`)) }, icon('doc', 14), 'Demonstrativo em PDF'),
         voltar ? h('button', { class: 'btn ghost sm', onclick: voltar }, '← Competências') : null)),
     kp.length ? h('div', { class: 'dkpis' }, ...kp) : null,
+    ...antes,
     h('div', { class: 'dgrid2' }, ad, gr, de, ev, arq, ...extra));
   return pagina;
 }

@@ -1,6 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.20.4';
+export const VERSAO = '1.20.5';
 export const NOVIDADES = [
+  { versao: '1.20.5', data: '2026-12-17', itens: [
+    'PIS e COFINS: tela depois de concluir mostra a competência e os valores certos (antes aparecia “undefined”)',
+    'Demonstrativo do PIS e COFINS com caixas: Receitas, Energia, Aluguel, Compras e créditos, Créditos sem nota, Filiais, Conferências e Guias — cada uma abre o detalhe, com busca, filtro por UF e ordenação',
+    'Demonstrativo de Apuração do PIS e da COFINS em PDF: capa, resumo e seções à escolha (detalhado ou resumido), atalhos Completo e Resumido, prévia e numeração de páginas',
+    'SPED Contribuições consertado: contas contábeis dos créditos sem nota já vêm preenchidas (99901 a 99905, nomes neutros) e podem ser trocadas',
+    'Linha do tempo sem repetir a troca entre “seguir a planilha” e “corrigir fórmulas”',
+  ] },
   { versao: '1.20.4', data: '2026-12-17', itens: [
     'SPED Contribuições consertado: escolha Original ou Retificadora; na retificadora o apura. pede o recibo da escrituração anterior (41 caracteres) e preenche o registro 0000',
     'O tipo já vem do arquivo do Domínio e o recibo fica guardado na competência',

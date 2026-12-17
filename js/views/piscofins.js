@@ -8,6 +8,7 @@ import { landingModulo, demonstrativo, evento } from './modulo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { abrirModal } from './fronteira.js';
 import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
+import { dadosPC, caixasPC, opcoesRelatorioPC } from './piscofinsDemo.js';
 
 const SESS = {};
 const fmtCNPJ = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
@@ -49,13 +50,25 @@ export async function viewPisCofins({ S, cabecalho }) {
         ...(forum.length ? [{ texto: `${forum.length} ponto(s) da planilha com fórmula diferente do cálculo`, base: F.seguir ? `Seguindo a planilha · corrigindo daria PIS ${brl(F.Kc.cons.rec.pis)} e COFINS ${brl(F.Kc.cons.rec.cof)}` : 'Corrigidos no cálculo' }] : []),
         { texto: 'Débitos sobre vendas sem o ICMS; créditos sobre compras sem IPI e ICMS', base: 'STF, Tema 69; Lei 10.637/2002 e Lei 10.833/2003' },
       ],
-      eventos: (F.eventos || []).slice(-8),
+      // a troca entre “seguir a planilha” e “corrigir fórmulas” aparece uma vez só (a última)
+      eventos: ((l) => { const tg = (e) => /^(Voltou a seguir a planilha|Fórmulas da planilha corrigidas)/.test(e.texto); const ult = l.filter(tg).at(-1); return l.filter((e) => !tg(e) || e === ult); })(F.eventos || []).slice(-8),
       comp,
     };
   }
-  const demoDe = (reg) => demonstrativo({ emp, comp: String(reg.competencia).slice(0, 7), modulo: 'PIS e COFINS', reg,
-    extra: [cartaoGuias(reg.resultado?.guias || [], String(reg.competencia).slice(0, 7)), cartaoConsolidacao(reg.resultado?.cons)],
-    voltar: async () => desenha(await landing()), continuar: async () => desenha(await abrirReg(reg)) });
+  const demoDe = async (reg) => {
+    const comp = String(reg.competencia).slice(0, 7);
+    let full = reg; if (!full.dados?.P) { const l = await S.store.modulosFeitos(emp.id, 'piscofins').catch(() => []); full = l.find((x) => x.id === reg.id) || reg; }
+    const regs = await S.store.modulosFeitos(emp.id, 'piscofins').catch(() => []);
+    const ant = regs.filter((x) => x.dados?.P && String(x.competencia).slice(0, 7) < comp).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia)))[0];
+    const seguir = full.dados?.seguir !== false;
+    let D = null, Dant = null; try { D = dadosPC(full.dados?.P, seguir); Dant = ant ? dadosPC(ant.dados.P, ant.dados.seguir !== false) : null; } catch (e) { console.warn(e); }
+    const guias = full.resultado?.guias || [];
+    return demonstrativo({ emp, comp, modulo: 'PIS e COFINS', reg: full,
+      antes: D ? caixasPC({ D, Dant, guias, comp }) : [],
+      pdf: D ? () => opcoesRelatorioPC({ emp, comp, D, Dant, guias, quem: S.perfil?.chamar || S.perfil?.nome }) : null,
+      extra: [cartaoGuias(guias, comp), cartaoConsolidacao(full.resultado?.cons)],
+      voltar: async () => desenha(await landing()), continuar: async () => desenha(await abrirReg(full)) });
+  };
   function cartaoGuias(guias, comp) {
     if (!guias?.length) return null;
     const per = comp ? comp.split('-').reverse().join('/') : '';
@@ -74,9 +87,11 @@ export async function viewPisCofins({ S, cabecalho }) {
   async function salvar(F, status = 'rascunho') {
     const K = F.seguir ? F.K : F.Kc;
     const demo = demoInfo(F, K);
-    const reg = await S.store.salvarApuracao({ id: F.reg?.id, empresa_id: emp.id, competencia: F.comp + '-01', modo: 'manual', status,
+    const reg0 = { id: F.reg?.id, empresa_id: emp.id, competencia: F.comp + '-01', modo: 'manual', status,
       dados: { modulo: 'piscofins', P: F.P, seguir: F.seguir, arquivo: F.nome, sped: F.sped ? { cnpj: F.sped.cnpj, estab: F.sped.estab, vendas: F.sped.vendas, nome: F.sped.nome } : null, eventos: F.eventos, fiscal: F.fiscal || null, escrit: F.escrit || null, contasF: F.contasF || null },
-      resultado: { demo, guias: guiasDe(F, K), cons: { deb: K.cons.deb, cred: K.cons.cred, rec: K.cons.rec }, pis: c2(K.cons.rec.pis), cofins: c2(K.cons.rec.cof) } });
+      resultado: { demo, guias: guiasDe(F, K), cons: { deb: K.cons.deb, cred: K.cons.cred, rec: K.cons.rec }, pis: c2(K.cons.rec.pis), cofins: c2(K.cons.rec.cof) } };
+    // o banco devolve só o id: o registro completo (competência, status, demonstrativo) fica com o que foi salvo
+    const { id } = await S.store.salvarApuracao(reg0); const reg = { ...reg0, id };
     F.reg = reg; F.salvoEm = new Date();
     return reg;
   }
@@ -328,7 +343,8 @@ export async function viewPisCofins({ S, cabecalho }) {
       const temEst = (F.P.compCred.estoque?.G || 0) > 0;
       const rad = (v, t, sub) => h('label', { class: 'pcop' + (estoque === v ? ' on' : '') }, h('input', { type: 'radio', name: 'pc-est', checked: estoque === v, onchange: () => { estoque = v; caixaOp.querySelectorAll('.pcop').forEach((x) => x.classList.toggle('on', x.contains(document.activeElement) || x.querySelector('input').checked)); } }), h('div', null, h('b', null, t), h('small', null, sub)));
       const linhasCta = CONTAS_F.map(([k, rot]) => {
-        const c = (contas[k] ||= { cod: '', nome: '' });
+        const PADRAO = { energia: ['99901', 'ENERGIA ELETRICA'], aluguel: ['99902', 'ALUGUEIS DE PREDIOS'], aluguel_maq: ['99903', 'ALUGUEIS DE MAQUINAS E EQUIPAMENTOS'], servicos: ['99904', 'SERVICOS TOMADOS DE PESSOA JURIDICA'], depreciacao: ['99905', 'DEPRECIACAO DE MAQUINAS E EQUIPAMENTOS'] };
+        const c = (contas[k] ||= { cod: '', nome: '' }); if (!c.cod && PADRAO[k]) { c.cod = PADRAO[k][0]; c.nome = PADRAO[k][1]; }
         return h('div', { class: 'pccta' }, h('span', null, ({ energia: 'Energia elétrica', aluguel: 'Aluguéis de prédios (PJ)', aluguel_maq: 'Aluguéis de máquinas e equipamentos', servicos: 'Serviços tomados de PJ (insumo)', depreciacao: 'Depreciação de máquinas e equipamentos' })[k] || rot), h('input', { class: 'input', placeholder: 'código', value: c.cod, oninput: (e) => { c.cod = e.target.value.trim(); } }), h('input', { class: 'input', placeholder: 'nome da conta (se não existir no 0500)', value: c.nome, oninput: (e) => { c.nome = e.target.value; } }));
       });
       // tipo da escrituração: original ou retificadora (com o recibo da entrega anterior)
@@ -436,7 +452,7 @@ export async function viewPisCofins({ S, cabecalho }) {
       F.eventos.push(evento('Apuração concluída', S.perfil?.nome));
       const reg = await salvar(F, 'concluida'); await lancarGuias(F, K());
       toast('Apuração concluída. Guias 6912 e 5856 lançadas.'); delete SESS[emp.id + '|' + F.comp];
-      desenha(demoDe(reg));
+      desenha(await demoDe(reg));
     }
     desenhaTopo(); desenhaAbas();
     const nf = faltam().length;
@@ -507,7 +523,7 @@ export async function viewPisCofins({ S, cabecalho }) {
   // ------------------------------------------------------------ landing
   async function landing() {
     return landingModulo({ S, modulo: 'piscofins', titulo: 'PIS e COFINS', sub: 'Apuração não cumulativa · matriz e filiais', cabecalho,
-      novo: () => desenha(telaImportar()), abrir: async (reg, o) => desenha(reg.status === 'concluida' && !o?.continuar ? demoDe(reg) : await abrirReg(reg)),
+      novo: () => desenha(telaImportar()), abrir: async (reg, o) => desenha(reg.status === 'concluida' && !o?.continuar ? await demoDe(reg) : await abrirReg(reg)),
       vazio: 'Nenhuma apuração de PIS e COFINS ainda.', acoesExtra: [h('button', { class: 'btn ghost sm', id: 'pc-modelo', onclick: () => modeloPlanilha() }, icon('baixar', 14), 'Planilha do mês')] });
   }
   // depois de trocar o mês do topo para o da planilha, abre direto a apuração
