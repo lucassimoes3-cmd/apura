@@ -2,7 +2,7 @@
 // A planilha manda: o apura. refaz a conta, segue a planilha onde ela usou outra fórmula e mostra a diferença.
 import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerZip } from '../fiscal/leitura.js';
-import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F, gerarModeloPC } from '../fiscal/piscofins.js';
+import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F, gerarModeloPC, tipoEscrituracao } from '../fiscal/piscofins.js';
 import { vencimentoFederal } from '../fiscal/contrib.js';
 import { landingModulo, demonstrativo, evento } from './modulo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
@@ -75,7 +75,7 @@ export async function viewPisCofins({ S, cabecalho }) {
     const K = F.seguir ? F.K : F.Kc;
     const demo = demoInfo(F, K);
     const reg = await S.store.salvarApuracao({ id: F.reg?.id, empresa_id: emp.id, competencia: F.comp + '-01', modo: 'manual', status,
-      dados: { modulo: 'piscofins', P: F.P, seguir: F.seguir, arquivo: F.nome, sped: F.sped ? { cnpj: F.sped.cnpj, estab: F.sped.estab, vendas: F.sped.vendas, nome: F.sped.nome } : null, eventos: F.eventos, fiscal: F.fiscal || null },
+      dados: { modulo: 'piscofins', P: F.P, seguir: F.seguir, arquivo: F.nome, sped: F.sped ? { cnpj: F.sped.cnpj, estab: F.sped.estab, vendas: F.sped.vendas, nome: F.sped.nome } : null, eventos: F.eventos, fiscal: F.fiscal || null, escrit: F.escrit || null, contasF: F.contasF || null },
       resultado: { demo, guias: guiasDe(F, K), cons: { deb: K.cons.deb, cred: K.cons.cred, rec: K.cons.rec }, pis: c2(K.cons.rec.pis), cofins: c2(K.cons.rec.cof) } });
     F.reg = reg; F.salvoEm = new Date();
     return reg;
@@ -99,7 +99,7 @@ export async function viewPisCofins({ S, cabecalho }) {
     const s0 = SESS[emp.id + '|' + String(reg.competencia).slice(0, 7)];
     if (s0 && s0.reg?.id === reg.id) return trabalho(s0);
     const F = await montar({ P, nome: reg.dados.arquivo, sped: reg.dados.sped ? { ...reg.dados.sped, compras: {} } : null, reg, seguir: reg.dados.seguir !== false, eventos: reg.dados.eventos || [], salvarAgora: false });
-    F.fiscal = reg.dados.fiscal || null;
+    F.fiscal = reg.dados.fiscal || null; F.escrit = reg.dados.escrit || null; F.contasF = reg.dados.contasF || null;
     return trabalho(F);
   }
 
@@ -331,21 +331,34 @@ export async function viewPisCofins({ S, cabecalho }) {
         const c = (contas[k] ||= { cod: '', nome: '' });
         return h('div', { class: 'pccta' }, h('span', null, ({ energia: 'Energia elétrica', aluguel: 'Aluguéis de prédios (PJ)', aluguel_maq: 'Aluguéis de máquinas e equipamentos', servicos: 'Serviços tomados de PJ (insumo)', depreciacao: 'Depreciação de máquinas e equipamentos' })[k] || rot), h('input', { class: 'input', placeholder: 'código', value: c.cod, oninput: (e) => { c.cod = e.target.value.trim(); } }), h('input', { class: 'input', placeholder: 'nome da conta (se não existir no 0500)', value: c.nome, oninput: (e) => { c.nome = e.target.value; } }));
       });
+      // tipo da escrituração: original ou retificadora (com o recibo da entrega anterior)
+      const esc = { tipo: F.escrit?.tipo || null, recibo: F.escrit?.recibo || '' };
+      const recIn = h('input', { class: 'input', id: 'pc-recibo', placeholder: 'número do recibo da escrituração anterior (41 caracteres)', value: esc.recibo, oninput: (e) => { esc.recibo = e.target.value.trim(); st.textContent = ''; avisoRec(); } });
+      const recAviso = h('div', { class: 'small', style: { minHeight: '16px', marginTop: '4px' } });
+      const avisoRec = () => { const n = esc.recibo.length; recAviso.textContent = esc.tipo !== '1' ? '' : !n ? 'Informe o recibo da última entrega deste mês.' : n !== 41 ? `O recibo tem 41 caracteres; este tem ${n}. Confira antes de gerar.` : '✓ recibo com 41 caracteres'; recAviso.style.color = esc.tipo === '1' && n !== 41 ? '#B7700B' : '#1E8A55'; };
+      const caixaRec = h('div', { style: { marginTop: '8px' } }, recIn, recAviso);
+      const radT = (v, t, sub) => h('label', { class: 'pcop' + (esc.tipo === v ? ' on' : '') }, h('input', { type: 'radio', name: 'pc-tipo', value: v, checked: esc.tipo === v, onchange: () => { esc.tipo = v; marcaT(); } }), h('div', null, h('b', null, t), h('small', null, sub)));
+      const caixaTipo = h('div', { class: 'pcops', id: 'pc-tipo' });
+      const marcaT = () => { caixaTipo.replaceChildren(radT('0', 'Original', 'Primeira entrega do mês'), radT('1', 'Retificadora', 'Corrige uma entrega já feita · precisa do recibo')); caixaRec.style.display = esc.tipo === '1' ? 'block' : 'none'; avisoRec(); };
+      const detecta = async (arq) => { if (esc.tipo !== null || !arq || /\.zip$/i.test(arq.name)) return; const t = await tipoEscrituracao(arq).catch(() => null); if (t && esc.tipo === null) { esc.tipo = t.tipo; if (!esc.recibo) esc.recibo = t.recibo; recIn.value = esc.recibo; marcaT(); } };
       const caixaOp = h('div', { class: 'pcopts' },
+        h('div', null, h('b', { class: 'small' }, 'Tipo da escrituração'), caixaTipo, caixaRec),
         temEst ? h('div', null, h('b', { class: 'small' }, 'Estoque de abertura'), h('div', { class: 'pcops' }, rad('ajuste', 'Como ajuste de crédito (M110/M510)', 'Passa no PVA · recomendado'), rad('f150', 'No F150', 'O PVA exige base do mês = 1/12 do estoque'))) : null,
         h('div', { style: { marginTop: '12px' } }, h('b', { class: 'small' }, 'Contas contábeis dos créditos sem nota (F100/F120)'), h('div', { class: 'small muted' }, 'O PVA exige a conta. Se o código não estiver no 0500 do arquivo, o apura. inclui com o nome informado.'), ...linhasCta));
-      const inp = h('input', { type: 'file', accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => { arqEsc = e.target.files[0]; nomeArq.textContent = '✓ ' + arqEsc.name; } });
+      const inp = h('input', { type: 'file', accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => { arqEsc = e.target.files[0]; nomeArq.textContent = '✓ ' + arqEsc.name; drop.classList.add('ok'); detecta(arqEsc); } });
       let arqEsc = F.arqSped || null; const nomeArq = h('span', { class: 'small' }, arqEsc ? '✓ ' + arqEsc.name : '');
-      const drop = h('div', { class: 'pcslot' + (arqEsc ? ' ok' : ''), id: 'pc-cdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); arqEsc = e.dataTransfer.files[0]; nomeArq.textContent = '✓ ' + arqEsc.name; drop.classList.add('ok'); } },
+      const drop = h('div', { class: 'pcslot' + (arqEsc ? ' ok' : ''), id: 'pc-cdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); arqEsc = e.dataTransfer.files[0]; nomeArq.textContent = '✓ ' + arqEsc.name; drop.classList.add('ok'); detecta(arqEsc); } },
         h('span', { class: 'pcslot-n' }, '↑'), h('div', { class: 'pcslot-t' }, h('b', null, 'SPED Contribuições do Domínio'), h('small', null, F.arqSped ? 'o que você anexou na apuração' : '.txt ou .zip · o arquivo grande não fica guardado depois que a tela fecha')), h('div', { class: 'pcslot-arq' }, nomeArq), inp);
       let fecha = null;
       async function vai() {
         let arq = arqEsc; if (!arq) { st.textContent = 'Anexe o SPED Contribuições do Domínio.'; return; }
+        if (esc.tipo === null) { st.textContent = 'Escolha se a escrituração é original ou retificadora.'; return; }
+        if (esc.tipo === '1' && !esc.recibo) { st.textContent = 'Retificadora: informe o número do recibo da escrituração anterior.'; recIn.focus(); return; }
         if (/\.zip$/i.test(arq.name)) { st.textContent = 'Abrindo o .zip…'; const zs = await lerZip(new Uint8Array(await arq.arrayBuffer())); const t = zs.find((z) => /\.txt$/i.test(z.nome)); if (!t) { st.textContent = 'Não há .txt no zip.'; return; } arq = new File([t.bytes], t.nome); }
-        bar.style.display = 'block'; F.arqSped = arq; F.contasF = contas; F.estoqueModo = estoque;
+        bar.style.display = 'block'; F.arqSped = arq; F.contasF = contas; F.estoqueModo = estoque; F.escrit = { tipo: esc.tipo, recibo: esc.tipo === '1' ? esc.recibo : '' };
         try { localStorage.setItem(chave, JSON.stringify({ contas, estoque })); } catch { /* */ }
         try {
-          const { blob, resumo } = await consertarContrib(arq, F.P, K(), (p) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = p < 0.3 ? `Lendo o arquivo… ${Math.round(p * 100)}%` : `Consertando o SPED Contribuições… ${Math.round(p * 100)}%`; }, { estoque, contas });
+          const { blob, resumo } = await consertarContrib(arq, F.P, K(), (p) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = p < 0.3 ? `Lendo o arquivo… ${Math.round(p * 100)}%` : `Consertando o SPED Contribuições… ${Math.round(p * 100)}%`; }, { estoque, contas, tipo: esc.tipo, recibo: esc.recibo });
           baixar(blob, `SPED Contribuicoes consertado ${compBarra(F.comp).replace('/', '-')} - ${emp.razao.slice(0, 30)}.txt`);
           F.consertado = { em: new Date().toISOString(), pis: resumo.alvo.pis.rec, cof: resumo.alvo.cof.rec, ajustes: resumo.ajustes, docs: resumo.docs, seguir: F.seguir };
           F.eventos.push(evento(`SPED Contribuições consertado gerado (${resumo.docs.toLocaleString('pt-BR')} notas) · PIS ${brl(resumo.alvo.pis.rec)} · COFINS ${brl(resumo.alvo.cof.rec)}`, S.perfil?.nome));
@@ -353,12 +366,14 @@ export async function viewPisCofins({ S, cabecalho }) {
           fecha?.(); mostraConsertado(resumo);
         } catch (e) { st.textContent = 'Não foi possível: ' + e.message; }
       }
+      marcaT(); detecta(arqEsc);
       fecha = abrirModal('SPED Contribuições consertado', [drop, caixaOp, bar, st], [['Gerar e baixar', vai, 'primary']], true);
     }
     function mostraConsertado(R) {
       const l = (r, p, c, cls) => h('tr', { class: cls || '' }, h('td', null, r), h('td', { class: 'r num' }, p), h('td', { class: 'r num' }, c));
       const aj = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + brl(Math.abs(x)).replace('−', '');
       const fix = [
+        R.tipo ? (R.tipo === '1' ? `Retificadora · recibo anterior: ${R.recibo}` : 'Escrituração original') : null,
         `${R.docs.toLocaleString('pt-BR')} notas com CST acertado (vendas 01, compras com crédito 50, sem crédito 70, demais 49)`,
         R.ctaPreenchida ? `${R.ctaPreenchida.toLocaleString('pt-BR')} itens sem conta contábil receberam a conta de vendas/compras da própria filial` : null,
         R.part0150 ? `${R.part0150} cadastros de participante sem CNPJ/CPF retirados (${R.partLimpo.toLocaleString('pt-BR')} NFC-e sem participante, como permite o leiaute)` : null,

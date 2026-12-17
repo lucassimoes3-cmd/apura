@@ -416,7 +416,7 @@ async function prepassContrib(file, onProg) {
 }
 // contas contábeis dos créditos sem nota (F100/F120): códigos do plano da empresa; as que não existirem no 0500 entram nele
 export const CONTAS_F = [['energia', 'Energia eletrica'], ['aluguel', 'Alugueis de predios (PJ)'], ['aluguel_maq', 'Alugueis de maquinas e equipamentos'], ['servicos', 'Servicos tomados de PJ (insumo)'], ['depreciacao', 'Depreciacao de maquinas e equipamentos']];
-export async function consertarContrib(file, P, K, onProg = () => {}, { estoque = 'ajuste', contas = {} } = {}) {
+export async function consertarContrib(file, P, K, onProg = () => {}, { estoque = 'ajuste', contas = {}, tipo = null, recibo = '' } = {}) {
   const X = await prepassContrib(file, (p) => onProg(p * 0.3));
   const onProg2 = onProg; onProg = (p) => onProg2(0.3 + p * 0.7);
   const ctaF = (k) => contas[k]?.cod || '';
@@ -575,6 +575,7 @@ export async function consertarContrib(file, P, K, onProg = () => {}, { estoque 
     ult0 = t;
     if (t === 'C175' || t === 'C170' || t === 'C110' || t === 'C120' || t === 'C111') { if (doc) { filhos.push(r); return; } }
     if (doc && t !== 'C175' && t !== 'C170') soltaDoc();
+    if (t === '0000' && tipo !== null) { r[3] = tipo === '1' ? '1' : '0'; r[5] = tipo === '1' ? String(recibo || '').trim() : ''; R.tipo = r[3]; R.recibo = r[5]; put(r.join('|')); return; }
     if (t === '0111') return;
     if (t === '0110') { put('|0110|1|1|1||'); return; }
     if (t.endsWith('990') && t !== '9990') { if (t === '0990' || t === 'C990' || t === '1990' || t === 'A990' || t === 'D990' || t === 'I990' || t === 'P990') fimBloco(b); return; }
@@ -790,4 +791,11 @@ function conta(e) {
   const prod = () => { let v = fator(); while (s[i] === '*' || s[i] === '/') { const op = s[i++]; const w = fator(); v = op === '*' ? v * w : v / w; } return v; };
   const soma = () => { let v = prod(); while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const w = prod(); v = op === '+' ? v + w : v - w; } return v; };
   try { const v = soma(); return i === s.length && isFinite(v) ? v : 0; } catch { return 0; }
+}
+
+// tipo da escrituração do arquivo (0000): 0 original, 1 retificadora, e o recibo anterior
+export async function tipoEscrituracao(file) {
+  const ini = new TextDecoder('latin1').decode(new Uint8Array(await file.slice(0, 2048).arrayBuffer()));
+  const l = ini.split(/\r?\n/).find((x) => x.startsWith('|0000|')); if (!l) return null;
+  const r = l.split('|'); return { tipo: r[3] === '1' ? '1' : '0', recibo: r[5] || '' };
 }

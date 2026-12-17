@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.20.3';
+export const VERSAO = '1.20.4';
 export const NOVIDADES = [
+  { versao: '1.20.4', data: '2026-12-17', itens: [
+    'SPED Contribuições consertado: escolha Original ou Retificadora; na retificadora o apura. pede o recibo da escrituração anterior (41 caracteres) e preenche o registro 0000',
+    'O tipo já vem do arquivo do Domínio e o recibo fica guardado na competência',
+  ] },
   { versao: '1.20.3', data: '2026-12-17', itens: [
     'PIS e COFINS · Planilha do mês: modelo vazio no layout que o apura. lê, com as fórmulas certas em todas as linhas e uma linha para cada filial do cadastro',
     'PIS e COFINS · Preencher pelos SPED Fiscal: vendas, ICMS e compras de cada filial (último arquivo transmitido, sem baixa de estoque); aluguel repete o mês anterior com campo para alteração; energia sempre em branco; filiais sem arquivo marcadas',
