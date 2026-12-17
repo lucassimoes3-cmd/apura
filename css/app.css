@@ -1550,3 +1550,6 @@ b.pn .esctag { white-space: nowrap; }
 .pcop { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; } .pcop.on { border-color: var(--blue); background: #F1F6FE; } .pcop small { display: block; color: var(--mut); font-size: 12px; } .pcop input { margin-top: 3px; }
 .pccta { display: grid; grid-template-columns: minmax(0, 1.2fr) 110px minmax(0, 1.6fr); gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; } .pccta .input { height: 34px; font-size: 13px; }
 .pcfix { margin: 0 0 12px 18px; line-height: 1.7; }
+.pcmrow { display: flex; align-items: center; gap: 12px; }
+.pcalug { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; margin-top: 8px; max-height: 260px; overflow: auto; }
+.pcalugl { display: grid; grid-template-columns: 70px minmax(0, 1fr) 120px; gap: 8px; align-items: center; font-size: 13px; } .pcalugl .input { height: 32px; font-size: 13px; }

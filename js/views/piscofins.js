@@ -2,7 +2,7 @@
 // A planilha manda: o apura. refaz a conta, segue a planilha onde ela usou outra fórmula e mostra a diferença.
 import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerZip } from '../fiscal/leitura.js';
-import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F } from '../fiscal/piscofins.js';
+import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F, gerarModeloPC } from '../fiscal/piscofins.js';
 import { vencimentoFederal } from '../fiscal/contrib.js';
 import { landingModulo, demonstrativo, evento } from './modulo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
@@ -20,17 +20,17 @@ export async function viewPisCofins({ S, cabecalho }) {
   const k = emp.id + '|' + S.comp;
 
   // ------------------------------------------------------------ guias 6912/5856 no Resumo, Agenda e painel de impostos
-  const guiasDe = (F, K) => { const v = vencimentoFederal(F.comp); return [{ receita: '6912', nome: 'PIS/Pasep – não cumulativo', valor: c2(K.cons.rec.pis), venc: v }, { receita: '5856', nome: 'COFINS – não cumulativa', valor: c2(K.cons.rec.cof), venc: v }].filter((g) => g.valor > 0); };
+  const guiasDe = (F, K) => { const v = vencimentoFederal(F.comp); return [{ receita: '6912', nome: 'PIS/Pasep – Não cumulativo', valor: c2(K.cons.rec.pis), venc: v }, { receita: '5856', nome: 'COFINS – Não cumulativa', valor: c2(K.cons.rec.cof), venc: v }].filter((g) => g.valor > 0); };
   async function lancarGuias(F, K) {
     try {
       const quero = guiasDe(F, K); const comp = F.comp + '-01';
       const atuais = (await S.store.guias(emp.id)).filter((g) => g.modulo === 'piscofins' && g.competencia === comp);
       for (const g of atuais) if (!quero.some((q) => q.receita === g.receita) && g.status !== 'concluida') await S.store.excluirGuia(g.id);
       for (const q of quero) { const g = atuais.find((x) => x.receita === q.receita);
-        await S.store.salvarGuia({ id: g?.id, empresa_id: emp.id, modulo: 'piscofins', receita: q.receita, receita_descricao: `DARF ${q.receita} · ${q.nome}`, competencia: comp, numero: '', vencimento: q.venc, valor_cobrado: 0, valor_calculado: q.valor, valor_contestavel: 0, status: g?.status === 'concluida' ? 'concluida' : 'pendente' }); }
+        await S.store.salvarGuia({ id: g?.id, empresa_id: emp.id, modulo: 'piscofins', receita: q.receita, receita_descricao: `${q.receita}-01 · ${q.nome} · PA ${F.comp.split('-').reverse().join('/')}`, competencia: comp, numero: '', vencimento: q.venc, valor_cobrado: 0, valor_calculado: q.valor, valor_contestavel: 0, status: g?.status === 'concluida' ? 'concluida' : 'pendente' }); }
       if (quero.length) {
         await marcarVinculadas({ store: S.store, S, emp, modulo: 'piscofins', receitas: quero.map((q) => q.receita) }).catch(() => {});
-        await perguntarRecorrente({ store: S.store, S, emp, modulo: 'piscofins', itens: quero.map((q) => ({ receita: q.receita, titulo: `DARF ${q.receita} – ${q.nome}`, venc: q.venc, dia: 25 })) });
+        await perguntarRecorrente({ store: S.store, S, emp, modulo: 'piscofins', itens: quero.map((q) => ({ receita: q.receita, titulo: `DARF ${q.receita}-01 – ${q.nome}`, venc: q.venc, dia: 25 })) });
       }
     } catch (e) { toast('Guias não lançadas: ' + e.message); }
   }
@@ -60,8 +60,8 @@ export async function viewPisCofins({ S, cabecalho }) {
     if (!guias?.length) return null;
     const per = comp ? comp.split('-').reverse().join('/') : '';
     return h('div', { class: 'card cxguias' }, h('b', null, 'Guias a pagar (DARF)'),
-      ...guias.map((g) => h('div', { class: 'cxg' }, h('div', { class: 'cxgc' }, h('span', { class: 'cod' }, g.receita), h('div', null, h('b', null, g.nome), h('small', null, `Período ${per} · vence ${dataBR(g.venc)}`))), h('div', { class: 'cxgv' }, h('b', { class: 'num' }, brl(g.valor)), h('button', { class: 'lnk', type: 'button', onclick: () => { try { navigator.clipboard.writeText(g.valor.toFixed(2).replace('.', ',')); toast('Copiado'); } catch { /* */ } } }, 'copiar valor')))),
-      h('ol', { class: 'cxpassos' }, h('li', null, 'Na DCTFWeb, abra o MIT e informe o PIS (6912) e a COFINS (5856) do período.'), h('li', null, 'Transmita a DCTFWeb do mês.'), h('li', null, `Emita o DARF pela própria DCTFWeb e pague até ${dataBR(guias[0].venc)}.`)));
+      ...guias.map((g) => h('div', { class: 'cxg' }, h('div', { class: 'cxgc' }, h('span', { class: 'cod' }, g.receita + '-01'), h('div', null, h('b', null, g.nome), h('small', null, `Código ${g.receita}-01 · PA ${per} · vence ${dataBR(g.venc)}`))), h('div', { class: 'cxgv' }, h('b', { class: 'num' }, brl(g.valor)), h('button', { class: 'lnk', type: 'button', onclick: () => { try { navigator.clipboard.writeText(g.valor.toFixed(2).replace('.', ',')); toast('Copiado'); } catch { /* */ } } }, 'copiar valor')))),
+      h('ol', { class: 'cxpassos' }, h('li', null, 'No MIT (DCTFWeb), informe o PIS/Pasep não cumulativo (6912-01) e a COFINS não cumulativa (5856-01) do período.'), h('li', null, 'Transmita a DCTFWeb do mês.'), h('li', null, `Emita o DARF pela própria DCTFWeb e pague até ${dataBR(guias[0].venc)}.`)));
   }
   function cartaoConsolidacao(c) {
     if (!c) return null;
@@ -84,7 +84,7 @@ export async function viewPisCofins({ S, cabecalho }) {
   // ------------------------------------------------------------ montar a partir dos arquivos
   // uma apuração por competência: reaproveita a que já existe (rascunho ou concluída)
   async function regDoMes(comp) {
-    const l = (await S.store.apuracoes(emp.id, comp + '-01').catch(() => [])).filter((r) => r.dados?.modulo === 'piscofins');
+    const l = (await S.store.modulosFeitos(emp.id, 'piscofins').catch(() => [])).filter((r) => String(r.competencia).slice(0, 7) === comp);
     return l.find((r) => r.status === 'concluida') || l[0] || null;
   }
   async function montar({ P, nome, sped = null, reg = null, seguir = true, eventos = null, salvarAgora = true }) {
@@ -270,7 +270,7 @@ export async function viewPisCofins({ S, cabecalho }) {
     function abaConf() {
       const al = F.K.alertas;
       const grupo = (titulo, lst, render) => (lst.length ? h('div', { class: 'card pcbloco' }, h('div', { class: 'pcbh' }, h('b', null, titulo), h('small', null, `${lst.length}`)), ...lst.map(render)) : null);
-      const fil = al.filter((a) => a.tipo === 'filial'), form = al.filter((a) => a.tipo === 'formula' || a.tipo === 'intervalo' || a.tipo === 'fora'), aten = al.filter((a) => a.tipo === 'estoque' || a.tipo === 'insumos');
+      const fil = al.filter((a) => a.tipo === 'filial'), form = al.filter((a) => a.tipo === 'formula' || a.tipo === 'intervalo' || a.tipo === 'fora'), aten = al.filter((a) => a.tipo === 'estoque' || a.tipo === 'insumos' || a.tipo === 'digitado');
       const efeito = fil.reduce((t, a) => ({ pis: t.pis + a.efeito.pis, cof: t.cof + a.efeito.cof }), { pis: 0, cof: 0 });
       return h('div', null,
         grupo(`Filiais com fórmula diferente${fil.length ? ` · efeito no débito: PIS ${brl(-efeito.pis)} e COFINS ${brl(-efeito.cof)}` : ''}`, fil, (a) => h('div', { class: 'pcitem' }, h('div', null, h('b', null, a.onde), h('span', { class: 'small muted' }, ` · ${a.celula}`), h('div', { class: 'small' }, a.texto)),
@@ -365,6 +365,11 @@ export async function viewPisCofins({ S, cabecalho }) {
         R.mun0150 ? `${R.mun0150} participantes sem município receberam o município da filial` : null,
         R.fretes ? `CT-e de frete com D101/D105: crédito sobre ${brl(R.fretes)}` : null,
         R.contasNovas ? `${R.contasNovas} conta(s) contábil(eis) incluída(s) no 0500` : null,
+        R.c175Junto ? `${R.c175Junto} linhas de C175 repetidas na mesma nota foram juntadas (mesmo CFOP, CST e conta)` : null,
+        R.c175Criado ? `${R.c175Criado} NFC-e sem C175 receberam o consolidado` : null,
+        R.part0150Novos ? `${R.part0150Novos} fornecedores incluídos no 0150 (distribuidora de energia e locadores da planilha) para os créditos do bloco F` : null,
+        R.semPart?.length ? `Créditos sem fornecedor identificado foram para ajuste de crédito (M110/M510): ${R.semPart.map((x) => x.desc).join('; ')}` : null,
+        'Compras de pessoa física ficam sem crédito (CST 70), como exige o PVA',
         R.foraDo0140?.length ? `Crédito de energia/aluguel das filiais sem notas (${R.foraDo0140.join(', ')}) lançado no F010 da matriz` : null,
       ].filter(Boolean);
       abrirModal('SPED Contribuições consertado ✓', [
@@ -373,6 +378,7 @@ export async function viewPisCofins({ S, cabecalho }) {
           h('tbody', null, l('Contribuição (M210 / M610)', brl(R.alvo.pis.deb), brl(R.alvo.cof.deb)), l('Créditos descontados', brl(R.alvo.pis.cred), brl(R.alvo.cof.cred)), l('A recolher (6912 / 5856)', brl(R.alvo.pis.rec), brl(R.alvo.cof.rec), 'tot'),
             l('Ajuste da contribuição (M220 / M620)', aj(R.ajustes.pis.contribuicao), aj(R.ajustes.cof.contribuicao)),
             R.ajustes.pis.estoque ? l('Estoque de abertura (M110 / M510)', aj(R.ajustes.pis.estoque), aj(R.ajustes.cof.estoque)) : null,
+            R.ajustes.pis.semDoc ? l('Créditos sem documento (M110 / M510)', aj(R.ajustes.pis.semDoc), aj(R.ajustes.cof.semDoc)) : null,
             l('Ajuste dos créditos (M110 / M510)', aj(R.ajustes.pis.credito), aj(R.ajustes.cof.credito)))),
         R.semConta?.length ? h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Sem conta contábil: '), R.semConta.join(', '), '. O PVA vai apontar erro nessas linhas: informe a conta e gere de novo.') : null,
         h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Antes de transmitir: '), 'valide no PVA. Os ajustes são a diferença entre as notas do arquivo e a planilha (fórmulas da planilha, uso e consumo que não veio no arquivo, devoluções de compra).'),
@@ -423,6 +429,7 @@ export async function viewPisCofins({ S, cabecalho }) {
       h('button', { class: 'btn ghost sm', onclick: async () => desenha(await landing()) }, '← Competências'),
       nf ? h('button', { class: 'btn ghost sm', id: 'pc-cadfil', onclick: cadastrarFiliais }, `Cadastrar ${nf} filiais`) : null,
       h('button', { class: 'btn ghost sm', id: 'pc-trocar', onclick: () => desenha(telaImportar(F)) }, 'Trocar arquivos'),
+      h('button', { class: 'btn ghost sm', id: 'pc-modelo2', onclick: () => modeloPlanilha(F) }, 'Planilha do mês'),
       h('button', { class: 'btn ghost sm', id: 'pc-fisc', onclick: importarFiscal }, 'SPED Fiscal das filiais'),
       h('button', { class: 'btn ghost sm', id: 'pc-cons', onclick: gerarConsertado }, 'SPED Contribuições consertado'),
       h('button', { class: 'btn ghost sm', id: 'pc-excel', onclick: excel }, icon('baixar', 14), 'Excel'),
@@ -430,11 +437,63 @@ export async function viewPisCofins({ S, cabecalho }) {
       topo, abasEl, corpo);
   }
 
+  // ------------------------------------------------------------ modelo da planilha: vazio ou preenchido pelos SPED Fiscal das filiais
+  async function modeloPlanilha(F0 = null) {
+    const regs = await S.store.modulosFeitos(emp.id, 'piscofins').catch(() => []);
+    const filiaisCad = (S.todasEmpresas || []).filter((e) => String(e.cnpj).slice(0, 8) === String(emp.cnpj).slice(0, 8) && String(e.cnpj) !== String(emp.cnpj)).map((e) => ({ suf: String(e.cnpj).slice(8), uf: e.uf }));
+    let comp = S.comp; let arqs = [];
+    const base = () => { if (F0?.P && F0.P.comp < comp) return F0.P; const ant = regs.filter((r) => r.dados?.P && String(r.competencia).slice(0, 7) < comp).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia)))[0]; return ant?.dados?.P || F0?.P || regs.find((r) => r.dados?.P)?.dados?.P || null; };
+    const alter = {};
+    const st = h('div', { class: 'small muted', style: { marginTop: '10px', minHeight: '18px' } }); const bar = h('div', { class: 'nfprog', style: { display: 'none' } }, h('i', { style: { width: '0%' } }));
+    const caixaAlug = h('div');
+    const desenhaAlug = () => {
+      const P = base(); const lst = (P?.filiais || []).filter((f) => f.O > 0);
+      caixaAlug.replaceChildren(!P ? h('div', { class: 'msg slim' }, 'Ainda não há planilha importada antes desta competência: o modelo sai com as filiais do cadastro e os aluguéis em branco.')
+        : h('div', null, h('b', { class: 'small' }, `Aluguéis (repetem ${compLonga(P.comp)}) · informe só o que mudou`),
+          h('div', { class: 'pcalug' }, ...lst.map((f) => h('div', { class: 'pcalugl' }, h('span', null, f.rot), h('span', { class: 'num muted' }, brl(f.O)), h('input', { class: 'input', inputmode: 'decimal', placeholder: 'novo valor', value: alter[f.suf] ?? '', oninput: (e) => { const t = e.target.value.trim(); alter[f.suf] = t ? Number(t.replace(/\./g, '').replace(',', '.')) : ''; } }))))));
+    };
+    const selComp = h('input', { class: 'input', type: 'month', value: comp, style: { maxWidth: '170px' }, onchange: (e) => { comp = e.target.value || comp; desenhaAlug(); } });
+    const nomeArq = h('div', { class: 'pcslot-arq' });
+    const inp = h('input', { type: 'file', multiple: true, accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => { arqs = [...arqs, ...e.target.files]; nomeArq.textContent = `✓ ${arqs.length} arquivo(s)`; drop.classList.add('ok'); e.target.value = ''; } });
+    const drop = h('div', { class: 'pcslot', id: 'pc-mdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); arqs = [...arqs, ...e.dataTransfer.files]; nomeArq.textContent = `✓ ${arqs.length} arquivo(s)`; drop.classList.add('ok'); } },
+      h('span', { class: 'pcslot-n' }, '↑'), h('div', { class: 'pcslot-t' }, h('b', null, 'SPED Fiscal das filiais do mês'), h('small', null, '.txt ou .zip, mesmo com pastas e recibos · vendas, ICMS e compras de cada filial')), nomeArq, inp);
+    let fecha = null;
+    async function gerar(vazio) {
+      const P = base(); const [a, m] = comp.split('-');
+      let versoes = null;
+      if (!vazio) {
+        if (!arqs.length) { st.textContent = 'Anexe os SPED Fiscal das filiais do mês.'; return; }
+        bar.style.display = 'block';
+        versoes = await lerFiscalFiliais(arqs, (x, t, nm) => { bar.firstChild.style.width = Math.round((x / t) * 100) + '%'; st.textContent = `Lendo ${x} de ${t} · ${nm}`; });
+        if (!versoes.some((v) => v.tipo === 'fiscal' && v.comp === comp)) { st.textContent = `Nenhum SPED Fiscal de ${m}/${a} nos arquivos.`; return; }
+      }
+      const { blob, resumo } = gerarModeloPC({ emp, comp, P, filiais: filiaisCad, versoes, alter: vazio ? {} : alter });
+      baixar(blob, `${vazio ? 'Modelo' : 'Planilha'} de Apuração do PIS-COFINS -${m}-${a}.xlsx`);
+      fecha?.();
+      if (vazio) { toast('Modelo baixado.'); return; }
+      abrirModal('Planilha preenchida ✓', [
+        h('ul', { class: 'small pcfix' },
+          h('li', null, `${resumo.preenchidas.length} filiais com vendas, ICMS e compras do SPED Fiscal (último arquivo transmitido, sem baixa de estoque)`),
+          h('li', null, h('b', null, 'Energia em branco em todas as filiais: '), 'preencha antes de importar.'),
+          h('li', null, `Aluguéis repetidos de ${P ? compLonga(P.comp) : '—'}${resumo.aluguelAlterado.length ? ` · alterados: ${resumo.aluguelAlterado.join(', ')}` : ''}`),
+          resumo.faltam.length ? h('li', null, h('b', null, `${resumo.faltam.length} filiais sem SPED Fiscal: `), resumo.faltam.join(' · '), ' (marcadas na coluna “Observação”)') : null,
+          resumo.conferir.length ? h('li', null, h('b', null, 'Conferir: '), resumo.conferir.join(', '), ' — linha zerada no mês anterior e com movimento no SPED (ficou zerada; veja a observação)') : null,
+          h('li', null, 'A matriz (créditos e débitos por CFOP) continua para você preencher, como sempre.')),
+      ]);
+    }
+    desenhaAlug();
+    fecha = abrirModal('Planilha do PIS e COFINS', [
+      h('div', { class: 'pcmrow' }, h('span', { class: 'small' }, 'Competência'), selComp),
+      h('div', { class: 'small muted', style: { margin: '6px 0 12px' } }, 'Mesmo layout que o apura. lê, com as fórmulas certas em todas as linhas e uma linha para cada filial.'),
+      drop, h('div', { style: { marginTop: '14px' } }, caixaAlug), bar, st,
+    ], [['Baixar modelo vazio', () => gerar(true)], ['Preencher pelos SPED Fiscal', () => gerar(false), 'primary']], true);
+  }
+
   // ------------------------------------------------------------ landing
   async function landing() {
     return landingModulo({ S, modulo: 'piscofins', titulo: 'PIS e COFINS', sub: 'Apuração não cumulativa · matriz e filiais', cabecalho,
       novo: () => desenha(telaImportar()), abrir: async (reg, o) => desenha(reg.status === 'concluida' && !o?.continuar ? demoDe(reg) : await abrirReg(reg)),
-      vazio: 'Nenhuma apuração de PIS e COFINS ainda.' });
+      vazio: 'Nenhuma apuração de PIS e COFINS ainda.', acoesExtra: [h('button', { class: 'btn ghost sm', id: 'pc-modelo', onclick: () => modeloPlanilha() }, icon('baixar', 14), 'Planilha do mês')] });
   }
   // depois de trocar o mês do topo para o da planilha, abre direto a apuração
   if (SESS._abrir === k && SESS[k]) { delete SESS._abrir; raiz.replaceChildren(trabalho(SESS[k])); return raiz; }

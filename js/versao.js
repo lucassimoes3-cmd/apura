@@ -1,6 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.20.2';
+export const VERSAO = '1.20.3';
 export const NOVIDADES = [
+  { versao: '1.20.3', data: '2026-12-17', itens: [
+    'PIS e COFINS · Planilha do mês: modelo vazio no layout que o apura. lê, com as fórmulas certas em todas as linhas e uma linha para cada filial do cadastro',
+    'PIS e COFINS · Preencher pelos SPED Fiscal: vendas, ICMS e compras de cada filial (último arquivo transmitido, sem baixa de estoque); aluguel repete o mês anterior com campo para alteração; energia sempre em branco; filiais sem arquivo marcadas',
+    'SPED Contribuições consertado: C175 repetido juntado, compra de pessoa física sem crédito, fornecedores no 0150 (distribuidora de energia e locadores) para o F100, NFC-e sem C175 — validado no PVA',
+    'Guias 6912-01 e 5856-01 no Calendário e nas Pendências como “Pagar DARF”, com código, receita e período; botão “Marcar paga”',
+    'Corrigir fórmulas mantém valores digitados sem CFOP no mês (ex.: baixa de estoque das filiais) e avisa em Conferências',
+  ] },
   { versao: '1.20.2', data: '2026-12-16', itens: [
     'SPED Contribuições consertado: corrige o que o PVA apontou — C175 com 18 campos, acentos quebrados do Domínio, filiais fora do 0140 (crédito no F010 da matriz), participantes sem CNPJ/CPF ou sem município, itens sem conta contábil',
     'CT-e de frete na compra recebe D101/D105 com o crédito sobre o frete sem ICMS (bate com a planilha)',

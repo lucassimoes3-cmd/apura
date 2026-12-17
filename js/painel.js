@@ -80,6 +80,7 @@ export function itensDeGuias(guias, empresas) {
     const base = { tipo: 'guia', id: 'g|' + g.id, g, emp, comp, venc: g.vencimento || null };
     if (g.semFatura) out.push({ ...base, titulo: `Guia ${g.receita} sem fatura`, sub2: 'sem fatura no apura', valor: Number(g.valor_cobrado || g.valor_calculado || 0), acao: 'orfa' });
     else if (g.modulo === 'fronteira' && !(Number(g.valor_cobrado) > 0)) out.push({ ...base, titulo: `Pagar guia ${g.receita}`, sub2: 'cálculo manual', valor: Number(g.valor_calculado || 0), feita: g.dados?.pago ? { status: 'paga' } : null, acao: 'pagar' });
+    else if (g.modulo === 'piscofins' || g.modulo === 'contrib') out.push({ ...base, titulo: `Pagar DARF ${g.receita_descricao ? g.receita_descricao.replace(/^DARF\s*/, '') : g.receita}`, valor: Number(g.valor_calculado || 0), feita: g.status === 'concluida' ? { status: 'paga' } : null, acao: 'pagar' });
     else if (g.modulo === 'nfse') out.push({ ...base, titulo: g.receita_descricao || g.receita, valor: Number(g.valor_calculado || 0), feita: g.status === 'concluida' ? { status: 'paga' } : null, acao: 'pagar' });
     else if (g.status === 'contestada') out.push({ ...base, venc: null, titulo: `Revisão enviada · receita ${g.receita}`, valor: Number(g.dados?.revisao?.valor ?? g.valor_contestavel ?? 0), aguardando: true, desde: g.dados?.revisao?.enviada_em, acao: 'fatura' });
     else if (Number(g.valor_contestavel) > 0.05 && g.status === 'aberta') out.push({ ...base, titulo: `Contestar fatura ${g.receita}`, valor: Number(g.valor_contestavel), feita: null, acao: 'fatura' });
