@@ -96,16 +96,23 @@ async function entrarNoSistema() {
   } catch { S.admin = false; }
   S.avisos = await S.store.avisos().catch(() => []);
   aplicarFaixaDemo();
-  try { S.escritorio = sessionStorage.getItem('apura.esc') || null; } catch { S.escritorio = null; }
-  try { if (sessionStorage.getItem('apura.menu') === '0' || innerWidth < 760) document.body.classList.add('menu-mini'); } catch { /* */ }
   S.limpouGuias = false;
   await carregarEmpresas();
   // primeira vez: como quer ser chamado (antes dos departamentos)
   if (!S.store.demo && !S.perfil?.chamar) await perguntarNome();
-  let ult = null, fixo = false, aberto = null;
-  try { ult = localStorage.getItem('apura.u.deptoUlt'); fixo = localStorage.getItem('apura.u.deptoFixo') === '1'; aberto = sessionStorage.getItem('apura.depto'); } catch { /* */ }
-  if (aberto || (fixo && ult)) { await entrarDepto(aberto || ult); return; }
+  // toda entrada começa do zero: tela dos departamentos, com tudo recolhido
+  zerarEstadoDeNavegacao();
   telaInicio();
+}
+// apaga o que ficou aberto da visita anterior (departamento, escritório, grupos do menu, menu recolhido)
+function zerarEstadoDeNavegacao() {
+  try {
+    const manter = new Set(['apura.demo', 'apura.avisos']);
+    for (let i = sessionStorage.length - 1; i >= 0; i--) { const k = sessionStorage.key(i); if (k && k.startsWith('apura.') && !manter.has(k)) sessionStorage.removeItem(k); }
+    localStorage.removeItem('apura.u.deptoFixo'); localStorage.removeItem('apura.u.deptoUlt');
+  } catch { /* */ }
+  S.escritorio = null; document.body.classList.remove('menu-mini');
+  if (innerWidth < 760) document.body.classList.add('menu-mini');
 }
 // ============================== PRIMEIRO ACESSO: como quer ser chamado ==============================
 function perguntarNome() {
@@ -143,26 +150,34 @@ function trocarChamar() {
 }
 // ============================== DEPARTAMENTOS ==============================
 function telaInicio() {
+  document.querySelectorAll(".dropdown").forEach((d) => d.parentNode?.removeChild(d));
   S.empresa = null; aplicarTema(null); try { sessionStorage.removeItem('apura.depto'); } catch { /* */ }
   const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)));
-  let fixo = false; try { fixo = localStorage.getItem('apura.u.deptoFixo') === '1'; } catch { /* */ }
   const animar = aberturaPendente ? 'abertura' : primeiraTela ? 'direto' : false;
   aberturaPendente = false; primeiraTela = false;
-  telaDepartamentos({ root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, fixo, animar,
-    aoFixar: (v) => { try { localStorage.setItem('apura.u.deptoFixo', v ? '1' : '0'); } catch { /* */ } },
+  telaDepartamentos({ root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, animar,
     entrar: (k) => entrarDepto(k), resumo: resumoDepto });
 }
 // situação de cada departamento na tela inicial (só uma linha)
-async function resumoDepto(k) {
-  const ant = S.depto; S.depto = k;
-  try {
-    const D = await carregarDados(); const urg = D.pend.filter((it) => it.u.cor === 'red').length;
-    return urg ? { texto: `${urg} pendência${urg > 1 ? 's' : ''} urgente${urg > 1 ? 's' : ''}`, cor: 'amber' } : { texto: 'Em dia', cor: 'green' };
-  } finally { S.depto = ant; }
+// um departamento por vez: cada um carrega as próprias empresas, e nada fica trocado no fim
+let filaResumo = Promise.resolve(); let rodadaResumo = 0;
+function resumoDepto(k) {
+  const rodada = rodadaResumo;
+  const p = filaResumo.then(async () => {
+    if (rodada !== rodadaResumo) return { texto: '', cor: '' }; // já saiu da tela inicial: não carrega mais nada
+    const ant = { depto: S.depto, empresas: S.empresas, todas: S.todasEmpresas }; S.depto = k;
+    try {
+      await carregarEmpresas(); const D = await carregarDados(); const urg = D.pend.filter((it) => it.u.cor === 'red').length;
+      return urg ? { texto: `${urg} pendência${urg > 1 ? 's' : ''} urgente${urg > 1 ? 's' : ''}`, cor: 'amber' } : { texto: 'Em dia', cor: 'green' };
+    } finally { S.depto = ant.depto; S.empresas = ant.empresas; S.todasEmpresas = ant.todas; }
+  });
+  filaResumo = p.catch(() => {});
+  return p;
 }
 async function entrarDepto(k) {
+  rodadaResumo++; await filaResumo;
   S.depto = deptoValido(k); aplicarTema(S.depto);
-  try { sessionStorage.setItem('apura.depto', S.depto); localStorage.setItem('apura.u.deptoUlt', S.depto); } catch { /* */ }
+  try { sessionStorage.setItem('apura.depto', S.depto); } catch { /* */ }
   await carregarEmpresas();
   const veioDoF5 = primeiraTela && !aberturaPendente; aberturaPendente = false; primeiraTela = false;
   await abrirEscritorio('painel');
@@ -198,7 +213,7 @@ function moldura(...conteudo) {
 function telaLogin({ erro, info, aviso }) {
   S.empresa = null;
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'username', placeholder: 'seu@email.com', id: 'email' });
-  const senha = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: '••••••••', id: 'senha' });
+  const senha = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: 'Sua senha', id: 'senha' });
   const msg = h('div', { class: 'msg hide' });
   const mostra = (t, tipo) => { msg.className = 'msg ' + tipo; msg.textContent = t; };
   if (erro) mostra(erro, 'err'); else if (info) mostra(info, 'ok');
@@ -310,6 +325,14 @@ async function sair() {
 }
 
 // ============================== MENU DO USUÁRIO ==============================
+// menu recolhido: o nome do item aparece ao lado ao passar o mouse
+document.addEventListener('mouseover', (e) => {
+  const a = e.target.closest?.('#app .side .nav a[data-tip]');
+  document.querySelectorAll('.tip-nav').forEach((t) => { if (!a || t.dataset.de !== a.id) t.parentNode?.removeChild(t); });
+  if (!a || !document.body.classList.contains('menu-mini') || document.querySelector(`.tip-nav[data-de="${a.id}"]`)) return;
+  const r = a.getBoundingClientRect();
+  document.body.append(h('div', { class: 'tip-nav', 'data-de': a.id, style: { left: r.right + 10 + 'px', top: r.top + r.height / 2 + 'px' } }, a.dataset.tip));
+});
 function fecharMenus() { document.querySelectorAll('.dropdown:not(.saindo)').forEach((d) => d.remove()); }
 document.addEventListener('click', (e) => { if (!e.target.closest('.dropdown') && !e.target.closest('[data-menu]')) fecharMenus(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharMenus(); });
@@ -344,7 +367,8 @@ const lembrar = (k, v) => { try { localStorage.setItem('apura.u.' + k, JSON.stri
 // ============================== DADOS DO ESCRITÓRIO ==============================
 const rotulosTipo = (t = []) => t.map((x) => ({ industria: 'Indústria', comercio: 'Comércio', servicos: 'Serviços' }[x])).filter(Boolean);
 const soServicos = (e) => (e?.tipos || []).length > 0 && (e.tipos || []).every((t) => t === 'servicos');
-const modulosDe = (e) => (S.depto === 'dp' ? ['ponto'] : soServicos(e) ? ['contrib', 'nfse'] : ['fronteira', 'sped', 'contrib', 'nfse']);
+const modulosDe = (e) => (S.depto === 'dp' ? ['ponto'] : S.depto === 'compras' ? [] : soServicos(e) ? ['contrib', 'nfse'] : ['fronteira', 'sped', 'contrib', 'nfse']);
+const SIGLA_MOD = { fronteira: 'Fronteira', sped: 'EFD', contrib: 'Contrib.', nfse: 'NFS-e', ponto: 'Ponto', atividades: 'Ativ.' };
 const NOME_MOD = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e', ponto: 'Auditoria de ponto' };
 const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 'compras' ? compras : fiscal);
 const ehMatriz = (e) => !ehFilial(e);
@@ -513,8 +537,8 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
-  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração folha' },
-  cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Arquivo de notas' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração com a folha' },
+  cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Controle de entradas' },
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
@@ -563,6 +587,8 @@ function navModulos(item) {
   return [...out, item('nfse', VIEWS.nfse, S.view === 'nfse', () => (bloqueado('nfse') ? avisoBloqueio() : irPara('nfse')), { lock: bloqueado('nfse') })];
 }
 function casca(modo) {
+  // menus soltos na página (departamento, usuário, escritório) não sobrevivem à troca de tela
+  document.querySelectorAll(".dropdown, .tip-nav").forEach((d) => d.parentNode?.removeChild(d));
   const me = h('div', { class: 'me', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } },
     h('div', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)), h('div', { class: 'txt' }, h('b', null, S.perfil?.chamar || S.perfil?.nome || ''), h('small', null, 'Usuário')));
   const logo = h('div', { class: 'brand', title: 'Recolher / abrir menu', onclick: alternarMenu }, logoVivo());
@@ -716,7 +742,7 @@ async function abrirEscritorio(view = 'painel') {
   await desenhaEsc();
 }
 // recolhe os grupos (empresas com filiais e os grupos do menu lateral): cada entrada começa do zero
-function recolherTudo() { try { for (const k of ['apura.grupos', 'apura.gruposF', 'apura.decl', 'apura.icmsg', 'apura.pcg', 'apura.rdecl', 'apura.rnfse', 'apura.dpconv']) sessionStorage.removeItem(k); } catch { /* */ } }
+function recolherTudo() { try { for (const k of ['apura.grupos', 'apura.gruposF', 'apura.decl', 'apura.icmsg', 'apura.pcg', 'apura.rdecl', 'apura.rnfse', 'apura.dpconv', 'apura.navsec']) sessionStorage.removeItem(k); } catch { /* */ } }
 function irEsc(k) { if (k === 'empresas') recolherTudo(); if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaEsc(); }
 async function desenhaEsc() {
   const c = document.getElementById('content'); if (!c) return;
@@ -752,7 +778,16 @@ async function irItem(it) {
   if (it.acao === 'funcionarios') { await abrirEmpresa(it.emp.id, 'funcionarios'); return; }
   if (it.acao === 'convencoes') { await abrirEmpresa(it.emp.id, 'convencoes'); return; }
   if (it.acao === 'captura') { abrirEscritorio('captura'); return; }
-  await abrirEmpresa(it.emp.id, 'resumo');
+  // prazo sem tela própria (obrigação, guia, aviso): abre o Resumo da empresa e leva até a linha dele nas Pendências, onde fica o Concluir
+  if (!(S.empresa?.id === it.emp.id && S.view === 'resumo')) await abrirEmpresa(it.emp.id, 'resumo');
+  focarPendencia(it.id);
+}
+function focarPendencia(id, tentativas = 20) {
+  const el = [...document.querySelectorAll('#content .pit[data-pid]')].find((x) => x.dataset.pid === String(id));
+  if (!el) { if (tentativas > 0) setTimeout(() => focarPendencia(id, tentativas - 1), 100); return; }
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('foco'); void el.offsetWidth; el.classList.add('foco');
+  setTimeout(() => el.classList.remove('foco'), 2200);
 }
 // comentário obrigatório ao concluir (ou marcar "não se aplica"); as respostas que você mais usa vêm primeiro
 const COMENT_PADRAO = ['Guia emitida', 'Declaração transmitida', 'Enviado ao cliente', 'Pago', 'Sem movimento'];
@@ -861,10 +896,12 @@ function fechamentoMes(D) {
   const abrir = (aba) => { lembrar('abaCart', aba); irEsc('empresas'); };
   const item = (id, ic, cor, titulo, num, sub, aba) => h('div', { class: 'fmbig', id, tabindex: '0', role: 'button', onclick: () => abrir(aba), onkeydown: (ev) => { if (ev.key === 'Enter') abrir(aba); } },
     h('div', { class: 'fmic ' + cor }, icon(ic, 18)), h('div', { class: 'cn' }, h('b', null, titulo), h('small', null, sub)), h('strong', { class: 'num' }, String(num)), h('span', { class: 'fmseta' }, '›'));
-  box.append(h('div', { class: 'ch2' }, h('h3', null, `Fechamento de ${mes.toLowerCase()}`)));
+  // a Controladoria não tem módulos de fechamento: mostra só as empresas e as pendências dela
+  const semFech = S.depto === 'compras';
+  box.append(h('div', { class: 'ch2' }, h('h3', null, semFech ? 'Empresas da Controladoria' : `Fechamento de ${mes.toLowerCase()}`)));
   if (!tot) box.append(h('div', { class: 'small muted', style: { padding: '14px 4px' } }, 'Nenhuma empresa neste escritório ainda.'));
   else box.append(
-    item('fm-todas', 'conf', 'blue', 'Todas as empresas', tot, ok === tot ? 'Todas com o mês fechado ✓' : `${ok} com o mês fechado`, 'todas'),
+    item('fm-todas', 'conf', 'blue', 'Todas as empresas', tot, semFech ? `${tot} empresa${tot === 1 ? '' : 's'} na Controladoria` : ok === tot ? 'Todas com o mês fechado ✓' : `${ok} com o mês fechado`, 'todas'),
     item('fm-pend', pend.length ? 'alerta' : 'tarefa', pend.length ? (atr ? 'red' : 'amber') : 'green', 'Empresas com pendências', pend.length,
       !pend.length ? 'Nenhuma pendência ✓' : atr ? `${atr} com obrigação atrasada` : 'Nenhuma atrasada', 'pend'));
   if (S.depto === 'fiscal') {
@@ -947,7 +984,7 @@ function carteira(D, { limite, completa } = {}) {
         h('div', { class: 'cn' }, h('b', { class: 'pn' }, filial ? (e.estabelecimento || 'Filial ' + e.cnpj.slice(8, 12)) : e.razao, e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null, !S.escritorio && !filial && e.meuEscritorio ? h('span', { class: 'esctag' }, S.escritorios?.find((x) => x.id === e.meuEscritorio)?.nome || 'Escritório') : null),
           h('small', { class: 'pn' }, [filial ? 'Filial' : (e.estabelecimento || (ehMatriz(e) ? 'Matriz' : 'Filial')), fmtCNPJ(e.cnpj), filhos ? `${filhos} filia${filhos === 1 ? 'l' : 'is'}` : ''].filter(Boolean).join(' · '))),
         completa ? h('span', { class: 'ci small muted pn' }, [e.uf, rotulosTipo(e.tipos).join(', '), e.regime].filter(Boolean).join(' · ')) : null,
-        completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, x.nome[0]))) : null,
+        completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, SIGLA_MOD[x.mod] || x.nome))) : null,
         completa && S.depto === 'fiscal' ? certPill(e, D) : null,
         h('span', { class: 'pill ' + cor }, sit));
     };
@@ -960,7 +997,7 @@ function carteira(D, { limite, completa } = {}) {
         estrela(e, desenha),
         h('div', { class: 'cn' }, h('b', { class: 'pn' }, rotEst(e), h('span', { class: 'estc' }, ` · CNPJ ${fmtCNPJ(e.cnpj)}`), e.compartilhada ? h('span', { class: 'shr' }, ' ⇄ compartilhada') : null),
           e.estabelecimento && !/^(matriz|filial\b)/i.test(e.estabelecimento) ? h('small', { class: 'pn' }, e.estabelecimento) : null),
-        completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, x.nome[0]))) : null,
+        completa ? h('span', { class: 'fdots', title: f.itens.map((x) => `${x.nome}: ${x.ok ? 'fechado' : 'pendente'}`).join(' · ') }, ...f.itens.map((x) => h('i', { class: x.ok ? 'ok' : '' }, SIGLA_MOD[x.mod] || x.nome))) : null,
         completa && S.depto === 'fiscal' ? certPill(e, D) : null,
         h('span', { class: 'pill ' + cor }, sit));
     };
@@ -969,9 +1006,18 @@ function carteira(D, { limite, completa } = {}) {
       const sits = membros.map((e) => situacaoEmpresa(e, D)); const its = D.pend.filter((it) => membros.some((e) => e.id === it.emp?.id));
       const atr = its.filter((it) => it.u.k === 'atrasada' && it.u.cor === 'red').length; const pend = its.filter((it) => !it.aguardando).length;
       const [sit, cor] = atr ? [`${atr} atrasada${atr > 1 ? 's' : ''}`, 'red'] : pend ? [`${pend} pendência${pend > 1 ? 's' : ''}`, 'amber'] : sits.every(([, c]) => c === 'green') ? ['Em dia', 'green'] : ['Revisão enviada', 'blue'];
-      const alterna = () => { if (filtro) return; ab ? abertos.delete(g.k) : abertos.add(g.k); try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); } catch { /* */ } desenha(); };
+      // abre e fecha no lugar: só as linhas do grupo entram ou saem (o resto da lista não pisca)
+      const alterna = (ev) => {
+        if (filtro) return;
+        const agora = !abertos.has(g.k); agora ? abertos.add(g.k) : abertos.delete(g.k);
+        try { sessionStorage.setItem('apura.grupos', JSON.stringify([...abertos])); } catch { /* */ }
+        const cab = ev?.currentTarget; if (!cab || !cab.isConnected) { desenha(); return; }
+        cab.setAttribute('aria-expanded', String(agora)); cab.querySelector('.eseta')?.classList.toggle('on', agora);
+        if (agora) { const novas = membros.map((e) => est(e, g.k)); novas.forEach((r, k) => { r.classList.add('abre'); r.style.setProperty('--i', String(k)); }); cab.after(...novas); }
+        else corpo.querySelectorAll(`.crow.est[data-grupo="${g.k}"]`).forEach((r) => r.remove());
+      };
       const nEst = 1 + g.filhas.length;
-      return h('div', { class: 'crow grp', tabindex: '0', role: 'button', 'aria-expanded': String(ab), onclick: alterna, onkeydown: (ev) => { if (ev.key === 'Enter') alterna(); } },
+      return h('div', { class: 'crow grp', tabindex: '0', role: 'button', 'aria-expanded': String(ab), onclick: alterna, onkeydown: (ev) => { if (ev.key === 'Enter') alterna(ev); } },
         h('span', { class: 'eseta' + (ab ? ' on' : '') }, '▸'),
         h('div', { class: 'mm' }, iniciais(g.cab.razao)),
         h('div', { class: 'cn' }, h('b', { class: 'pn' }, g.cab.razao), h('small', { class: 'pn' }, `${nEst} estabelecimentos · matriz e ${g.filhas.length} filia${g.filhas.length === 1 ? 'l' : 'is'}`)),
@@ -999,7 +1045,7 @@ function carteira(D, { limite, completa } = {}) {
     return h('select', { class: 'input ufsel', id: 'filtro-uf', title: 'Filtrar por UF', onchange: (e) => { uf = e.target.value; desenha(); } }, h('option', { value: '' }, 'Todas as UF'), ...ufs.map((u) => h('option', { value: u }, u)));
   }
   const tabs = h('div', { class: 'tabs' }, ...[['todas', 'Todas'], ['pend', 'Com pendência'], ['dia', 'Em dia'], ['comp', 'Compartilhadas']].map(([k, t]) => h('button', { class: aba === k ? 'on' : '', onclick: (e) => { aba = k; lembrar('abaCart', k); [...e.target.parentElement.children].forEach((b) => b.classList.toggle('on', b === e.target)); desenha(); } }, t)));
-  box.append(h('div', { class: 'ch2' }, h('h3', null, completa ? 'Empresas' : 'Carteira de empresas'),
+  box.append(h('div', { class: 'ch2' + (completa ? ' so-filtros' : '') }, completa ? h('span', { class: 'small muted' }, `${D.emps.length} empresa${D.emps.length === 1 ? '' : 's'}`) : h('h3', null, 'Carteira de empresas'),
     completa ? h('div', { class: 'cfil' }, selUF(), h('label', { class: 'search' }, icon('search', 15), h('input', { placeholder: 'Nome ou CNPJ', oninput: (e) => { q = e.target.value; desenha(); } }))) : h('a', { onclick: () => irEsc('empresas') }, 'Ver todas')), tabs, corpo);
   desenha();
   return box;
@@ -1090,7 +1136,7 @@ function viewAtividades(D) {
         h('div', { class: 'ad' }, h('b', null, o.a.titulo), h('small', null, nomeCurto(o.emp) + (o.feita?.feito_nome ? ` · concluída por ${o.feita.feito_nome}` : '') + (o.feita?.comentario ? ` · ${o.feita.comentario}` : '') + (o.a.observacao ? ` · ${o.a.observacao}` : ''))),
         h('span', { class: 'rep' }, descreverRepeticao(o.a)),
         h('span', { class: 'pill ' + (o.feita ? 'green' : u.cor) }, o.feita ? (o.feita.status === 'nao_se_aplica' ? 'Não se aplica' : 'Concluída') : u.nome),
-        h('div', { class: 'aact so-pc' }, o.feita ? null : h('button', { class: 'btn ghost sm', onclick: () => concluirItem(o) }, 'Concluir'),
+        h('div', { class: 'aact so-pc' }, o.feita ? null : h('button', { class: 'lnk forte', onclick: () => concluirItem(o) }, 'Concluir'),
           o.feita ? null : h('button', { class: 'lnk', title: 'Não se aplica neste mês', onclick: () => concluirItem(o, 'nao_se_aplica') }, 'n/a')));
     })) : vazioAtv());
   };
@@ -1233,7 +1279,7 @@ function viewPendEsc(D) {
 }
 function listaItem(it, mostrarEmp) {
   const u = it.u;
-  return h('div', { class: 'pit', onclick: () => irItem(it) },
+  return h('div', { class: 'pit', 'data-pid': it.id, onclick: () => irItem(it) },
     h('i', { class: 'dot ' + (it.feita ? 'green' : u.cor) }),
     h('div', { class: 'pdt' + (u.cor === 'red' && !it.feita ? ' red' : '') }, diaTxt(it), h('small', null, it.feita ? 'feita' : it.aguardando ? (it.desde ? 'desde ' + fmtData(it.desde).slice(0, 5) : '') : it.venc ? (it.dias < 0 ? `${-it.dias}d atrás` : it.dias === 0 ? 'hoje' : `${it.dias} dia${it.dias === 1 ? '' : 's'}`) : '')),
     h('div', { class: 'ptx' }, h('b', null, it.titulo, it.tipo === 'atividade' ? h('span', { class: 'tagat' }, 'atividade') : null, it.comp !== S.comp ? h('span', { class: 'tagat outro' }, compLabel(it.comp)) : null),
@@ -1243,9 +1289,9 @@ function listaItem(it, mostrarEmp) {
 function faixaOutros(D, emp) {
   const l = D.outros.filter((it) => !emp || it.emp?.id === emp.id);
   if (!l.length) return null;
-  return h('div', { class: 'atr' }, '⚠', h('div', { style: { flex: 1 } }, h('b', null, `${l.length} prazo${l.length > 1 ? 's' : ''} de outro mês: `),
-    l.slice(0, 3).map((it) => `${compLabel(it.comp)} · ${it.titulo}${emp ? '' : ' · ' + nomeCurto(it.emp)} · ${it.dias < 0 ? 'venceu' : 'vence'} ${fmtData(it.venc).slice(0, 5)}`).join('  |  ') + (l.length > 3 ? `  e mais ${l.length - 3}` : '')),
-  h('a', { onclick: () => irItem(l[0]) }, 'ver →'));
+  return h('div', { class: 'atr lista' }, icon('alerta', 16), h('div', { style: { flex: 1 } }, h('b', null, `${l.length} prazo${l.length > 1 ? 's' : ''} de outro mês`),
+    h('ul', null, ...l.slice(0, 3).map((it) => h('li', null, h('a', { onclick: () => irItem(it) }, it.titulo), ` · ${compLabel(it.comp)}${emp ? '' : ' · ' + nomeCurto(it.emp)} · ${it.dias < 0 ? 'venceu' : 'vence'} ${fmtData(it.venc).slice(0, 5)}`)),
+      l.length > 3 ? h('li', { class: 'muted' }, `e mais ${l.length - 3}`) : null)));
 }
 
 // ============================== EMPRESA ==============================
@@ -1274,9 +1320,13 @@ function preparar(c, chave) {
 function mostrar(c, chave, el) {
   const nova = chave !== ultimaTela; const top = c.scrollTop;
   clear(c).appendChild(el); ultimaTela = chave;
-  if (nova) { c.scrollTop = 0; entrada(c, chave); } else c.scrollTop = top;
+  // depois que a tela entrou, redesenhos (clicar, filtrar, abrir grupo) não repetem a animação de entrada
+  clearTimeout(tAssentar);
+  if (nova) { c.classList.remove('assentado'); c.scrollTop = 0; entrada(c, chave); tAssentar = setTimeout(() => { if (ultimaTela === chave) c.classList.add('assentado'); }, 1400); }
+  else { c.classList.add('assentado'); c.scrollTop = top; }
 }
-function irPara(k) { if (k === 'cadastro') k = S.ultCad || 'config'; if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; if (CAD.includes(k)) S.ultCad = k; const at = navAtivoEmp(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaView(); }
+let tAssentar = 0;
+function irPara(k) { if (k === 'cadastro') k = S.ultCad || 'config'; if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; if (CAD.includes(k)) S.ultCad = k; const at = navAtivoEmp(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); const g = document.getElementById('nav-' + at)?.closest('.navgrp'); if (g && !g.classList.contains('aberto')) g.querySelector('.navsec.tg')?.click(); desenhaView(); }
 async function desenhaView() {
   const c = document.getElementById('content'); if (!c) return;
   crumb(h('a', { onclick: () => abrirEscritorio('empresas') }, 'Empresas'), nomeCurto(S.empresa), ...(CAD.includes(S.view) ? ['Cadastro'] : []), VIEWS[S.view].nome);
@@ -1290,7 +1340,11 @@ async function desenhaView() {
     const avn = avisoNivel(S.empresa.meuEscritorio); if (avn) el = h('div', null, avn, el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
-    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config', 'arquivo'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
+    // seletor de competência sempre no mesmo lugar: no topo da tela, à direita do título (um só por tela)
+    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config', 'arquivo'].includes(S.view) && !c.querySelector('.phead .compwrap')) {
+      const sc = seletorComp(desenhaView); sc.id = 'topcomp'; const pacts = c.querySelector('.phead .pacts');
+      if (pacts) pacts.prepend(sc); else document.querySelector('#app .topbar .srch')?.before(sc);
+    }
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
 }
 // Controladoria: módulos em construção (Custos e Resultado)
@@ -1331,10 +1385,19 @@ function viewResumoDp() {
     const at = l.filter((f) => f.situacao !== 'demitido'); const st = at.map((f) => situacaoFerias(f).status);
     const venc = st.filter((x) => x === 'vencida').length; const v60 = st.filter((x) => x === 'vence30' || x === 'vence60').length;
     const res = l.filter((f) => f.situacao === 'demitido' && f.rescisao?.resultado && !f.rescisao.paga).length;
-    fu.querySelector('.pill').replaceWith(h('span', { class: 'pill ' + (venc || res ? 'red' : v60 ? 'amber' : 'green') }, venc ? `${venc} férias vencida(s)` : res ? `${res} rescisão(ões) a pagar` : v60 ? `${v60} férias a programar` : at.length ? 'Em dia' : 'Sem cadastro'));
+    fu.querySelector('.pill').replaceWith(h('span', { class: 'pill ' + (venc || res ? 'red' : v60 ? 'amber' : at.length ? 'green' : 'gray') }, venc ? `${venc} férias vencida(s)` : res ? `${res} rescisão(ões) a pagar` : v60 ? `${v60} férias a programar` : at.length ? 'Em dia' : 'Sem cadastro'));
     fu.append(h('div', { class: 'small', style: { marginTop: '8px' } }, `${at.length} ativo(s) · ${v60} com férias para começar em até 60 dias · ${res} rescisão(ões) a pagar`));
   }).catch((err) => { fu.querySelector('.pill').replaceWith(h('span', { class: 'pill amber' }, 'Rode o SQL v17')); fu.append(h('div', { class: 'small muted', style: { marginTop: '8px' } }, err.message)); });
-  return h('div', null, cabecalho(e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · CNPJ ${fmtCNPJ(e.cnpj)} · Departamento Pessoal`, [seletorComp(desenhaView)]), h('div', { class: 'two' }, fu, box));
+  const cv = h('div', { class: 'card clic', id: 'dp-conv', onclick: () => irPara('convencoes') }, h('div', { class: 'chead' }, h('div', null, h('h3', null, 'Convenção coletiva'), h('div', { class: 'small muted' }, 'Sindicatos e consulta diária no Mediador')), h('span', { class: 'pill gray' }, 'Carregando…')));
+  Promise.all([S.store.sindicatos?.(e.id) || [], S.store.convencoes?.(e.id) || []]).then(([ss, cs]) => {
+    const hoje = new Date().toISOString().slice(0, 10);
+    const vig = cs.filter((c) => c.vigencia_fim && c.vigencia_fim >= hoje).sort((a, b) => String(a.vigencia_fim).localeCompare(String(b.vigencia_fim)))[0];
+    const [t, c] = !ss.length ? ['Sem sindicato', 'gray'] : vig ? ['Vigente', 'green'] : ['Sem convenção vigente', 'amber'];
+    cv.querySelector('.pill').replaceWith(h('span', { class: 'pill ' + c }, t));
+    cv.append(h('div', { class: 'small', style: { marginTop: '8px' } }, ss.length ? `${ss.length} sindicato${ss.length === 1 ? '' : 's'}${vig ? ' · vale até ' + fmtData(vig.vigencia_fim) : ''}` : 'Cadastre o sindicato para o apura. acompanhar.'));
+  }).catch(() => { cv.querySelector('.pill').replaceWith(h('span', { class: 'pill gray' }, 'Abrir')); });
+  const ig = h('div', { class: 'card clic', id: 'dp-integ', onclick: () => irPara('folha') }, h('div', { class: 'chead' }, h('div', null, h('h3', null, 'Integração com a folha'), h('div', { class: 'small muted' }, 'Leva os eventos do ponto para o sistema da folha')), h('span', { class: 'pill gray' }, 'Abrir')));
+  return h('div', null, cabecalho(e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · CNPJ ${fmtCNPJ(e.cnpj)} · Departamento Pessoal`, [seletorComp(desenhaView)]), h('div', { class: 'two' }, fu, box), h('div', { class: 'two', style: { marginTop: '16px' } }, cv, ig));
 }
 async function viewResumo(D) {
   const e = S.empresa;
@@ -1480,7 +1543,7 @@ async function cardRegras() {
     const regras = lista.filter((a) => a.chave.startsWith('regra:'));
     const produtos = lista.filter((a) => !a.chave.startsWith('regra:') && a.chave.includes('|d:'));
     box.replaceChildren(...[h('h3', null, 'Classificação do Fronteira'),
-      h('div', { class: 'small muted', style: { margin: '-6px 0 14px' } }, `${produtos.length} produto(s) lembrado(s) para sugerir nas próximas importações. Matriz e filiais (mesma raiz de CNPJ) usam a mesma memória.`),
+      h('div', { class: 'small muted', style: { margin: '-6px 0 14px' } }, `${produtos.length} ${produtos.length === 1 ? 'produto lembrado' : 'produtos lembrados'} para sugerir nas próximas importações. Matriz e filiais (mesma raiz de CNPJ) usam a mesma memória.`),
       regras.length ? h('div', { class: 'glist' }, ...regras.map((r) => h('div', { class: 'gl' },
         h('div', null, h('b', null, r.chave.startsWith('regra:ncm:') ? `NCM ${r.chave.slice(10)}` : (r.descricao || '').replace(/^Regra: fornecedor /, 'Fornecedor ') || r.chave.slice(11)),
           h('div', { class: 'small muted' }, 'Sempre sugerir: ' + (NOME_CLASSE[r.classificacao] || r.classificacao))),

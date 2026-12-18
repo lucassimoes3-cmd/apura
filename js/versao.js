@@ -1,8 +1,27 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.22.0';
+export const VERSAO = '1.23.1';
 export const NOVIDADES = [
+  { versao: '1.23.1', data: '2026-12-18', itens: [
+    'Barra lateral volta a ser a da 1.22.0: Módulos com os grupos Declarações Fiscais, ICMS e PIS e COFINS que abrem ao clicar, NFS-e e Auditoria; Controladoria com Custos e Resultado; Ferramentas rápidas com os grupos Declarações e NFS-e',
+    'Aviso de prazo de outro mês: clicar no prazo leva até a linha dele nas Pendências da empresa, onde fica o Concluir',
+    'Ficam os consertos pedidos na 1.23.0: entrada sempre na tela dos departamentos, Controle de entradas, histórico de preços que abre no lugar, telas que não piscam e o resto da varredura',
+  ] },
+  { versao: '1.23.0', data: '2026-12-18', itens: [
+    'Entrada no sistema: toda vez que entra, abre na tela dos departamentos, com o menu e tudo recolhido',
+    'Barra lateral nova: sem submenus, cada módulo a um clique, separado por seções; itens em construção saem do menu e as Ferramentas rápidas viram uma página só',
+    'Barra lateral: cada seção (Apuração, Declarações, Compras...) recolhe e abre ao clicar no título, com animação suave; ao abrir a empresa, só a seção do módulo aberto fica aberta',
+    'Controladoria · Arquivo de notas passou a se chamar Controle de entradas',
+    'Controladoria · Histórico de preços: o produto abre no lugar, com animação suave, gráfico com meses e valores e as últimas compras',
+    'Telas que piscavam ao clicar (Fronteira, Empresas, Biblioteca, Captura, Consertar SPED, Contribuições) agora mudam só o que foi mexido',
+    'Cada departamento vê só os prazos dele; o Resumo do DP ganhou Convenção coletiva e Integração com a folha, e o da Controladoria ganhou o Controle de entradas',
+    'Telas de módulo com um seletor de competência e um botão só',
+    'Visual padronizado: mesmo topo em todas as telas, um estilo de botão por nível, tabelas com linha marcada e números à direita, avisos em três tipos, telas vazias no mesmo modelo e foco visível no teclado',
+    'Menu recolhido mostra o nome do item ao passar o mouse, e o item aberto tem uma marca na lateral',
+    'Acertos de texto e de layout: Fronteira, Simulador, Preço de venda, Convenção, Auditoria, Empresas, Agenda, Captura, login e nome da empresa na barra lateral',
+    'Modo demonstração com produtos no Histórico de preços e funcionários no DP, todos fictícios',
+  ] },
   { versao: '1.22.0', data: '2026-12-18', itens: [
-    'Controladoria · Arquivo de notas: dê entrada nas notas de compra que chegam (número, fornecedor e emissão, com Enter), com a data e a hora automáticas, quem deu entrada, busca por número ou fornecedor, filtro pelo mês de emissão, aviso de nota já arquivada e exportar lista',
+    'Controladoria · Controle de entradas: dê entrada nas notas de compra que chegam (número, fornecedor e emissão, com Enter), com a data e a hora automáticas, quem deu entrada, busca por número ou fornecedor, filtro pelo mês de emissão, aviso de nota já arquivada e exportar lista. Só quem deu entrada ou o gestor do departamento pode excluir',
     'PIS e COFINS · Faturas de energia: campo opcional na apuração para anexar os PDFs (ou um .zip); a aba Energia confere fatura, planilha e SPED Contribuições filial por filial, com e sem iluminação pública, multa e juros. Só confere: não muda nada',
     'PIS e COFINS · Baixar planilha modelo: já vem com a empresa, o CNPJ, a competência, as filiais do cadastro e os aluguéis do mês anterior; só a logo e a linha da empresa ficam fixas ao rolar',
     'Planilha do PIS e COFINS: a aba FILIAIS sai sem trava, os números das filiais sempre no formato 0000-00 e um aviso quando o número não fecha com o dígito do CNPJ',

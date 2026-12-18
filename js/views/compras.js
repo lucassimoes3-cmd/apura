@@ -40,8 +40,8 @@ export function viewSimulador({ S, cabecalho }) {
     campo('Preço unitário', inpNum(o.preco, (v) => { o.preco = v; calcular(); })),
     campo('Frete por unidade', inpNum(o.frete, (v) => { o.frete = v; calcular(); })),
     campo('IPI %', inpNum(o.ipi, (v) => { o.ipi = v; calcular(); }, '0')),
-    campo('Regime do fornecedor', h('select', { class: 'input', onchange: (e) => { o.simples = e.target.value === 's'; calcular(); } }, h('option', { value: 'n', selected: !o.simples }, 'Normal'), h('option', { value: 's', selected: o.simples }, 'Simples Nacional'))),
-    o.simples ? campo('Crédito informado na nota %', inpNum(o.credSN, (v) => { o.credSN = v; calcular(); }, '0')) : h('div', { class: 'cpo muted small' }, `ICMS da nota: ${aliqInterestadual(o.uf, emp.uf || 'PB')}%`),
+    campo('Regime', h('select', { class: 'input', onchange: (e) => { o.simples = e.target.value === 's'; calcular(); } }, h('option', { value: 'n', selected: !o.simples }, 'Normal'), h('option', { value: 's', selected: o.simples }, 'Simples Nacional'))),
+    o.simples ? campo('Crédito na nota %', inpNum(o.credSN, (v) => { o.credSN = v; calcular(); }, '0')) : h('div', { class: 'cpo muted small' }, `ICMS da nota: ${aliqInterestadual(o.uf, emp.uf || 'PB')}%`),
     st.ofertas.length > 1 ? h('button', { class: 'x', title: 'Tirar esta oferta', onclick: () => { st.ofertas.splice(i, 1); redesenha(); } }, '×') : null);
   const raiz = h('div');
   const redesenha = () => {
@@ -71,38 +71,89 @@ export function viewSimulador({ S, cabecalho }) {
 
 // ------------------------------------------------------------------ Histórico de preços
 export async function viewPrecos({ S, cabecalho }) {
-  const emp = S.empresa; const raiz = h('div');
+  const emp = S.empresa; const raiz = h('div', { class: 'vin' });
   let busca = ''; let aberto = null;
   const carregar = async () => agruparPrecos(await S.store.precos(emp.id).catch(() => []));
   let grupos = await carregar();
   const importar = () => { const i = h('input', { type: 'file', multiple: true, accept: '.xml,.zip', onchange: async () => {
     toast('Lendo as notas…'); const r = await lerArquivos([...i.files]); const l = precosDeNotas(r.notas, emp, S.comp, 'compras');
-    await S.store.salvarPrecos(l); grupos = await carregar(); desenha(); toast(`${l.length} item(ns) de compra registrados.`);
+    await S.store.salvarPrecos(l); grupos = await carregar(); montar(); toast(`${l.length} item(ns) de compra registrados.`);
   } }); i.click(); };
+  const MES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const brl = (v) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // gráfico com eixos: valores à esquerda, meses embaixo e o preço da última compra em destaque
   function grafico(g) {
-    const pts = g.compras.map((x) => Number(x.valor_unit)); const w = 640, hh = 180; const max = Math.max(...pts), min = Math.min(...pts);
-    const xy = pts.map((v, i) => [pts.length === 1 ? w / 2 : (i / (pts.length - 1)) * (w - 20) + 10, hh - 20 - ((v - min) / (max - min || 1)) * (hh - 40)]);
+    const cs = g.compras.slice(-12); const pts = cs.map((x) => Number(x.valor_unit));
+    const w = 620, hh = 220, L = 52, R = 70, T = 14, B = 30;
+    let max = Math.max(...pts), min = Math.min(...pts); if (max === min) { max += max * 0.05 || 1; min -= min * 0.05 || 1; }
+    const folga = (max - min) * 0.1; max += folga; min = Math.max(0, min - folga);
+    const X = (i) => (cs.length === 1 ? L + (w - L - R) / 2 : L + (i / (cs.length - 1)) * (w - L - R));
+    const Y = (v) => T + (1 - (v - min) / (max - min)) * (hh - T - B);
+    const linhas = [0, 1, 2, 3, 4].map((k) => min + ((max - min) * k) / 4);
+    const xy = pts.map((v, i) => [X(i), Y(v)]);
+    const rotX = cs.map((x, i) => { const d = String(x.data); const m = MES[Number(d.slice(5, 7)) - 1] || ''; return [i, cs.length > 6 ? d.slice(8, 10) + '/' + d.slice(5, 7) : d.slice(8, 10) + ' ' + m.toLowerCase()]; })
+      .filter(([i]) => cs.length <= 6 || i % Math.ceil(cs.length / 6) === 0 || i === cs.length - 1);
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', `0 0 ${w} ${hh}`); s.setAttribute('class', 'hgraf');
-    s.innerHTML = `<path d="M0 ${hh - 20}H${w}" stroke="#EEF2F7"/><polyline class="hl" points="${xy.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` + xy.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#fff" stroke="var(--blue)" stroke-width="2"><title>${fmtData(g.compras[i].data)} · ${g.compras[i].fornecedor} · ${fmtMoeda(pts[i])}</title></circle>`).join('');
+    const [ux, uy] = xy[xy.length - 1];
+    s.innerHTML = linhas.map((v) => `<path d="M${L} ${Y(v)}H${w - R + 12}" class="hgl"/><text x="${L - 8}" y="${Y(v) + 4}" class="hgy">${brl(v)}</text>`).join('')
+      + rotX.map(([i, t]) => `<text x="${X(i)}" y="${hh - 8}" class="hgx">${esc(t)}</text>`).join('')
+      + (xy.length > 1 ? `<polyline class="hl" points="${xy.map((p) => p.join(',')).join(' ')}" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>` : '')
+      + xy.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" class="hpt"><title>${esc(fmtData(cs[i].data))} · ${esc(cs[i].fornecedor)} · ${esc(fmtMoeda(pts[i]))}</title></circle>`).join('')
+      + `<g class="hult"><rect x="${Math.min(ux - 34, w - 80)}" y="${uy - 32}" width="76" height="22" rx="6"/><text x="${Math.min(ux - 34, w - 80) + 38}" y="${uy - 17}">${esc(fmtMoeda(pts[pts.length - 1]))}</text></g>`;
     return s;
   }
-  function desenha() {
-    const vis = grupos.filter((g) => !busca || (g.nome + ' ' + g.fornecedores.join(' ') + ' ' + g.ncm).toLowerCase().includes(busca.toLowerCase()));
-    const alertas = grupos.filter((g) => g.alerta).length;
-    const lista = h('div', { class: 'plist' }, ...vis.slice(0, 200).map((g, i) => h('button', { type: 'button', class: 'prow' + (aberto === g.chave ? ' on' : ''), style: { animationDelay: Math.min(i, 12) * 30 + 'ms' }, onclick: () => { aberto = aberto === g.chave ? null : g.chave; desenha(); } },
-      h('div', { class: 'pn' }, h('b', { title: g.compras[g.compras.length - 1].original }, g.nome), h('small', null, `${g.compras.length} compra(s) · ${g.fornecedores.length} fornecedor(es)${g.ncm ? ' · NCM ' + g.ncm : ''}`)),
-      h('div', { class: 'pv' }, h('b', null, fmtMoeda(g.ultimo)), h('small', null, g.unidade ? 'por ' + g.unidade.toLowerCase() : '')),
-      g.varia !== null ? h('span', { class: 'pill ' + (g.alerta ? 'amber' : g.varia < -3 ? 'green' : 'gray') }, (g.varia > 0 ? '+' : '') + g.varia.toFixed(1).replace('.', ',') + '%') : h('span', { class: 'pill gray' }, '—'))));
-    const det = aberto ? grupos.find((g) => g.chave === aberto) : null;
-    raiz.replaceChildren(h('div', { class: 'vin' }, cabecalho('Histórico de preços', `${grupos.length} produto(s) · ${alertas} com aumento acima de 10%`, [h('button', { class: 'btn ghost sm', onclick: importar }, icon('upload', 14), 'Importar XMLs de compra')]),
-      grupos.length ? h('div', { class: 'toolbar' }, h('input', { class: 'input', placeholder: 'Buscar produto, fornecedor ou NCM', value: busca, oninput: (e) => { busca = e.target.value; clearTimeout(desenha.t); desenha.t = setTimeout(desenha, 200); } })) : null,
-      !grupos.length ? h('div', { class: 'vazio2' }, icon('chart', 28), h('b', null, 'Nenhuma compra registrada ainda.'), h('p', null, 'As compras entram sozinhas quando você importa notas no Fronteira ou no SPED Fiscal. Você também pode importar os XMLs de compra aqui.')) : null,
-      det ? h('div', { class: 'card pdet' }, h('div', { class: 'ch2' }, h('h3', null, det.nome), h('span', { class: 'pill ' + (det.alerta ? 'amber' : 'gray') }, det.alerta ? 'Aumento acima de 10%' : 'Estável')),
-        grafico(det), h('div', { class: 'small muted' }, `Menor preço: ${fmtMoeda(Number(det.melhor.valor_unit))} com ${det.melhor.fornecedor} em ${fmtData(det.melhor.data)}`),
-        h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ...['Data', 'Fornecedor', 'UF', 'Qtd', 'Preço unit.'].map((t) => h('th', null, t)))), h('tbody', null, ...det.compras.slice().reverse().map((x) => h('tr', null, h('td', null, fmtData(x.data)), h('td', null, x.fornecedor), h('td', null, x.uf), h('td', { class: 'num' }, String(x.quantidade).replace('.', ',')), h('td', { class: 'num' }, fmtMoeda(Number(x.valor_unit)))))))) : null,
-      grupos.length ? lista : null));
+  function detalhe(g) {
+    const ult = g.compras.slice().reverse().slice(0, 6);
+    const media = g.compras.reduce((t, x) => t + Number(x.valor_unit), 0) / g.compras.length;
+    return h('div', { class: 'pdin' },
+      h('div', { class: 'pdgraf' }, h('b', null, 'Preço por unidade nas últimas compras'), grafico(g)),
+      h('div', { class: 'pdult' }, h('b', null, 'Últimas compras'),
+        h('table', { class: 'tbl pdtab' }, h('tbody', null, ...ult.map((x) => h('tr', null, h('td', { class: 'muted' }, fmtData(x.data).slice(0, 5)), h('td', null, x.fornecedor, x.uf ? h('span', { class: 'muted' }, ' · ' + x.uf) : null), h('td', { class: 'num muted' }, String(x.quantidade).replace('.', ',') + (g.unidade ? ' ' + g.unidade.toLowerCase() : '')), h('td', { class: 'num' }, h('b', null, fmtMoeda(Number(x.valor_unit)))))))),
+        h('div', { class: 'pdres' }, `Média: ${fmtMoeda(media)} · menor: ${fmtMoeda(Number(g.melhor.valor_unit))} com ${g.melhor.fornecedor} em ${fmtData(g.melhor.data)}`)));
   }
-  desenha();
+  const linhas = new Map(); // chave -> elemento da linha (a lista é montada uma vez; abrir e buscar não redesenham)
+  function alternar(chave) {
+    const ant = aberto ? linhas.get(aberto) : null;
+    if (ant) { ant.classList.remove('on'); ant.querySelector('.prow').setAttribute('aria-expanded', 'false'); }
+    if (aberto === chave) { aberto = null; return; }
+    aberto = chave; const el = linhas.get(chave); const g = grupos.find((x) => x.chave === chave);
+    const caixa = el.querySelector('.pdet2 > div'); if (!caixa.firstChild) caixa.append(detalhe(g));
+    void el.offsetWidth; el.classList.add('on'); el.querySelector('.prow').setAttribute('aria-expanded', 'true');
+    // a linha fica onde está: só desce a tela se o detalhe ficar escondido embaixo
+    setTimeout(() => { const r = el.getBoundingClientRect(); if (r.bottom > innerHeight) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 280);
+  }
+  function linha(g) {
+    const corV = g.varia === null ? 'gray' : g.alerta ? 'amber' : g.varia > 0.05 ? 'red-t' : g.varia < -0.05 ? 'green-t' : 'gray';
+    const el = h('div', { class: 'pitem' },
+      h('button', { type: 'button', class: 'prow', 'aria-expanded': 'false', onclick: () => alternar(g.chave) },
+        h('span', { class: 'pseta' }, icon('chev', 12)),
+        h('div', { class: 'pn' }, h('b', { title: g.compras[g.compras.length - 1].original }, g.nome), h('small', null, `${g.compras.length} compra${g.compras.length === 1 ? '' : 's'} · ${g.fornecedores.length} fornecedor${g.fornecedores.length === 1 ? '' : 'es'}${g.ncm ? ' · NCM ' + g.ncm : ''}`)),
+        h('div', { class: 'pv' }, h('b', null, fmtMoeda(g.ultimo)), h('small', null, g.unidade ? 'por ' + g.unidade.toLowerCase() : '')),
+        g.varia !== null ? h('span', { class: g.alerta ? 'pill amber' : 'pvar ' + corV }, (g.varia > 0 ? '+' : '') + g.varia.toFixed(1).replace('.', ',') + '%') : h('span', { class: 'pvar gray' }, '—'),
+        h('span', { class: 'pforn' }, g.melhor.fornecedor)),
+      h('div', { class: 'pdet2' }, h('div')));
+    el.dataset.busca = (g.nome + ' ' + g.fornecedores.join(' ') + ' ' + (g.ncm || '')).toLowerCase();
+    linhas.set(g.chave, el); return el;
+  }
+  const lista = h('div', { class: 'plist plist2' });
+  const vazioBusca = h('div', { class: 'small muted', style: { padding: '14px 18px', display: 'none' } }, 'Nenhum produto encontrado.');
+  const filtrar = () => {
+    const q = busca.trim().toLowerCase(); let n = 0;
+    for (const el of linhas.values()) { const ok = !q || el.dataset.busca.includes(q); el.hidden = !ok; if (ok) n++; }
+    vazioBusca.style.display = n ? 'none' : '';
+  };
+  function montar() {
+    aberto = null; linhas.clear();
+    const alertas = grupos.filter((g) => g.alerta).length;
+    lista.replaceChildren(h('div', { class: 'phd' }, h('span'), h('span', null, 'Produto'), h('span', { class: 'r' }, 'Último preço'), h('span', { class: 'r' }, 'Variação'), h('span', null, 'Mais barato')),
+      ...grupos.slice(0, 300).map(linha), vazioBusca);
+    raiz.replaceChildren(cabecalho('Histórico de preços', grupos.length ? `${grupos.length} produto${grupos.length === 1 ? '' : 's'} · ${alertas} com aumento acima de 10%` : 'Preço de cada produto comprado, compra a compra', [h('button', { class: 'btn ghost sm', onclick: importar }, icon('upload', 14), 'Importar XMLs de compra')]),
+      grupos.length ? h('div', { class: 'toolbar' }, h('input', { class: 'input', type: 'search', placeholder: 'Buscar produto, fornecedor ou NCM', value: busca, oninput: (e) => { busca = e.target.value; clearTimeout(filtrar.t); filtrar.t = setTimeout(filtrar, 120); } })) : null,
+      grupos.length ? h('div', { class: 'card pcard' }, lista) : h('div', { class: 'card' }, h('div', { class: 'vazio2' }, icon('chart', 28), h('b', null, 'Nenhuma compra registrada ainda.'), h('p', null, 'As compras entram sozinhas quando você importa notas no Fronteira ou no SPED Fiscal. Você também pode importar os XMLs de compra aqui.'), h('button', { class: 'btn primary sm', onclick: importar }, 'Importar XMLs de compra'))));
+    filtrar();
+  }
+  montar();
   return raiz;
 }
 
@@ -126,8 +177,8 @@ export function viewPrecoVenda({ S, cabecalho }) {
         campo('Margem desejada (% do preço)', inpNum(st.margem, (v) => { st.margem = v; calc(); }, '0')),
         campo('Despesas fixas e variáveis (% do preço)', inpNum(st.despesas, (v) => { st.despesas = v; calc(); }, '0')),
         h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: st.st, onchange: (e) => { st.st = e.target.checked; st.impostos = impostosVenda(emp, { st: st.st }); redesenha(); } }), 'Produto com ICMS-ST (ICMS já pago na compra)'),
-        h('div', { class: 'small muted', style: { margin: '10px 0 4px' } }, 'Impostos na venda (pelo regime e segmento; pode ajustar)'),
-        ...st.impostos.map((x) => campo(x[0] + ' %', inpNum(x[1], (v) => { x[1] = v; calc(); }, '0'))),
+        h('div', { class: 'pvsep' }, h('b', null, 'Impostos na venda'), h('small', null, 'Pelo regime e segmento da empresa. Pode ajustar.')),
+        ...st.impostos.map((x) => campo(x[0], h('div', { class: 'insuf' }, inpNum(x[1], (v) => { x[1] = v; calc(); }, '0'), h('span', null, '%')))),
         h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Dica: use o custo real do Simulador de compra, que já desconta os créditos.')),
       out)));
   redesenha(); calc();
@@ -140,9 +191,8 @@ export async function viewResumoCompras({ S, cabecalho, irPara }) {
   const grupos = agruparPrecos(await S.store.precos(emp.id).catch(() => []));
   const al = grupos.filter((g) => g.alerta).slice(0, 6);
   const card = (ic, t, sub, k) => h('button', { type: 'button', class: 'card clic mcard2', onclick: () => irPara(k) }, h('span', { class: 'mic' }, icon(ic, 20)), h('b', null, t), h('small', null, sub));
-  const cardBreve = (ic, t, sub, k) => h('button', { type: 'button', class: 'card clic mcard2 breve', onclick: () => irPara(k) }, h('span', { class: 'mic' }, icon(ic, 20)), h('b', null, t, ' ', h('span', { class: 'pill amber', style: { fontSize: '11px', padding: '2px 8px' } }, 'Em construção')), h('small', null, sub));
   return h('div', { class: 'vin' }, cabecalho(emp.razao, regimeTxt(emp)),
-    h('div', { class: 'mgrid' }, card('cart', 'Simulador de compra', 'Compare fornecedores pelo custo real, com os impostos e créditos', 'simulador'), card('chart', 'Histórico de preços', `${grupos.length} produto(s) acompanhados`, 'precos'), card('tag', 'Preço de venda', 'Margem e impostos do regime para chegar ao preço', 'precovenda'), cardBreve('doc', 'Custo e lucro da venda', 'Quanto custou e quanto lucrou cada venda', 'custo')),
+    h('div', { class: 'mgrid' }, card('cart', 'Simulador de compra', 'Compare fornecedores pelo custo real, com os impostos e créditos', 'simulador'), card('chart', 'Histórico de preços', `${grupos.length} ${grupos.length === 1 ? 'produto acompanhado' : 'produtos acompanhados'}`, 'precos'), card('tag', 'Preço de venda', 'Margem e impostos do regime para chegar ao preço', 'precovenda'), card('doc', 'Controle de entradas', 'Notas de compra que chegaram, com quem deu entrada e quando', 'arquivo')),
     h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Aumentos de preço'), h('a', { onclick: () => irPara('precos') }, 'Ver todos')),
       ...(al.length ? al.map((g) => h('div', { class: 'kv' }, h('span', null, `${g.nome} · ${g.fornecedor}`), h('b', { class: 'amber-t' }, `+${g.varia.toFixed(1).replace('.', ',')}% · ${fmtMoeda(g.ultimo)}`))) : [h('div', { class: 'small muted', style: { padding: '8px 0' } }, 'Nenhum aumento acima de 10% nas últimas compras.')])));
 }

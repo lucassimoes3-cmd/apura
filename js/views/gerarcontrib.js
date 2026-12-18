@@ -181,10 +181,10 @@ export async function telaGerarContrib({ S, cabecalho, voltar }) {
     const contrib = { excluirIcms: W.excluirIcms, fretes: W.fretes, cst: W.cst, credito: W.credito, depreciacao: W.depreciacao, contas: W.contas,
       porEstab: Object.fromEntries(Object.entries(W.porEstab).map(([k, q]) => [k, { locCnpj: so(q.locCnpj), locNome: q.locNome || '', energiaCnpj: so(q.energiaCnpj), energiaNome: q.energiaNome || '' }])) };
     S.store.salvarEmpresa({ id: emp.id, perfil_fiscal: { ...(emp.perfil_fiscal || {}), contrib } }).then(() => { emp.perfil_fiscal = { ...(emp.perfil_fiscal || {}), contrib }; }).catch(() => {});
-    S.store.registrar(emp.id, 'piscofins', 'EFD-Contribuições gerada do SPED Fiscal', { texto: `${compLonga(W.comp)} · ${W.estabs.length} estabelecimento(s) · PIS ${brl(a.pis.dev)} · COFINS ${brl(a.cof.dev)}` }).catch(() => {});
+    S.store.registrar(emp.id, 'piscofins', 'EFD-Contribuições gerada do SPED Fiscal', { texto: `${compLonga(W.comp)} · ${W.estabs.length} ${W.estabs.length === 1 ? 'estabelecimento' : 'estabelecimentos'} · PIS ${brl(a.pis.dev)} · COFINS ${brl(a.cof.dev)}` }).catch(() => {});
     const linha = (rot, v, cl) => h('tr', { class: cl || '' }, h('td', null, rot), h('td', { class: 'r' }, brl(v)));
     res.replaceChildren(h('div', { class: 'card gcsec', id: 'gc-pronto' },
-      h('div', { class: 'gch' }, h('span', { class: 'gcn ok' }, '✓'), h('div', null, h('b', null, 'EFD-Contribuições pronta'), h('small', null, `${compLonga(W.comp)} · ${r.estabs} estabelecimento(s) · ${W.regime === 'real' ? 'não cumulativo' : 'cumulativo'}`))),
+      h('div', { class: 'gch' }, h('span', { class: 'gcn ok' }, '✓'), h('div', null, h('b', null, 'EFD-Contribuições pronta'), h('small', null, `${compLonga(W.comp)} · ${r.estabs} ${r.estabs === 1 ? 'estabelecimento' : 'estabelecimentos'} · ${W.regime === 'real' ? 'não cumulativo' : 'cumulativo'}`))),
       h('div', { class: 'pckpis' },
         h('div', { class: 'card kpi2 big' }, h('small', null, `PIS a recolher · ${W.regime === 'real' ? '6912' : '8109'}`), h('strong', { class: 'num', id: 'gc-pis' }, brl(a.pis.dev))),
         h('div', { class: 'card kpi2 big' }, h('small', null, `COFINS a recolher · ${W.regime === 'real' ? '5856' : '2172'}`), h('strong', { class: 'num', id: 'gc-cof' }, brl(a.cof.dev)))),

@@ -35,7 +35,8 @@ export async function landingModulo({ alerta, S, modulo, titulo, sub, cabecalho,
   const lista = [...porComp.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   const serie = lista.slice(0, 6).reverse().map(([, r]) => r.resultado?.demo?.kpis?.find((k) => k.destaque)?.valor);
   const atual = porComp.get(S.comp);
-  const acoes = [sempreNovo ? h('button', { class: 'btn primary sm', onclick: novo }, rotuloNovo || '+ Novo') : h('button', { class: 'btn primary sm', onclick: () => (atual ? abrir(atual, { continuar: true }) : novo()) }, atual ? (atual.status === 'concluida' ? 'Abrir ' + compLabel(S.comp) : 'Continuar ' + compLabel(S.comp)) : '+ ' + compLabel(S.comp)), ...acoesExtra];
+  // um botão só para cada coisa: sem competência começada, quem começa é o cartão "Começar" (o topo não repete)
+  const acoes = [sempreNovo ? h('button', { class: 'btn primary sm', onclick: novo }, rotuloNovo || '+ Novo') : atual ? h('button', { class: 'btn primary sm', onclick: () => abrir(atual, { continuar: true }) }, atual.status === 'concluida' ? 'Abrir ' + compLabel(S.comp) : 'Continuar ' + compLabel(S.comp)) : null, ...acoesExtra];
   const cards = lista.map(([c, r], i) => {
     const d = r.resultado?.demo || {}; const k = (d.kpis || []).slice(0, 2);
     const ok = r.status === 'concluida';
@@ -44,7 +45,7 @@ export async function landingModulo({ alerta, S, modulo, titulo, sub, cabecalho,
       ...k.map((x) => h('div', { class: 'mck' }, h('small', null, x.rotulo), h('strong', null, fmt(x.valor, x.tipo)))),
       h('div', { class: 'mcf' }, h('small', null, r.atualizado_em ? 'Atualizado ' + fmtDataHora(r.atualizado_em) : ''), i === 0 ? mini(serie) : null));
   });
-  const novoCard = atual && !sempreNovo ? null : h('button', { class: 'mcard novo', type: 'button', onclick: novo }, h('span', { class: 'mplus' }, '+'), h('b', null, rotuloNovo || ('Começar ' + compLonga(S.comp))), h('small', null, sub || ''));
+  const novoCard = atual && !sempreNovo ? null : h('button', { class: 'mcard novo', type: 'button', onclick: novo }, h('span', { class: 'mplus' }, '+'), h('b', null, rotuloNovo || ('Começar ' + compLonga(S.comp))), h('small', null, 'Nova competência'));
   return h('div', { class: 'vin' }, cabecalho(titulo, sub, acoes),
     lista.length || novoCard || cardsExtra.length ? h('div', { class: 'mgrid' }, ...(novoCard ? [novoCard] : []), ...cardsExtra, ...cards) : null,
     !lista.length ? h('div', { class: 'vazio2' }, icon('doc', 28), h('b', null, vazio || 'Nada feito ainda neste módulo.'), h('p', null, 'Quando você terminar uma competência, ela aparece aqui como um demonstrativo.')) : null);

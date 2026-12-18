@@ -69,7 +69,7 @@ export async function viewContrib({ S, cabecalho }) {
       icon('upload', 28), h('b', null, 'Solte aqui o TXT da EFD-Contribuições'), h('span', null, 'Junto, se tiver: o SPED Fiscal do mês (ICMS a excluir da base) e os XMLs das notas de saída (NFC-e/NF-e) ou um .zip — com eles o apura. separa bebidas frias, monofásicos e a taxa de serviço item a item, e deixa o arquivo pronto.'), inp);
     const sg = segmento(seg);
     return h('div', { class: 'vin' }, cabecalho('SPED Contribuições', `${compLonga(S.comp)} · ${sg ? sg.nome : 'segmento não informado'} · confere, propõe e você decide`), drop, st,
-      !emp.perfil_fiscal?.segmento ? h('div', { class: 'msg warn slim', style: { marginTop: '14px' } }, 'Informe o segmento da empresa no Perfil da empresa para o apura aplicar as regras certas do manual.') : null);
+      !emp.perfil_fiscal?.segmento ? h('div', { class: 'msg warn slim', style: { marginTop: '14px' } }, 'Informe o segmento da empresa em Cadastro › Perfil da empresa para o apura aplicar as regras certas do manual.') : null);
   }
 
   async function carregar(bytes, nome, { reg, P: P0, xmls = [], fiscalBytes = null, fiscal: fiscal0 = null, xml: xml0 = null, gerado = false } = {}) {

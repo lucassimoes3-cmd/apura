@@ -40,7 +40,7 @@ const saudacao = () => { const hr = new Date().getHours(); return hr < 12 ? 'Bom
  * animar: 'abertura' (logo depois do login: abertura coreografada), 'direto' (F5: entra sem animação)
  * ou false (voltando de um departamento: a entrada suave de sempre).
  */
-export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, fixo, aoFixar, animar = false }) {
+export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, animar = false }) {
   const abertura = animar === 'abertura' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sits = [];
   const cartoes = Object.entries(DEPTOS).map(([k, d], i) => {
@@ -73,14 +73,12 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   const palavra = (w, wi) => { const s = h('span', { class: 'hw' }, w); s.style.setProperty('--w', wi); return s; };
   const titulo = abertura ? h('h1', null, ...palavras.flatMap((w, wi) => [wi ? ' ' : null, palavra(w, wi)]).filter(Boolean)) : h('h1', null, frase);
   cartoes.forEach((c, i) => c.style.setProperty('--i', i));
-  const chk = h('input', { type: 'checkbox', checked: !!fixo, onchange: (e) => aoFixar(e.target.checked) });
   const home = h('div', { id: 'home', class: abertura ? 'intro' : animar ? 'direto' : '' },
     h('div', { class: 'htop' }, h('div', { class: 'hbrand' }, logo), menuConta),
     h('div', { class: 'hcorpo' },
       titulo,
       h('p', { class: 'hsub' }, 'Escolha um departamento para começar.'),
-      h('div', { class: 'dgrid' }, ...cartoes),
-      h('label', { class: 'hfix' }, chk, 'Abrir sempre no último departamento usado')));
+      h('div', { class: 'dgrid' }, ...cartoes)));
   root.replaceChildren(home);
   if (!abertura) { pedirResumos(); return; }
   // abertura: uma animação só (≈1,2 s), que começa depois da fonte e do layout prontos.

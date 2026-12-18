@@ -201,7 +201,7 @@ export async function viewNfse({ S, abrir: abrirEmp, cabecalho }) {
           ...(R.iss.length ? R.iss.map((i) => lin(i.mun || '—', i.v)) : [h('div', { class: 'small muted' }, 'Nenhum.')])),
         F.aba === 'tomada' ? h('div', null, h('div', { class: 'lbl' }, 'Federais'),
           lin('DARF 5952 · PIS/COFINS/CSLL', R.csrf, 'vence ' + venc), lin('DARF 1708 · IRRF', R.irrf, 'vence ' + venc), lin('INSS retido', R.inss, 'pela DCTFWeb (EFD-Reinf R-2010)'),
-          h('div', { class: 'small muted', style: { marginTop: '4px' } }, emp.iss_dia ? `ISS retido vence no dia ${emp.iss_dia} do mês seguinte (Perfil da empresa).` : 'Informe o dia de vencimento do ISS retido no Perfil da empresa.'),
+          h('div', { class: 'small muted', style: { marginTop: '4px' } }, emp.iss_dia ? `ISS retido vence no dia ${emp.iss_dia} do mês seguinte (Cadastro › Perfil da empresa).` : 'Informe o dia de vencimento do ISS retido no Perfil da empresa.'),
           h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'Retenções de até R$ 10,00 ficam fora do DARF (dispensadas).'))
           : h('div', null, h('div', { class: 'lbl' }, 'Retenções sofridas (para compensar)'), lin('PIS/COFINS/CSLL', R.csrf), lin('IRRF', R.irrf), lin('INSS', R.inss))));
   }
