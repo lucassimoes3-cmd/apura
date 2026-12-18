@@ -1802,3 +1802,5 @@ input.input:focus-visible, select.input:focus-visible, textarea.input:focus-visi
 /* 1.23.1: setas dos grupos da barra lateral sempre na mesma coluna, à direita (nome longo não empurra a seta) */
 #app .side .nav a.grp { padding-right: 30px; }
 #app .side .nav a.grp .seta { position: absolute; right: 10px; top: 50%; width: 12px; height: 12px; margin: -6px 0 0; align-items: center; justify-content: center; }
+/* 1.23.1: a linha inteira do prazo de outro mês leva até ele, não só o nome */
+.atr.lista li.vai { cursor: pointer; } .atr.lista li.vai:hover a { text-decoration: underline; }

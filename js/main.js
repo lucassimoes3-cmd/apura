@@ -1290,7 +1290,7 @@ function faixaOutros(D, emp) {
   const l = D.outros.filter((it) => !emp || it.emp?.id === emp.id);
   if (!l.length) return null;
   return h('div', { class: 'atr lista' }, icon('alerta', 16), h('div', { style: { flex: 1 } }, h('b', null, `${l.length} prazo${l.length > 1 ? 's' : ''} de outro mês`),
-    h('ul', null, ...l.slice(0, 3).map((it) => h('li', null, h('a', { onclick: () => irItem(it) }, it.titulo), ` · ${compLabel(it.comp)}${emp ? '' : ' · ' + nomeCurto(it.emp)} · ${it.dias < 0 ? 'venceu' : 'vence'} ${fmtData(it.venc).slice(0, 5)}`)),
+    h('ul', null, ...l.slice(0, 3).map((it) => h('li', { class: 'vai', title: 'Ir até o prazo nas Pendências', onclick: () => irItem(it) }, h('a', null, it.titulo), ` · ${compLabel(it.comp)}${emp ? '' : ' · ' + nomeCurto(it.emp)} · ${it.dias < 0 ? 'venceu' : 'vence'} ${fmtData(it.venc).slice(0, 5)}`)),
       l.length > 3 ? h('li', { class: 'muted' }, `e mais ${l.length - 3}`) : null)));
 }
 
