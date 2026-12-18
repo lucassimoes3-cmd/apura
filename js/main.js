@@ -1298,7 +1298,7 @@ function mostrar(c, chave, el) {
   else { c.classList.add('assentado'); c.scrollTop = top; }
 }
 let tAssentar = 0;
-function irPara(k) { if (k === 'cadastro') k = S.ultCad || 'config'; if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; if (CAD.includes(k)) S.ultCad = k; const at = navAtivoEmp(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaView(); }
+function irPara(k) { if (k === 'cadastro') k = S.ultCad || 'config'; if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; if (CAD.includes(k)) S.ultCad = k; const at = navAtivoEmp(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); const g = document.getElementById('nav-' + at)?.closest('.navgrp'); if (g && !g.classList.contains('aberto')) g.querySelector('.navsec.tg')?.click(); desenhaView(); }
 async function desenhaView() {
   const c = document.getElementById('content'); if (!c) return;
   crumb(h('a', { onclick: () => abrirEscritorio('empresas') }, 'Empresas'), nomeCurto(S.empresa), ...(CAD.includes(S.view) ? ['Cadastro'] : []), VIEWS[S.view].nome);
