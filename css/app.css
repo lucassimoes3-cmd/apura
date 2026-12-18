@@ -1823,3 +1823,4 @@ input.input:focus-visible, select.input:focus-visible, textarea.input:focus-visi
 .cfent td { vertical-align: middle; } .cfent .seg { white-space: nowrap; }
 .cfent .seg button { padding: 5px 10px; font-size: 12.5px; }
 .cffora { margin-top: 14px; }
+.op .vv2 { white-space: nowrap; padding-left: 12px; }
