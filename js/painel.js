@@ -54,6 +54,8 @@ export function ocorrencias(atividades, empresas, comps, feitas) {
       if (a.criado_em && venc < String(a.criado_em).slice(0, 10) && !feitas.some((x) => x.atividade_id === a.id && x.competencia.slice(0, 7) === comp)) continue;
       for (const e of emps) {
         const f = feitas.find((x) => x.atividade_id === a.id && (x.empresa_id || null) === (e?.id || null) && x.competencia.slice(0, 7) === comp);
+        // nem antes do cadastro da empresa: empresa nova não herda atrasos de meses em que ainda não estava no apura. (o que já foi feito continua)
+        if (!f && e?.criado_em && venc < String(e.criado_em).slice(0, 10)) continue;
         out.push({ tipo: 'atividade', id: `a|${a.id}|${e?.id || ''}|${comp}`, a, emp: e, comp, venc, feita: f || null });
       }
     }

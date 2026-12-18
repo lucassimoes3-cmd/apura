@@ -1796,7 +1796,7 @@ input.input:focus-visible, select.input:focus-visible, textarea.input:focus-visi
 
 
 /* pendência aberta pelo aviso: a linha pisca de leve para achar o Concluir */
-#content .pit.foco { animation: pitFoco 2s var(--suave, ease); }
+#content .pit.foco, #content .aitem.foco { animation: pitFoco 2s var(--suave, ease); }
 @keyframes pitFoco { 0%, 60% { background: color-mix(in srgb, var(--amber, #f2b01e) 22%, #fff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber, #f2b01e) 55%, transparent); } 100% { background: transparent; box-shadow: none; } }
 
 /* 1.23.1: setas dos grupos da barra lateral sempre na mesma coluna, à direita (nome longo não empurra a seta) */

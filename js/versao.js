@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.23.1';
+export const VERSAO = '1.23.2';
 export const NOVIDADES = [
+  { versao: '1.23.2', data: '2026-12-18', itens: [
+    'Faixa "Mais urgente" também dentro de cada empresa, com os prazos só daquela empresa; o botão "Ir até o prazo" leva até a linha dele',
+    'Empresa nova não mostra mais prazos de atividades de antes do cadastro dela (o que já foi marcado como feito continua)',
+    'Atividade de outro mês no aviso ou na faixa abre a competência dela, em vez de não fazer nada',
+  ] },
   { versao: '1.23.1', data: '2026-12-18', itens: [
     'Barra lateral volta a ser a da 1.22.0: Módulos com os grupos Declarações Fiscais, ICMS e PIS e COFINS que abrem ao clicar, NFS-e e Auditoria; Controladoria com Custos e Resultado; Ferramentas rápidas com os grupos Declarações e NFS-e',
     'Setas dos grupos da barra lateral alinhadas na mesma coluna',

@@ -778,12 +778,14 @@ async function irItem(it) {
   if (it.acao === 'funcionarios') { await abrirEmpresa(it.emp.id, 'funcionarios'); return; }
   if (it.acao === 'convencoes') { await abrirEmpresa(it.emp.id, 'convencoes'); return; }
   if (it.acao === 'captura') { abrirEscritorio('captura'); return; }
+  // atividade de outro mês: abre o Resumo naquela competência, onde fica a linha dela em Atividades
+  if (it.acao === 'atividade' && it.comp && it.comp !== S.comp) { S.comp = it.comp; await abrirEmpresa(it.emp.id, 'resumo'); focarPendencia(it.id); return; }
   // prazo sem tela própria (obrigação, guia, aviso): abre o Resumo da empresa e leva até a linha dele nas Pendências, onde fica o Concluir
   if (!(S.empresa?.id === it.emp.id && S.view === 'resumo')) await abrirEmpresa(it.emp.id, 'resumo');
   focarPendencia(it.id);
 }
 function focarPendencia(id, tentativas = 20) {
-  const el = [...document.querySelectorAll('#content .pit[data-pid]')].find((x) => x.dataset.pid === String(id));
+  const el = [...document.querySelectorAll('#content .pit[data-pid], #content .aitem[data-pid]')].find((x) => x.dataset.pid === String(id));
   if (!el) { if (tentativas > 0) setTimeout(() => focarPendencia(id, tentativas - 1), 100); return; }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.classList.remove('foco'); void el.offsetWidth; el.classList.add('foco');
@@ -916,14 +918,15 @@ function fechamentoMes(D) {
   return box;
 }
 // faixa do topo: um item por vez, do mais urgente ao menos urgente, trocando sozinho
-function carrossel(D) {
-  const l = D.pend.filter((it) => !it.aguardando).slice(0, 8);
+// emp: dentro da empresa, a faixa mostra só os prazos dela e o botão leva até o prazo na tela
+function carrossel(D, emp) {
+  const l = D.pend.filter((it) => !it.aguardando && (!emp || it.emp?.id === emp.id)).slice(0, 8);
   const fech = D.emps.map((e) => fechamentoDe(e, D.res, D)).filter((f) => f.completo || f.travada).length;
   const box = h('div', { class: 'car', id: 'carrossel' });
   if (!l.length) {
     box.classList.add('verde');
     box.append(h('div', { class: 'k' }, `${compLonga(S.comp).toUpperCase()} · TUDO EM DIA`), h('h2', null, 'Nenhuma pendência urgente ✓'),
-      h('p', null, S.depto !== 'fiscal' ? `${D.emps.length} empresa${D.emps.length === 1 ? '' : 's'} em ${DEPTOS[S.depto].nome}.` : `${fech} de ${D.emps.length} empresa${D.emps.length === 1 ? '' : 's'} com o mês fechado.`), h('div', { class: 'deco' }));
+      h('p', null, emp ? 'Nenhum prazo em aberto para esta empresa.' : S.depto !== 'fiscal' ? `${D.emps.length} empresa${D.emps.length === 1 ? '' : 's'} em ${DEPTOS[S.depto].nome}.` : `${fech} de ${D.emps.length} empresa${D.emps.length === 1 ? '' : 's'} com o mês fechado.`), h('div', { class: 'deco' }));
     return box;
   }
   let i = 0, t = null, pausa = false;
@@ -938,9 +941,9 @@ function carrossel(D) {
     const tag = u.k === 'atrasada' ? `ATRASADA · ${-it.dias} DIA${it.dias === -1 ? '' : 'S'}` : u.k === 'hoje' ? 'VENCE HOJE' : it.venc ? `VENCE EM ${it.dias} DIA${it.dias === 1 ? '' : 'S'}` : 'A FAZER';
     const big = it.venc ? (it.dias < 0 ? `${it.dias}d` : it.dias === 0 ? 'hoje' : `${it.dias}d`) : '';
     slide.replaceChildren(h('div', { class: 'big' }, big), h('div', { class: 'k' }, i === 0 ? '⚑ MAIS URGENTE' : `PRÓXIMA · ${i + 1}`, h('span', { class: 'tg' }, tag)),
-      h('h2', null, it.titulo), h('p', null, [nomeCurto(it.emp), it.venc ? `vence ${fmtData(it.venc)}` : '', it.valor ? fmtMoeda(it.valor) : '', it.tipo === 'atividade' ? (it.a.repete === 'unica' ? 'atividade' : 'atividade mensal') : ''].filter(Boolean).join('  ·  ')),
+      h('h2', null, it.titulo), h('p', null, [emp ? '' : nomeCurto(it.emp), it.venc ? `vence ${fmtData(it.venc)}` : '', it.valor ? fmtMoeda(it.valor) : '', it.tipo === 'atividade' ? (it.a.repete === 'unica' ? 'atividade' : 'atividade mensal') : ''].filter(Boolean).join('  ·  ')),
       h('div', { class: 'bts' }, it.tipo === 'atividade' ? h('button', { class: 'bt so-pc', onclick: () => concluirItem(it) }, '✓ Concluir') : null,
-        h('button', { class: it.tipo === 'atividade' ? 'bt o' : 'bt', onclick: () => irItem(it) }, it.acao === 'fatura' ? 'Abrir fatura' : it.emp ? 'Abrir empresa' : 'Ver atividades')));
+        h('button', { class: it.tipo === 'atividade' ? 'bt o' : 'bt', onclick: () => irItem(it) }, it.acao === 'fatura' ? 'Abrir fatura' : emp ? 'Ir até o prazo' : it.emp ? 'Abrir empresa' : 'Ver atividades')));
     slide.classList.remove('entra'); void slide.offsetWidth; slide.classList.add('entra');
     [...pg.children].forEach((x, k) => x.classList.toggle('on', k === i));
     cnt.textContent = l.length > 1 ? `${i + 1} de ${l.length}` : '';
@@ -1416,6 +1419,7 @@ async function viewResumo(D) {
     soServicos(e) ? h('button', { class: 'btn primary', onclick: () => irPara('nfse') }, 'Abrir NFS-e') : h('button', { class: 'btn primary', onclick: () => irPara('fronteira') }, 'Abrir Fronteira')];
   return h('div', null,
     cabecalho(nomeCurto(e), [ehMatriz(e) ? 'Matriz' : 'Filial', 'CNPJ ' + fmtCNPJ(e.cnpj), e.uf, rotulosTipo(e.tipos).join(', '), e.regime].filter(Boolean).join(' · '), acoes),
+    carrossel(D, e),
     faixaOutros(D, e),
     h('div', { class: 'ent' },
       val('A contestar · Fronteira', contestar > 0.005 ? fmtMoeda(contestar) : '—', nCont.length ? `${nCont.length} guia${nCont.length > 1 ? 's' : ''}${prazo ? ' · prazo ' + fmtData(prazo).slice(0, 5) : ''}` : 'Nada a contestar', contestar > 0.005 ? 'amber' : ''),
@@ -1427,7 +1431,7 @@ async function viewResumo(D) {
     h('div', { class: 'two r' },
       h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Pendências')), ...(meus.length ? meus.map((it) => listaItem(it, false)) : [h('div', { class: 'allok', style: { padding: '24px' } }, h('div', { class: 'big' }, '✓'), 'Nada pendente para este CNPJ.')])),
       h('div', { class: 'card' }, h('div', { class: 'ch2' }, h('h3', null, 'Atividades'), h('a', { class: 'so-pc', onclick: () => editarAtividade(null, e.id) }, '+ Adicionar')),
-        ...(ocsEmp.length ? ocsEmp.map((o) => h('div', { class: 'aitem mini' + (o.feita ? ' done' : '') }, h('button', { class: 'ck' + (o.feita ? ' ok' : ''), onclick: () => concluirItem(o) }, o.feita ? '✓' : ''),
+        ...(ocsEmp.length ? ocsEmp.map((o) => h('div', { class: 'aitem mini' + (o.feita ? ' done' : ''), 'data-pid': o.id }, h('button', { class: 'ck' + (o.feita ? ' ok' : ''), onclick: () => concluirItem(o) }, o.feita ? '✓' : ''),
           h('div', { class: 'ad' }, h('b', null, o.a.titulo), h('small', null, `vence ${fmtData(o.venc)}${o.feita?.feito_nome ? ' · feita por ' + o.feita.feito_nome : ''}${o.feita?.comentario ? ' · ' + o.feita.comentario : ''}`)), h('span', { class: 'pill ' + (o.feita ? 'green' : o.u.cor) }, o.feita ? 'Concluída' : o.u.nome))) : [h('div', { class: 'small muted', style: { padding: '10px 0' } }, 'Nenhuma atividade para este CNPJ nesta competência.')]))));
 }
 // compartilhar a empresa (dono) ou ver/sair (convidado)
