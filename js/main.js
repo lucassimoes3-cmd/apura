@@ -26,6 +26,7 @@ import { VERSAO } from './versao.js';
 import { iniciarMovimento, entrada, esqueleto } from './movimento.js';
 import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './views/compras.js';
 import { viewBiblioteca } from './views/biblioteca.js';
+import { viewArquivoNotas } from './views/arquivoNotas.js';
 import { obrigacoesDe, REGRAS, ehFilial } from './fiscal/biblioteca.js';
 import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
 import { viewCaptura, cartaoCapturaEmpresa } from './views/captura.js';
@@ -513,7 +514,7 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração folha' },
-  cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' },
+  cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Arquivo de notas' },
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
@@ -588,7 +589,7 @@ function casca(modo) {
     topo = [volta, card];
     navs = S.depto === 'compras'
       ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
-        h('div', { class: 'navsec txt' }, 'Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
+        h('div', { class: 'navsec txt' }, 'Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda', 'arquivo'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Custos'), h('nav', { class: 'nav' }, ...['custo'].map((k) => { const a = item(k, VIEWS[k], S.view === k, () => irPara(k)); a.classList.add('breve'); a.title = VIEWS[k].nome + ' · em construção'; return a; })),
         h('div', { class: 'navsec txt' }, 'Resultado'), h('nav', { class: 'nav' }, ...['margem', 'equilibrio', 'dre'].map((k) => { const a = item(k, VIEWS[k], S.view === k, () => irPara(k)); a.classList.add('breve'); a.title = VIEWS[k].nome + ' · em construção'; return a; }))]
       : S.depto === 'dp'
@@ -853,21 +854,19 @@ function fechamentoMes(D) {
   const box = h('div', { class: 'card fmes' });
   const fs = D.emps.map((e) => ({ e, f: fechamentoDe(e, D.res, D), sit: situacaoEmpresa(e, D) }));
   const ok = fs.filter((x) => x.f.completo || x.f.travada).length; const tot = fs.length;
-  const falta = fs.filter((x) => !(x.f.completo || x.f.travada)).sort((a, b) => (b.sit[1] === 'red') - (a.sit[1] === 'red') || a.f.itens.filter((i) => i.ok).length - b.f.itens.filter((i) => i.ok).length || a.e.razao.localeCompare(b.e.razao));
-  const pct = tot ? Math.round((ok / tot) * 100) : 0;
+  // “Empresas com pendências” usa a mesma regra da aba “Com pendência” do menu Empresas, para o número bater com a lista
+  const pend = fs.filter((x) => ['red', 'amber', 'blue'].includes(x.sit[1]));
+  const atr = pend.filter((x) => x.sit[1] === 'red').length;
   const mes = compLonga(S.comp).split('/')[0];
-  box.append(h('div', { class: 'ch2' }, h('h3', null, `Fechamento de ${mes.toLowerCase()}`), h('a', { onclick: () => irEsc('empresas') }, 'Ver empresas')),
-    h('div', { class: 'fmbar' }, h('div', { class: 'fmnum' }, h('b', { class: 'num' }, `${ok} de ${tot}`), h('small', null, tot ? `empresa${tot === 1 ? '' : 's'} com o mês fechado` : 'Nenhuma empresa neste escritório ainda')), h('div', { class: 'fmpro' }, h('i', { style: { width: pct + '%' } }))));
-  if (tot) {
-    box.append(h('div', { class: 'fmsub' }, falta.length ? `Faltam ${falta.length}` : 'Todas fechadas ✓'));
-    for (const x of falta.slice(0, 6)) {
-      const faltam = x.f.itens.filter((i) => !i.ok).map((i) => i.nome);
-      box.append(h('div', { class: 'fmrow', tabindex: '0', role: 'button', onclick: () => abrirEmpresa(x.e.id), onkeydown: (ev) => { if (ev.key === 'Enter') abrirEmpresa(x.e.id); } },
-        h('div', { class: 'mm' }, iniciais(x.e.razao)), h('div', { class: 'cn' }, h('b', { class: 'pn' }, nomeCurto(x.e)), h('small', { class: 'pn' }, faltam.length ? 'Falta: ' + faltam.join(', ') : 'Falta concluir')),
-        h('span', { class: 'pill ' + x.sit[1] }, x.sit[0])));
-    }
-    if (falta.length > 6) box.append(h('a', { class: 'mais', onclick: () => irEsc('empresas') }, `Ver as outras ${falta.length - 6}`));
-  }
+  const abrir = (aba) => { lembrar('abaCart', aba); irEsc('empresas'); };
+  const item = (id, ic, cor, titulo, num, sub, aba) => h('div', { class: 'fmbig', id, tabindex: '0', role: 'button', onclick: () => abrir(aba), onkeydown: (ev) => { if (ev.key === 'Enter') abrir(aba); } },
+    h('div', { class: 'fmic ' + cor }, icon(ic, 18)), h('div', { class: 'cn' }, h('b', null, titulo), h('small', null, sub)), h('strong', { class: 'num' }, String(num)), h('span', { class: 'fmseta' }, '›'));
+  box.append(h('div', { class: 'ch2' }, h('h3', null, `Fechamento de ${mes.toLowerCase()}`)));
+  if (!tot) box.append(h('div', { class: 'small muted', style: { padding: '14px 4px' } }, 'Nenhuma empresa neste escritório ainda.'));
+  else box.append(
+    item('fm-todas', 'conf', 'blue', 'Todas as empresas', tot, ok === tot ? 'Todas com o mês fechado ✓' : `${ok} com o mês fechado`, 'todas'),
+    item('fm-pend', pend.length ? 'alerta' : 'tarefa', pend.length ? (atr ? 'red' : 'amber') : 'green', 'Empresas com pendências', pend.length,
+      !pend.length ? 'Nenhuma pendência ✓' : atr ? `${atr} com obrigação atrasada` : 'Nenhuma atrasada', 'pend'));
   if (S.depto === 'fiscal') {
     const hoje = new Date(); const venc = (D.certs || []).map((c) => ({ c, e: D.emps.find((e) => e.id === c.empresa_id), d: Math.ceil((new Date(c.validade + 'T23:59:59') - hoje) / 864e5) })).filter((x) => x.e && x.d <= 30).sort((a, b) => a.d - b.d);
     if (venc.length) {
@@ -1285,13 +1284,13 @@ async function desenhaView() {
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
-    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), arquivo: () => viewArquivoNotas({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
     let el = VIEWS[S.view]?.construcao ? telaConstrucao(S.view) : await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     const avn = avisoNivel(S.empresa.meuEscritorio); if (avn) el = h('div', null, avn, el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
-    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
+    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config', 'arquivo'].includes(S.view)) { const sc = seletorComp(desenhaView); sc.id = 'topcomp'; document.querySelector('#app .topbar .srch')?.before(sc); }
   } catch (err) { ultimaTela = ''; clear(c).appendChild(h('div', { class: 'msg err' }, err.message)); }
 }
 // Controladoria: módulos em construção (Custos e Resultado)

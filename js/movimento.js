@@ -47,7 +47,7 @@ function contar(n) {
   const t0 = performance.now(); const dur = 520;
   const passo = (t) => {
     if (!n.isConnected) return;
-    const p = Math.min(1, (t - t0) / dur); const e = 1 - Math.pow(1 - p, 3);
+    const p = Math.max(0, Math.min(1, (t - t0) / dur)); const e = 1 - Math.pow(1 - p, 3);
     n.textContent = p < 1 ? fmt(alvo * e) : txt;
     if (p < 1) requestAnimationFrame(passo);
   };

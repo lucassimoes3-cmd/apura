@@ -27,6 +27,7 @@ const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(Stri
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
+const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Arquivo de notas.';
 const msgSql = (e) => String(e?.message || e || '').replace(/^.*?ERROR:\s*/, '');
 
 // ============================ SUPABASE ============================
@@ -433,6 +434,26 @@ export class SupabaseStore {
   async protegerSalarios(esc, ligar) { return this._rpc('apura_proteger_salarios', { esc, ligar: !!ligar }); }
   async meusPoderes(esc) { if (!esc) return null; const { data, error } = await this.sb.rpc('apura_meus_poderes', { esc }); return error ? null : data; }
   // ---- 1.21: convenção coletiva (DP)
+  // ---- Arquivo de notas (Controladoria)
+  async notasArquivo(empresaId, { ini = null, fim = null, busca = '' } = {}) {
+    let q = this.sb.from('notas_arquivo').select('*').eq('empresa_id', empresaId).is('excluida_em', null);
+    if (ini) q = q.gte('entrada_em', ini); if (fim) q = q.lt('entrada_em', fim);
+    const b = String(busca || '').replace(/[%_,()*]/g, '').trim();
+    if (b) q = /^\d+$/.test(b) ? q.ilike('numero', '%' + b.replace(/^0+/, '') + '%') : q.ilike('fornecedor', '%' + b + '%');
+    const { data, error } = await q.order('entrada_em', { ascending: false }).limit(2000);
+    if (error) throw new Error(semTabela(error) ? PRECISA_V19 : erroAmigavel(error)); return data;
+  }
+  async fornecedoresArquivo(empresaId) {
+    const { data, error } = await this.sb.from('notas_arquivo').select('fornecedor').eq('empresa_id', empresaId).is('excluida_em', null).order('entrada_em', { ascending: false }).limit(5000);
+    if (error) return []; const m = new Map(); for (const r of data) if (r.fornecedor) m.set(r.fornecedor, (m.get(r.fornecedor) || 0) + 1);
+    return [...m].map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n);
+  }
+  async salvarNotaArquivo(x) {
+    const { id, criado_por, alterado_por, alterado_em, entrada_em, ...r } = x; void criado_por; void alterado_por; void alterado_em;
+    const res = id ? await this.sb.from('notas_arquivo').update(r).eq('id', id).select().single() : await this.sb.from('notas_arquivo').insert({ ...r, ...(entrada_em ? { entrada_em } : {}) }).select().single();
+    if (res.error && semTabela(res.error)) throw new Error(PRECISA_V19); return ok(res);
+  }
+  async excluirNotaArquivo(id, nome = '') { ok(await this.sb.from('notas_arquivo').update({ excluida_em: new Date().toISOString(), excluida_nome: nome || '' }).eq('id', id)); }
   async sindicatos(empresaId) { const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').eq('empresa_id', empresaId).order('nome'); if (error) { if (semTabela(error)) throw new Error(PRECISA_V18); throw new Error(erroAmigavel(error)); } return data; }
   async sindicatosDe(ids) { const l = [].concat(ids); if (!l.length) return []; const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').in('empresa_id', l); return error ? [] : data; }
   async salvarSindicato(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes_sindicatos').update(r).eq('id', id).select().single() : await this.sb.from('convencoes_sindicatos').insert(r).select().single()); }
@@ -594,6 +615,35 @@ export class DemoStore {
     const niv = (dep) => { const d = s.deptos[dep]; if (dono && !d?.responsavel) return 'editar'; if (d?.responsavel === 'demo') return 'editar'; return s.acessos[`demo:${dep}`]?.nivel || 'editar'; };
     return { dono, compartilhado: s.membros.length > 0, pode_gerar_codigo_empresa: dono, pode_convidar: dono, deptos, niveis: { fiscal: niv('fiscal'), compras: niv('compras'), dp: niv('dp') }, ver_salarios: true };
   }
+  // ---- Arquivo de notas: no modo demonstração vem com notas de exemplo (fornecedores inventados)
+  _arqSeed(eid) {
+    this.db.notasArquivo ||= []; this.db._arqSeeded ||= new Set();
+    if (this.db._arqSeeded.has(eid)) return; this.db._arqSeeded.add(eid);
+    const forn = ['Distribuidora Aurora Ltda', 'Atacado Boa Vista', 'Embalagens Sol Nascente', 'Laticínios Serra Azul', 'Transportes Rio Claro', 'Papelaria Ponto Certo'];
+    const hoje = new Date(); let k = 0;
+    for (let d = 0; d < 40; d++) {
+      const dia = new Date(hoje); dia.setDate(hoje.getDate() - d); if (dia.getDay() === 0) continue;
+      const qt = d === 0 ? 3 : (d * 7) % 3 + 1;
+      for (let j = 0; j < qt; j++) {
+        k++; const ent = new Date(dia); ent.setHours(8 + ((k * 3) % 9), (k * 17) % 60, 0, 0); if (ent > hoje) ent.setTime(hoje.getTime() - k * 60000);
+        const em = new Date(ent); em.setDate(em.getDate() - 1 - (k % 6));
+        this.db.notasArquivo.push({ id: 'na-' + eid + '-' + k, empresa_id: eid, numero: String(41200 + k * 37 + (k % 5) * 1000), fornecedor: forn[(k * 5) % forn.length], emissao: em.toISOString().slice(0, 10), entrada_em: ent.toISOString(), criado_nome: k % 4 ? 'Lucas' : 'Ana', criado_em: ent.toISOString(), excluida_em: null });
+      }
+    }
+  }
+  async notasArquivo(eid, { ini = null, fim = null, busca = '' } = {}) {
+    this._arqSeed(eid);
+    const b = String(busca || '').trim().toLowerCase();
+    return this.db.notasArquivo.filter((x) => x.empresa_id === eid && !x.excluida_em && (!ini || x.entrada_em >= ini) && (!fim || x.entrada_em < fim)
+      && (!b || (/^\d+$/.test(b) ? x.numero.includes(b.replace(/^0+/, '')) : x.fornecedor.toLowerCase().includes(b)))).sort((a, c) => c.entrada_em.localeCompare(a.entrada_em));
+  }
+  async fornecedoresArquivo(eid) { this._arqSeed(eid); const m = new Map(); for (const r of this.db.notasArquivo) if (r.empresa_id === eid && !r.excluida_em && r.fornecedor) m.set(r.fornecedor, (m.get(r.fornecedor) || 0) + 1); return [...m].map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n); }
+  async salvarNotaArquivo(x) {
+    this.db.notasArquivo ||= [];
+    if (x.id) { const i = this.db.notasArquivo.findIndex((y) => y.id === x.id); this.db.notasArquivo[i] = { ...this.db.notasArquivo[i], ...x, alterado_em: new Date().toISOString() }; return this.db.notasArquivo[i]; }
+    const agora = new Date().toISOString(); const n = { ...x, id: 'na-' + Date.now() + Math.random().toString(36).slice(2, 6), entrada_em: x.entrada_em || agora, criado_em: agora, excluida_em: null }; this.db.notasArquivo.push(n); return n;
+  }
+  async excluirNotaArquivo(id, nome = '') { const r = (this.db.notasArquivo || []).find((y) => y.id === id); if (r) { r.excluida_em = new Date().toISOString(); r.excluida_nome = nome; } }
   async sindicatos(eid) { return (this.db.sindicatos ||= []).filter((x) => x.empresa_id === eid); }
   async sindicatosDe(ids) { return (this.db.sindicatos ||= []).filter((x) => ids.includes(x.empresa_id)); }
   async salvarSindicato(x) { this.db.sindicatos ||= []; if (x.id) { const i = this.db.sindicatos.findIndex((y) => y.id === x.id); this.db.sindicatos[i] = { ...this.db.sindicatos[i], ...x }; return this.db.sindicatos[i]; } if (this.db.sindicatos.some((y) => y.empresa_id === x.empresa_id && y.cnpj === x.cnpj)) throw new Error('Este sindicato já está cadastrado nesta empresa.'); const n = { status: 'novo', status_texto: '', achados: [], monitorar: true, ...x, id: 'sd-' + Date.now() + Math.random().toString(36).slice(2, 6), criado_em: new Date().toISOString() }; this.db.sindicatos.push(n); return n; }

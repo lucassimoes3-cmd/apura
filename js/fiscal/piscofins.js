@@ -296,9 +296,10 @@ export function calcular(P, { seguirPlanilha = true } = {}) {
 // ------------------------------------------------------------------ SPED Contribuições do Domínio (grande): lido em partes, sem guardar as linhas
 // devolve os estabelecimentos (0140) e, por estabelecimento: vendas (C100 saída válida: VL_DOC e VL_ICMS) e compras por CFOP (C170: valor, ICMS, IPI)
 export async function lerContribGrande(file, onProg = () => {}) {
-  const out = { ini: '', fim: '', nome: '', cnpj: '', estab: [], vendas: {}, compras: {}, linhas: 0, m200: null, m600: null };
+  const out = { ini: '', fim: '', nome: '', cnpj: '', estab: [], vendas: {}, compras: {}, energia: {}, linhas: 0, m200: null, m600: null };
   const n = (x) => (x ? Number(x.replace(',', '.')) : 0);
-  let est = null, doc = null, resto = '', lidos = 0;
+  let est = null, doc = null, resto = '', lidos = 0, estF = null, en = null;
+  const enE = {}; // energia por estabelecimento: C500 (modelo 06/66) com o C501 e F100 de natureza 04
   const dec2 = new TextDecoder('latin1');
   const proc = (l) => {
     if (l.charCodeAt(0) !== 124) return; out.linhas++;
@@ -312,7 +313,12 @@ export async function lerContribGrande(file, onProg = () => {}) {
       if (r[2] === '1' && ['00', '01'].includes(r[6])) { const v = (out.vendas[est] ||= { doc: 0, icms: 0, n: 0 }); v.doc += n(r[12]); v.icms += n(r[22]); v.n++; }
     } else if (t === 'C170' && doc && doc[2] === '0') {
       const cf = r[11]; const e = ((out.compras[est] ||= {})[cf] ||= { valor: 0, icms: 0, ipi: 0, n: 0 }); e.valor += n(r[7]) - n(r[8]); e.icms += n(r[15]); e.ipi += n(r[24]); e.n++;
-    } else if (t === 'M200') out.m200 = r; else if (t === 'M600') out.m600 = r;
+    } else if (t === 'C500') {
+      en = ['06', '66'].includes(r[3]) && est ? (enE[est] ||= { doc: 0, bc: 0, f100: 0 }) : null; if (en) en.doc += n(r[10]);
+    } else if (t === 'C501') { if (en) en.bc += n(r[5]); }
+    else if (t === 'F010') estF = r[2];
+    else if (t === 'F100') { if (r[15] === '04' && estF) (enE[estF] ||= { doc: 0, bc: 0, f100: 0 }).f100 += n(r[8]); }
+    else if (t === 'M200') out.m200 = r; else if (t === 'M600') out.m600 = r;
   };
   const reader = file.stream().getReader();
   for (;;) {
@@ -324,6 +330,7 @@ export async function lerContribGrande(file, onProg = () => {}) {
   }
   if (resto) proc(resto);
   for (const v of Object.values(out.vendas)) { v.doc = c2(v.doc); v.icms = c2(v.icms); }
+  for (const [k, e] of Object.entries(enE)) out.energia[k] = c2((e.bc > 0 ? e.bc : e.doc) + e.f100);
   for (const e of Object.values(out.compras)) for (const x of Object.values(e)) { x.valor = c2(x.valor); x.icms = c2(x.icms); x.ipi = c2(x.ipi); }
   return out;
 }
@@ -709,23 +716,36 @@ const ORD_DEB = ['venda_ind', 'venda_terc', 'dev_comp_ind', 'dev_comp_com', 'bai
 const MANUAL_CRED = { energia: ALQ, aluguel_maq: ALQ, servicos_pj: ALQ, depreciacao: ALQ, estoque: ALQ_EST };
 const REPETE_CRED = new Set(['aluguel_maq', 'depreciacao', 'estoque']); // valores fixos repetem; energia e serviços ficam em branco
 const rotFil = (suf) => `${suf.slice(0, 4)}-${suf.slice(4)}`;
+// dígitos verificadores do CNPJ (aceita também o CNPJ alfanumérico): raiz (8) + filial (4) + DV (2)
+const valCnpj = (c) => c.charCodeAt(0) - 48;
+function dvCnpj(base12) {
+  const calc = (b, pesos) => { let t = 0; for (let i = 0; i < b.length; i++) t += valCnpj(b[i]) * pesos[i]; const r = t % 11; return r < 2 ? 0 : 11 - r; };
+  const p1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]; const d1 = calc(base12, p1); const d2 = calc(base12 + d1, [6, ...p1]);
+  return `${d1}${d2}`;
+}
+export function sufValido(raiz, suf) {
+  const r = String(raiz || '').toUpperCase(); const s = String(suf || '').toUpperCase();
+  if (!/^[0-9A-Z]{8}$/.test(r) || !/^[0-9A-Z]{4}\d{2}$/.test(s)) return false;
+  return dvCnpj(r + s.slice(0, 4)) === s.slice(4);
+}
 
 // emp {razao, cnpj}; comp 'AAAA-MM'; P = planilha do mês anterior (modelo) ou null; filiais [{ suf }] do cadastro;
 // versoes = lerFiscalFiliais(...) ou null (modelo vazio); alter = { suf: novo valor do aluguel }
 // Modelo vazio: genérico, sem nenhum dado de empresa. Planilha preenchida: dados da própria empresa.
 // Layout 2 (padrão apura.): CFOP e descrição em colunas separadas, colunas de valor lado a lado, sem colunas vazias.
-export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = null, alter = {} }) {
+export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = null, alter = {}, modelo = false }) {
   const [ano, mes] = comp.split('-'); const raiz = String(emp?.cnpj || '').slice(0, 8); const vazio = !versoes;
   const M = new Map(); const set = (ref, c) => M.set(ref, c); const r2 = (x) => Math.round(x * 100) / 100;
   const mg = []; const alt = {};
   const fmtCnpj = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
-  // cabeçalho: logo, título, aviso e os campos da empresa
-  alt[1] = 52; alt[2] = 24; alt[3] = 30; alt[4] = 8; alt[5] = 22; alt[6] = 12;
-  set('A2', { v: 'Apuração do PIS e da COFINS · regime não cumulativo', s: 'h1' }); mg.push('A2:J2');
-  set('A3', { v: 'Preencha só as células amarelas: as demais são calculadas. Para incluir algo que não está no modelo, peça pelo apura. em “Falar com o suporte” e anexe esta planilha.', s: 'nota' }); mg.push('A3:J3');
-  set('A5', { v: 'Empresa', s: 'rot' }); set('B5', { v: vazio ? '' : emp.razao, s: 'campo' });
-  set('C5', { v: 'CNPJ', s: 'rot' }); set('D5', { v: vazio ? '' : fmtCnpj(emp.cnpj), s: 'campo' }); set('E5', { v: '', s: 'campo' }); mg.push('D5:E5');
-  set('F5', { v: 'Competência', s: 'rot' }); set('G5', { v: `${mes}/${ano}`, s: 'campo' }); set('H5', { v: '', s: 'campo' }); mg.push('G5:H5');
+  // cabeçalho: logo e, logo abaixo, os campos da empresa (as duas linhas ficam fixas); depois o título e o aviso
+  alt[1] = 52; alt[2] = 24; alt[3] = 10; alt[4] = 24; alt[5] = 30; alt[6] = 12;
+  const semEmp = vazio && !modelo;
+  set('A2', { v: 'Empresa', s: 'rot' }); set('B2', { v: semEmp ? '' : emp.razao, s: 'campo' });
+  set('C2', { v: 'CNPJ', s: 'rot' }); set('D2', { v: semEmp ? '' : fmtCnpj(emp.cnpj), s: 'campo' }); set('E2', { v: '', s: 'campo' }); mg.push('D2:E2');
+  set('F2', { v: 'Competência', s: 'rot' }); set('G2', { v: `${mes}/${ano}`, s: 'campo' }); set('H2', { v: '', s: 'campo' }); mg.push('G2:H2');
+  set('A4', { v: 'Apuração do PIS e da COFINS · regime não cumulativo', s: 'h1' }); mg.push('A4:J4');
+  set('A5', { v: 'Preencha só as células amarelas: as demais são calculadas. Para incluir algo que não está no modelo, peça pelo apura. em “Falar com o suporte” e anexe esta planilha.', s: 'nota' }); mg.push('A5:J5');
   let r = 7;
   const secao = (t) => { set('A' + r, { v: t, s: 'sec' }); for (const c of 'BCDEFGHIJ') set(c + r, { v: '', s: 'sec' }); mg.push(`A${r}:J${r}`); alt[r] = 22; r++; };
   const linhasCfop = (titulo, lista, totRot) => {
@@ -796,7 +816,7 @@ export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = nul
   // filiais: as da planilha anterior, as do cadastro e as que vieram nos arquivos (mesmo sem cadastro)
   const sufs = vazio ? [] : [...new Set([...(P?.filiais || []).map((x) => x.suf), ...filiais.map((x) => x.suf), ...Object.keys(porSuf)])].filter((x) => x && x !== String(emp.cnpj).slice(8)).sort();
   const ultimo = (l) => { const s2 = [...l].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0)); const tr = s2.filter((v) => v.remessa); return (tr.length ? tr : s2).at(-1); };
-  const res = { preenchidas: [], faltam: [], conferir: [], aluguelAlterado: [], energiaEmBranco: 0, ...res0 };
+  const res = { preenchidas: [], faltam: [], conferir: [], aluguelAlterado: [], numeroErrado: [], energiaEmBranco: 0, ...res0 };
   const n0 = (x) => Number(x) || 0;
   const linhaFil = (fr, rot, B, C, H, I, J, O, obs) => {
     fs('A' + fr, rot === null ? { v: '', s: 'intxt' } : { v: rot, s: 'tdc' }); fs('B' + fr, { v: B, s: 'in' }); fs('C' + fr, { v: C, s: 'in' });
@@ -808,12 +828,23 @@ export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = nul
     fs('S' + fr, { v: obs || '', s: rot === null ? 'intxt' : 'obs' });
   };
   let fr = 2;
+  // número da filial: confere o dígito do CNPJ (raiz + filial); se não fechar, avisa e sugere a filial parecida
+  const conhecidos = [...new Set([...filiais.map((x) => x.suf), ...Object.keys(porSuf), ...sufs])].filter((x) => sufValido(raiz, x));
+  const sem0 = (x) => String(x || '').replace(/\D/g, '').replace(/^0+/, '');
   for (const suf of sufs) {
-    const t = tplF[suf]; const rot = t?.rot || rotFil(suf); const v = porSuf[suf] ? ultimo(porSuf[suf]) : null;
+    const t = tplF[suf]; const rot = rotFil(suf); const v = porSuf[suf] ? ultimo(porSuf[suf]) : null;
     let B = '', C = '', H = '', I = '', J = '', obs = '';
+    let aviso = '';
+    if (raiz.length === 8 && !sufValido(raiz, suf)) {
+      const lido = t?.rot || rot; const dig = sem0(lido);
+      const parecidas = dig.length >= 2 ? conhecidos.filter((x) => x !== suf && (sem0(x).startsWith(dig) || dig.startsWith(sem0(x)))) : [];
+      aviso = `Confira o número: “${lido}” não fecha com o dígito do CNPJ${parecidas.length === 1 ? `; talvez seja a filial ${rotFil(parecidas[0])}` : ''}.`;
+      res.numeroErrado.push(parecidas.length === 1 ? `${lido} (talvez ${rotFil(parecidas[0])})` : lido);
+    }
     if (t && !t.B && !t.H && !t.C && v && (v.rec || v.compras.val)) { B = 0; C = 0; H = 0; I = 0; J = 0; obs = `Conferir: o SPED Fiscal tem vendas de ${brl(v.rec)} e compras de ${brl(v.compras.val)}, e a linha estava zerada no mês anterior.`; res.conferir.push(rot); }
     else if (v) { B = v.rec; C = v.icms; H = v.compras.val; I = v.compras.ipi; J = v.compras.icms; res.preenchidas.push(rot); }
-    else { obs = 'Falta o SPED Fiscal desta filial.'; res.faltam.push(rot); }
+    else if (!modelo) { obs = 'Falta o SPED Fiscal desta filial.'; res.faltam.push(rot); }
+    if (aviso) obs = obs ? `${aviso} ${obs}` : aviso;
     const O = alter[suf] != null && alter[suf] !== '' ? Number(alter[suf]) : Number(t?.O || 0);
     if (alter[suf] != null && alter[suf] !== '' && Number(alter[suf]) !== Number(t?.O || 0)) res.aluguelAlterado.push(rot);
     linhaFil(fr, rot, B, C, H, I, J, O, obs); fr++;
@@ -878,8 +909,8 @@ export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = nul
   res.recolher = { pis: M.get('H' + r).v, cof: M.get('J' + r).v };
   const logo = { tam: [165, 43], col: 0, lin: 0, dx: 4, dy: 12 };
   const blob = gerarXlsxCelulas([
-    { nome: `${mes}-${ano}`, cels: M, larguras: { A: 8, B: 52, C: 15, D: 15, E: 15, F: 17, G: 9, H: 15, I: 11, J: 15 }, mesclar: mg, alturas: alt, grade: false, imagem: logo, congelar: 'A7', proteger: true, paisagem: true },
-    { nome: 'FILIAIS', cels: F, larguras: { A: 12, ...Object.fromEntries('BCDEFGHIJKLMNOPQR'.split('').map((c) => [c, 14])), S: 50 }, alturas: { 1: 34 }, grade: false, congelar: 'B2', proteger: true, paisagem: true },
+    { nome: `${mes}-${ano}`, cels: M, larguras: { A: 8, B: 52, C: 15, D: 15, E: 15, F: 17, G: 9, H: 15, I: 11, J: 15 }, mesclar: mg, alturas: alt, grade: false, imagem: logo, congelar: 'A3', proteger: true, paisagem: true },
+    { nome: 'FILIAIS', cels: F, larguras: { A: 12, ...Object.fromEntries('BCDEFGHIJKLMNOPQR'.split('').map((c) => [c, 14])), S: 50 }, alturas: { 1: 34 }, grade: false, congelar: 'B2', paisagem: true },
     { nome: 'Aluguéis PJ', cels: Al, larguras: { A: 11, B: 6, C: 30, D: 15, E: 13, F: 38, G: 21 }, alturas: { 1: 26 }, grade: false, congelar: 'A2' },
     { nome: 'CNPJs', cels: Cn, larguras: { A: 20, B: 24, C: 7 }, alturas: { 1: 26 }, grade: false, congelar: 'A2' },
     { nome: 'Como preencher', cels: Ins, larguras: { A: 14, B: 12, C: 11, D: 11, E: 11, F: 11, G: 11, H: 11 }, mesclar: insMg, alturas: insAlt, grade: false, imagem: logo, paisagem: true },

@@ -1,6 +1,14 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.21.0';
+export const VERSAO = '1.22.0';
 export const NOVIDADES = [
+  { versao: '1.22.0', data: '2026-12-18', itens: [
+    'Controladoria · Arquivo de notas: dê entrada nas notas de compra que chegam (número, fornecedor e emissão, com Enter), com a data e a hora automáticas, quem deu entrada, busca por número ou fornecedor, filtro pelo mês de emissão, aviso de nota já arquivada e exportar lista',
+    'PIS e COFINS · Faturas de energia: campo opcional na apuração para anexar os PDFs (ou um .zip); a aba Energia confere fatura, planilha e SPED Contribuições filial por filial, com e sem iluminação pública, multa e juros. Só confere: não muda nada',
+    'PIS e COFINS · Baixar planilha modelo: já vem com a empresa, o CNPJ, a competência, as filiais do cadastro e os aluguéis do mês anterior; só a logo e a linha da empresa ficam fixas ao rolar',
+    'Planilha do PIS e COFINS: a aba FILIAIS sai sem trava, os números das filiais sempre no formato 0000-00 e um aviso quando o número não fecha com o dígito do CNPJ',
+    'Visão geral: o fechamento do mês mostra só Todas as empresas e Empresas com pendências, e cada linha abre a lista de empresas já filtrada',
+    'Resumo: o valor de A pagar sobe do zero, sem passar por um número negativo',
+  ] },
   { versao: '1.21.0', data: '2026-12-17', itens: [
     'PIS e COFINS · Gerar contribuições: importe o SPED Fiscal da matriz e das filiais e o apura. monta a EFD-Contribuições do mês (Lucro Real ou Presumido), pedindo só o que falta: energia, aluguéis, serviços, depreciação, saldo credor anterior e retificadora',
     'Gerar contribuições: créditos puxados da planilha do PIS e COFINS do mês e do cadastro, conferência dos CFOPs (CST das saídas e quais entradas dão crédito) e conferência da estrutura antes de baixar o TXT',

@@ -1616,6 +1616,9 @@ b.pn .esctag { white-space: nowrap; }
 .fmes .fmrow .mm{width:30px;height:30px;border-radius:8px;background:var(--graf);color:#fff;font-weight:700;font-size:11px;display:flex;align-items:center;justify-content:center;flex:none}
 .fmes .fmrow .cn{flex:1;min-width:0}.fmes .fmrow .cn b{display:block;font-size:13.5px}.fmes .fmrow .cn small{display:block;color:var(--mut);font-size:12px}.fmes .fmrow .pill{flex:none}
 .fmes .mais{display:block;text-align:center;padding:10px;font-weight:600;font-size:12.5px}
+.fmes .fmbig{display:flex;align-items:center;gap:14px;padding:16px 10px;border-bottom:1px solid var(--line2);cursor:pointer;outline:none;border-radius:10px;transition:background .15s}.fmes .fmbig:last-child{border-bottom:0}.fmes .fmbig:hover,.fmes .fmbig:focus{background:#F5F8FD}
+.fmes .fmbig .fmic{width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex:none}.fmes .fmic.blue{background:#E8EFFA;color:var(--blue,#2E7DD7)}.fmes .fmic.red{background:#FDECEC;color:#C93B3B}.fmes .fmic.amber{background:#FDF3E1;color:#B7791F}.fmes .fmic.green{background:#E6F6EE;color:#1E8A55}
+.fmes .fmbig .cn{flex:1;min-width:0}.fmes .fmbig .cn b{display:block;font-size:15px}.fmes .fmbig .cn small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}.fmes .fmbig strong{font-size:26px;font-weight:700}.fmes .fmseta{color:var(--mut);font-size:22px;margin-left:2px}
 .cart .cfil{display:flex;gap:8px;align-items:center}.cart .ufsel{height:36px;width:auto;min-width:130px;padding:0 10px}
 
 /* 1.21: favoritas (estrela) */
@@ -1664,3 +1667,26 @@ b.pn .esctag { white-space: nowrap; }
 .gcsub { margin-top: 6px; } .gcsub small { display: block; color: var(--mut); font-size: 12px; }
 .gcpe { flex-direction: row; justify-content: space-between; align-items: center; } .gcpe .btn { min-width: 200px; height: 42px; }
 #gc-contas summary { cursor: pointer; } .gcsobra td { color: #1E8E4A; }
+
+/* Arquivo de notas (Controladoria) */
+.arqkpis { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 14px; margin-bottom: 16px; }
+.arqkpis .kpi2 strong { font-size: 26px; margin: 0 0 2px; }
+.arqfiltro { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 14px; }
+.arqbusca { flex: 1 1 320px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line2); border-radius: 10px; padding: 0 10px; background: #fff; color: var(--mut); }
+.arqbusca .input { border: 0; box-shadow: none; padding-left: 0; flex: 1; min-width: 0; }
+.arqmesl { display: flex; align-items: center; gap: 8px; }
+.arqtab td { vertical-align: middle; } .arqtab th:last-child, .arqtab td:last-child { width: 48px; }
+.arqmais { border: 0; background: none; font-size: 20px; line-height: 1; padding: 4px 8px; border-radius: 8px; cursor: pointer; color: var(--mut); }
+.arqmais:hover { background: var(--line2); color: inherit; }
+.arqmenu { position: absolute; z-index: 60; min-width: 170px; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(16, 24, 40, .16); padding: 6px; display: flex; flex-direction: column; }
+.arqmenu button { border: 0; background: none; text-align: left; padding: 9px 12px; border-radius: 8px; cursor: pointer; font: inherit; }
+.arqmenu button:hover { background: #F3F6FB; } .arqmenu button.perigo { color: #C93B3B; }
+.arqcampo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-weight: 600; font-size: 13px; }
+.arqfornw { position: relative; }
+.arqsug { position: absolute; left: 0; right: 0; top: calc(100% - 8px); z-index: 5; background: #fff; border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 24, 40, .14); overflow: hidden; }
+.arqsug:empty { display: none; }
+.arqsugi { display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; cursor: pointer; font-size: 14px; }
+.arqsugi small { color: var(--mut); white-space: nowrap; } .arqsugi.on, .arqsugi:hover { background: #F1F6FE; }
+.arqinfo { background: #F4F6FA; border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.arqinfo small { color: var(--mut); }
+@media (max-width: 760px) { .arqkpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
