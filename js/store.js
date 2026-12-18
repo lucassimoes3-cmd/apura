@@ -406,20 +406,20 @@ export class SupabaseStore {
   }
   // ---- 1.21: empresas favoritas (ficam no topo)
   async favoritos() {
+    // favorita é pessoal: junta as do banco com as guardadas neste computador (caso o banco tenha recusado alguma)
+    let loc = []; try { loc = JSON.parse(localStorage.getItem('apura.favoritas') || '[]'); } catch { /* */ }
     const { data, error } = await this.sb.from('favoritos').select('empresa_id');
-    if (error) { try { return JSON.parse(localStorage.getItem('apura.favoritas') || '[]'); } catch { return []; } }
-    return data.map((x) => x.empresa_id);
+    if (error) return loc;
+    return [...new Set([...data.map((x) => x.empresa_id), ...loc])];
   }
   async salvarFavorito(empresaId, ligar) {
-    // insert simples: o upsert pede permissão de UPDATE, que a tabela favoritos não dá (só select/insert/delete),
-    // e o Supabase recusava como "sem permissão". Já favoritada (chave repetida, 23505) conta como feito.
+    // insert simples: o upsert pede permissão de alterar (UPDATE), que a tabela favoritos não concede (só select/insert/delete).
+    // Já favoritada (chave repetida, 23505) conta como feito. Se o banco recusar por outro motivo, guarda neste computador.
     const r = ligar ? await this.sb.from('favoritos').insert({ user_id: await this.eu(), empresa_id: empresaId }) : await this.sb.from('favoritos').delete().eq('empresa_id', empresaId);
-    if (r.error && r.error.code === '23505') return;
-    if (r.error) {
-      if (!semTabela(r.error)) throw new Error(erroAmigavel(r.error));
-      let l = []; try { l = JSON.parse(localStorage.getItem('apura.favoritas') || '[]'); } catch { /* */ }
-      l = l.filter((x) => x !== empresaId); if (ligar) l.push(empresaId); localStorage.setItem('apura.favoritas', JSON.stringify(l));
-    }
+    let l = []; try { l = JSON.parse(localStorage.getItem('apura.favoritas') || '[]'); } catch { /* */ }
+    l = l.filter((x) => x !== empresaId);
+    if (r.error && r.error.code !== '23505' && ligar) l.push(empresaId);
+    try { localStorage.setItem('apura.favoritas', JSON.stringify(l)); } catch { /* */ }
   }
   // ---- 1.21: escritório compartilhado
   async _rpc(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(semTabela(error) || /function .* does not exist|Could not find the function/i.test(error.message || '') ? PRECISA_V18 : msgSql(error)); return data; }
