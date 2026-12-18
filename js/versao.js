@@ -1,6 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.23.0';
+export const VERSAO = '1.24.0';
 export const NOVIDADES = [
+  { versao: '1.24.0', data: '2026-12-18', itens: [
+    'SPED Fiscal · novo passo Conferir entradas: depois do diagnóstico, as notas do SPED são comparadas com as notas que tiveram entrada no Controle de entradas. Toda nota sem entrada fica no SPED, e você pode mandar qualquer uma para o período seguinte',
+    'Conferir entradas: a nota casa pelo número e, para confirmar, pelo fornecedor ou pela emissão; quando só o número bate, aparece como Parecida para você dizer se é a mesma nota. Entradas do mês que não estão no SPED aparecem em vermelho',
+    'Fiscal · Notas SPED × entradas: relatório de controle da competência, com abas (todas, faltam dar entrada, faltam no SPED, batem)',
+    'Relatório de controle: ao emitir, escolha todas as notas, só as que tiveram entrada ou só as que estão sem entrada, em Excel ou PDF',
+    'Empresas: o nome do grupo começa no mesmo lugar que o das outras empresas, para não parecer que a empresa de baixo é filial, e o escritório aparece também no grupo',
+  ] },
   { versao: '1.23.0', data: '2026-12-18', itens: [
     'Entrada no sistema: toda vez que entra, abre na tela dos departamentos, com o menu e tudo recolhido',
     'Barra lateral nova: sem submenus, cada módulo a um clique, separado por seções; itens em construção saem do menu e as Ferramentas rápidas viram uma página só',

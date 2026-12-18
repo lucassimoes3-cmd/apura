@@ -10,8 +10,16 @@ import { landingModulo, demonstrativo, evento, cardConsertar, excluirCompetencia
 import { viewConsertar, conferenciaPva } from './consertar.js';
 import { conferirEmpresa, guardarImportacao, retomarImportacao } from './conferencia.js';
 import { ehFronteira, separarClassesFatura } from './fronteira.js';
+import { carregarEntradas, notasDoSped, conferir, milhar } from '../fiscal/conferirEntradas.js';
+import { abrirEmissao } from './notasSped.js';
 
 const ESTADOS = {};
+// 1.24.0: o relatório "Notas SPED × entradas" usa o SPED que está aberto nesta tela, com as escolhas ainda não salvas
+export function estadoSpedEmUso(empId, comp) {
+  const F = ESTADOS[`${empId}|${comp}`]; if (!F?.sp || !F.diag) return null;
+  const removidas = new Set([...(F.resp.canceladas ? F.diag.canceladas : []), ...(F.resp.avulsas ? F.diag.avulsas : [])].map((d) => d.i));
+  return { sp: F.sp, removidas, periodo: new Set(F.periodo || []), mesma: F.resp.mesma || {} };
+}
 const SSE = ['SP', 'RJ', 'MG', 'PR', 'SC', 'RS'];
 const MAP_FR = { insumo: 'insumo', embalagem: 'insumo', revenda: 'revenda', uso: 'uso', ativo: 'imob_prod', fora: null };
 
@@ -45,7 +53,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
   const raiz = h('div');
   const redesenha = () => { raiz.replaceChildren(...tela().filter(Boolean)); agendarSalvar(); };
   // ---------- 1.8.0: salvamento automático (escolhas no banco; TXT original guardado à parte)
-  const estado = () => ({ passo: F.passo, resp: F.resp, periodo: [...(F.periodo || [])], garSel: F.garSel ? [...F.garSel] : null, filtro: F.filtro, cls: Object.fromEntries(Object.entries(F.cls || {}).filter(([, c]) => c && (c.tipo || c.ok)).map(([kk, c]) => [kk, { tipo: c.tipo, ok: !!c.ok, por: c.por || '' }])) });
+  const estado = () => ({ v: 2, passo: F.passo, resp: F.resp, periodo: [...(F.periodo || [])], garSel: F.garSel ? [...F.garSel] : null, filtro: F.filtro, cls: Object.fromEntries(Object.entries(F.cls || {}).filter(([, c]) => c && (c.tipo || c.ok)).map(([kk, c]) => [kk, { tipo: c.tipo, ok: !!c.ok, por: c.por || '' }])) });
   let tSalvar = null;
   function agendarSalvar() { if (!F.sp) return; clearTimeout(tSalvar); tSalvar = setTimeout(salvarEstado, 800); }
   async function salvarEstado(status) {
@@ -83,11 +91,11 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       h('div', { class: 'sub' }, 'Ajuste das entradas da EFD ICMS/IPI. Saídas e demais registros não são alterados.')),
       cabecalho ? h('div', { class: 'acts' }, h('button', { class: 'btn ghost sm', id: 'sp-competencias', onclick: () => { F.novo = false; entrada(); } }, '← Competências')) : null);
     const aviso = F.sp ? h('div', { class: 'msg ok slim' }, '✓ Salvo automaticamente: o TXT original fica guardado (últimas 3 competências) e cada escolha é salva. É possível sair e continuar depois.') : null;
-    const passos = h('div', { class: 'steps' }, ...['Importar', 'Diagnóstico', 'Classificar entradas', 'Gerar TXT'].map((t, i) =>
+    const passos = h('div', { class: 'steps' }, ...['Importar', 'Diagnóstico', 'Conferir entradas', 'Classificar entradas', 'Gerar TXT'].map((t, i) =>
       h('button', { class: 'st' + (F.passo === i + 1 ? ' on' : '') + (F.passo > i + 1 ? ' done' : ''), disabled: !pode(i + 1), onclick: () => ir(i + 1) },
         h('span', { class: 'n' }, F.passo > i + 1 ? '✓' : String(i + 1)), t)),
       F.sp ? h('button', { class: 'btn ghost sm recomecar', id: 'sp-recomecar', title: 'Descartar o arquivo importado e começar de novo', onclick: recomecar }, '↺ Recomeçar') : null);
-    const corpo = [passo1, passo2, passo3, passo4][F.passo - 1]();
+    const corpo = [passo1, passo2, passoConferir, passo3, passo4][F.passo - 1]();
     return [cab, aviso, transfAviso(), passos, corpo];
   }
   // descarta o SPED importado e as escolhas desta tela; o que foi aprendido de classificação continua guardado
@@ -98,8 +106,8 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
     Object.assign(F, { passo: 1, sp: null, diag: null, resp: {}, cls: {}, periodo: new Set(), filtro: 'pend', agrupar: 'itens', res: null }, fica);
     redesenha(); raiz.closest('.content')?.scrollTo({ top: 0, behavior: 'smooth' }); toast('Concluído. Importe o SPED novamente.');
   }
-  const pode = (p) => p === 1 || (F.sp && (p <= 3 || pendentes() === 0));
-  function ir(p) { if (!pode(p)) return; if (p === 4) gerar(); F.passo = p; redesenha(); }
+  const pode = (p) => p === 1 || (F.sp && (p <= 4 || pendentes() === 0));
+  function ir(p) { if (!pode(p)) return; if (p === 3) F.conf = null; if (p === 5) gerar(); F.passo = p; redesenha(); }
 
   function transfAviso() {
     if (!F.transf.length) return null;
@@ -176,7 +184,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
     if (proprias.length) perg(`${proprias.length} nota(s) própria(s) de entrada`, null, 'Emitidas pelo próprio estabelecimento. Confira se são devoluções de clientes.');
     if (d.semItens.length) perg(`${d.semItens.length} nota(s) sem itens (só C190)`, null, 'Serão classificadas pelo grupo C190.');
     return h('div', null, kpis, ponteFronteira(), h('div', { class: 'card' }, h('h3', null, 'Perguntas'), ...pergs),
-      h('div', { class: 'acts-end' }, F.resp.transf === undefined ? h('span', { class: 'small muted', style: { marginRight: '10px' } }, 'Responda se a empresa destaca ICMS nas transferências.') : null, h('button', { class: 'btn primary', disabled: F.resp.transf === undefined, onclick: () => { F.filtro = 'pend'; sugerir(); ir(3); } }, 'Classificar entradas →')));
+      h('div', { class: 'acts-end' }, F.resp.transf === undefined ? h('span', { class: 'small muted', style: { marginRight: '10px' } }, 'Responda se a empresa destaca ICMS nas transferências.') : null, h('button', { class: 'btn primary', disabled: F.resp.transf === undefined, onclick: () => ir(3) }, 'Conferir entradas →')));
   }
 
   // Crédito do Fronteira: só o garantido (mercadoria para revenda) gera crédito; o diferencial de uso e consumo e de ativo não gera.
@@ -282,6 +290,59 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       if (s && s.por === 'já classificado antes') y.c.ok = true;   // o que você confirmou antes volta confirmado
     }
   }
+  // ------------------------------------------------------------ 3. conferir entradas (1.24.0): SPED × Controle de entradas
+  async function carregarConf() {
+    const semAcesso = S.nivelDepto?.(emp.meuEscritorio, 'compras') === 'nenhum';
+    F.conf = { carregando: true, semAcesso };
+    try { F.conf = { semAcesso, entradas: semAcesso ? [] : await carregarEntradas(store, emp.id, S.comp) }; } catch (e) { F.conf = { semAcesso, entradas: [], erro: e.message }; }
+    if (F.passo === 3) redesenha();
+  }
+  const resConf = () => conferir({ notas: notasDoSped(F.sp, removidas()), entradas: F.conf?.entradas || [], comp: S.comp, mesma: F.resp.mesma || {} });
+  function passoConferir() {
+    const seguir = h('button', { class: 'btn primary', id: 'cf-seguir', onclick: () => { F.filtro = 'pend'; sugerir(); ir(4); } }, 'Classificar entradas →');
+    const voltar = h('button', { class: 'btn ghost', onclick: () => ir(2) }, '← Diagnóstico');
+    if (!F.conf || F.conf.carregando) { if (!F.conf) carregarConf(); return h('div', { class: 'card allok', id: 'cf-carregando' }, 'Buscando as notas que tiveram entrada no Controle de entradas…'); }
+    const mes = compLonga(S.comp).toLowerCase();
+    if (F.conf.semAcesso || F.conf.erro) return h('div', null, h('div', { class: 'msg warn', id: 'cf-sem-acesso' }, F.conf.semAcesso ? 'Você não tem acesso ao Controle de entradas deste escritório, então não dá para conferir as notas com as entradas. Peça ao gestor acesso à Controladoria, ou siga para a classificação.' : 'Não foi possível buscar as entradas agora: ' + F.conf.erro),
+      h('div', { class: 'acts-end' }, voltar, seguir));
+    if (!F.conf.entradas.length) return h('div', null, h('div', { class: 'msg info', id: 'cf-sem-entradas' }, `Ninguém deu entrada em notas desta empresa no Controle de entradas de ${mes} até o mês seguinte. Quando houver entradas, este passo mostra quais notas do SPED ficaram sem entrada.`),
+      h('div', { class: 'acts-end' }, voltar, seguir));
+    const R = resConf();
+    const mudar = (d, per) => { per ? F.periodo.add(d.i) : F.periodo.delete(d.i); F.res = null; redesenha(); };
+    const marcar = (d, v) => { (F.resp.mesma ||= {})[d.i] = v; F.res = null; redesenha(); };
+    const kp = h('div', { class: 'kpis', id: 'cf-kpis' }, kpi('Batem', `${R.bate.length} nota${R.bate.length === 1 ? '' : 's'}`, 'green'),
+      kpi('No SPED sem entrada', `${R.semEntrada.length} nota${R.semEntrada.length === 1 ? '' : 's'}`, R.semEntrada.length ? 'amber' : ''),
+      kpi('Com entrada e fora do SPED', `${R.foraSped.length} nota${R.foraSped.length === 1 ? '' : 's'}`, R.foraSped.length ? 'amber' : ''));
+    const intro = h('div', { class: 'msg info slim', style: { margin: '0 0 14px' } }, `Notas de terceiros do SPED comparadas com as entradas de ${mes} no Controle de entradas. Toda nota sem entrada fica no SPED, a não ser que você escolha “Período seguinte”.`);
+    let lista;
+    if (!R.semEntrada.length) lista = h('div', { class: 'card allok', id: 'cf-tudo-bate' }, 'Todas as notas do SPED tiveram entrada no mês.');
+    else {
+      const per = R.semEntrada.filter((x) => F.periodo.has(x.d.i)).length;
+      lista = h('div', null,
+        h('div', { class: 'toolbar', style: { marginBottom: '10px' } }, h('b', null, `${R.semEntrada.length} nota${R.semEntrada.length === 1 ? '' : 's'} no SPED sem entrada em ${mes}`), h('div', { class: 'grow' }),
+          h('button', { class: 'btn ghost sm', id: 'cf-todas-ficam', disabled: !per, onclick: () => { for (const x of R.semEntrada) F.periodo.delete(x.d.i); F.res = null; redesenha(); } }, 'Todas ficam no SPED'),
+          h('button', { class: 'btn ghost sm', id: 'cf-todas-seguinte', disabled: per === R.semEntrada.length, onclick: () => { for (const x of R.semEntrada) F.periodo.add(x.d.i); F.res = null; redesenha(); } }, 'Todas para o período seguinte')),
+        h('div', { class: 'tcard' }, h('table', { class: 'tbl cfent', id: 'cf-lista' },
+          h('thead', null, h('tr', null, h('th', null, 'NF'), h('th', null, 'Fornecedor'), h('th', null, 'Emissão'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'No Controle de entradas'), h('th', null, 'Esta nota'))),
+          h('tbody', null, ...R.semEntrada.map((x) => {
+            const { d, info } = x; const vai = F.periodo.has(d.i);
+            const achado = x.outroMes ? h('div', null, h('span', { class: 'pill blue' }, 'Entrada em outro mês'), h('small', { class: 'muted', style: { display: 'block', marginTop: '3px' } }, `em ${new Date(x.outroMes.entrada_em).toLocaleDateString('pt-BR')}${x.outroMes.criado_nome ? ' por ' + x.outroMes.criado_nome : ''}`))
+              : x.parecida ? h('div', null, h('span', { class: 'pill amber' }, 'Parecida'), h('small', { class: 'muted', style: { display: 'block', margin: '3px 0 5px' } }, `NF ${milhar(x.parecida.numero)} · ${x.parecida.fornecedor}`),
+                h('button', { class: 'btn ghost xs', 'data-mesma': 'sim', onclick: () => marcar(d, x.parecida.id) }, 'É a mesma nota'), ' ', h('button', { class: 'btn ghost xs', 'data-mesma': 'nao', onclick: () => marcar(d, 'nao') }, 'Não é'))
+                : h('span', { class: 'pill gray' }, 'Sem entrada');
+            return h('tr', { 'data-nf': info.numero }, h('td', { class: 'num' }, h('b', null, milhar(info.numero))), h('td', null, h('div', { class: 'pcdesc' }, info.emit.nome), h('small', { class: 'muted' }, fmtCNPJ(info.emit.cnpj))),
+              h('td', { class: 'num' }, fmtData(info.emissao)), h('td', { class: 'r num' }, fmtMoeda(info.vDoc)), h('td', null, achado),
+              h('td', null, h('div', { class: 'seg' }, h('button', { class: vai ? '' : 'on', 'data-vai': 'sped', onclick: () => mudar(d, false) }, 'Fica no SPED'), h('button', { class: vai ? 'on' : '', 'data-vai': 'seguinte', onclick: () => mudar(d, true) }, 'Período seguinte'))));
+          })))));
+    }
+    const fora = R.foraSped.length ? h('div', { class: 'card cffora', id: 'cf-fora' }, h('b', null, `${R.foraSped.length} nota${R.foraSped.length === 1 ? '' : 's'} com entrada em ${mes} que não ${R.foraSped.length === 1 ? 'está' : 'estão'} no SPED`),
+      h('div', { class: 'small muted', style: { margin: '4px 0 8px' } }, 'Confira se faltou escriturar no Domínio antes de exportar o SPED.'),
+      ...R.foraSped.slice(0, 12).map((n) => h('div', { class: 'kv' }, h('span', null, `NF ${milhar(n.numero)} · ${n.fornecedor}`), h('span', { class: 'small muted' }, `entrada em ${new Date(n.entrada_em).toLocaleDateString('pt-BR')}${n.criado_nome ? ' por ' + n.criado_nome : ''}`))),
+      R.foraSped.length > 12 ? h('div', { class: 'small muted', style: { marginTop: '6px' } }, `E mais ${R.foraSped.length - 12}. Todas estão no relatório de controle.`) : null) : null;
+    return h('div', null, kp, intro, lista, fora,
+      h('div', { class: 'acts-end' }, voltar, h('button', { class: 'btn ghost', id: 'cf-relatorio', onclick: () => abrirEmissao({ emp, comp: S.comp, res: R, periodo: F.periodo }) }, 'Ver relatório de controle'), seguir));
+  }
+
   function passo3() {
     const todas = linhas(); const vivas = todas.filter((y) => !y.per);
     const cont = { pend: vivas.filter((y) => !y.c.ok && !y.c.tipo).length, sug: vivas.filter((y) => !y.c.ok && y.c.tipo).length, ok: vivas.filter((y) => y.c.ok).length, per: new Set(todas.filter((y) => y.per).map((y) => y.d.i)).size };
@@ -293,7 +354,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       h('div', { class: 'seg' }, ...[['itens', 'Itens'], ['forn', 'Por fornecedor'], ['ncm', 'Por NCM']].map(([k2, t]) => h('button', { class: F.agrupar === k2 ? 'on' : '', onclick: () => { F.agrupar = k2; redesenha(); } }, t))),
       h('div', { class: 'grow' }),
       cont.sug ? h('button', { class: 'btn ghost sm', onclick: () => { const mem = []; for (const y of vivas) if (!y.c.ok && y.c.tipo) { y.c.ok = true; mem.push(y); } lembrar(mem); F.res = null; redesenha(); } }, `Aceitar as ${cont.sug} sugestões`) : null,
-      h('button', { class: 'btn primary sm', disabled: cont.pend + cont.sug > 0, title: cont.pend + cont.sug ? 'Confirme todos os itens' : '', onclick: () => ir(4) }, 'Gerar →'));
+      h('button', { class: 'btn primary sm', disabled: cont.pend + cont.sug > 0, title: cont.pend + cont.sug ? 'Confirme todos os itens' : '', onclick: () => ir(5) }, 'Gerar →'));
     if (!vis.length) return h('div', null, barra, h('div', { class: 'card allok' }, 'Nada neste filtro.'));
     const opts = (atual, vazio) => [h('option', { value: '' }, vazio), ...ORDEM_TIPOS.map((t) => h('option', { value: t, selected: atual === t }, TIPOS[t].nome))];
     if (F.agrupar !== 'itens') {
@@ -382,7 +443,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
     return h('div', null, kp, val,
       cardApuracao(), h('div', { class: 'msg warn', style: { marginTop: '14px' } }, h('b', null, 'Próximos passos. '), 'Depois: apague as entradas (XML) no Domínio, importe este TXT, atribua os acumuladores e valide no PVA.'),
       h('div', { class: 'acts-end' },
-        h('button', { class: 'btn ghost', onclick: () => { F.passo = 3; redesenha(); } }, '← Voltar'),
+        h('button', { class: 'btn ghost', onclick: () => { F.passo = 4; redesenha(); } }, '← Voltar'),
         h('button', { class: 'btn ghost', onclick: relatorio }, 'Relatório antes/depois (Excel)'),
         h('button', { class: 'btn primary', id: 'sped-baixar', disabled: F.val.erros.length > 0, onclick: async () => {
           // 1.9.0: conferência do PVA antes de concluir
@@ -462,7 +523,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
     Object.assign(F, { sp, nomeArq: nome, diag: diagnostico(sp), resp: est.resp || {}, cls: {}, periodo: new Set(est.periodo || []), res: null, apId: reg?.id || F.apId, status: reg?.status, eventos: reg?.resultado?.demo?.eventos || F.eventos || [] });
     if (est.garSel) F.garSel = new Set(est.garSel);
     for (const [kk, c] of Object.entries(est.cls || {})) F.cls[kk] = { tipo: c.tipo, ok: !!c.ok, por: c.por || 'salvo' };
-    sugerir(); F.passo = Math.min(est.passo || 2, 3); F.filtro = est.filtro || F.filtro; F.novo = true;
+    sugerir(); F.passo = Math.min(!est.v && est.passo >= 3 ? est.passo + 1 : (est.passo || 2), 4); F.filtro = est.filtro || F.filtro; F.novo = true;
     redesenha(); toast('Trabalho retomado de onde parou.');
   }
   async function entrada() {

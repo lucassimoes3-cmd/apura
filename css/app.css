@@ -1813,3 +1813,13 @@ input.input:focus-visible, select.input:focus-visible, textarea.input:focus-visi
 #app .side .navcorpo > .nav { overflow: hidden; min-height: 0; }
 
 @media (prefers-reduced-motion: reduce) { #app .side .navcorpo, #app .side .navcorpo > .nav, #app .side .navsec.tg .sx { transition: none; } }
+/* 1.24.0: cabeçalho do grupo com a mesma coluna da estrela, para não parecer que a empresa de baixo é filial */
+.fav.fav-vago { visibility: hidden; pointer-events: none; }
+/* 1.24.0: Notas SPED × entradas e passo "Conferir entradas" do SPED */
+.arqkpis.nskpis { grid-template-columns: repeat(4, minmax(0, 220px)); }
+.arqkpis .kpi2.warn { background: #FFF6E6; } .arqkpis .kpi2.warn strong { color: #B7700B; }
+.arqkpis .kpi2.big small { color: rgba(255,255,255,.85); }
+@media (max-width: 760px) { .arqkpis.nskpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cfent td { vertical-align: middle; } .cfent .seg { white-space: nowrap; }
+.cfent .seg button { padding: 5px 10px; font-size: 12.5px; }
+.cffora { margin-top: 14px; }

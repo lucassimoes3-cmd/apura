@@ -10,6 +10,7 @@ import { abrirRelatorio } from './views/relatorio.js';
 import { viewMestre, abrirSuporte } from './views/mestre.js';
 import { painelEscritorio, entrarNoEscritorio } from './views/escritorio.js';
 import { viewSped as telaSped } from './views/sped.js';
+import { viewNotasSped } from './views/notasSped.js';
 import { viewNfse as telaNfse } from './views/nfse.js';
 import { viewPonto as telaPonto } from './views/ponto.js';
 import { viewFuncionarios, baixarModeloFuncionarios } from './views/funcionarios.js';
@@ -396,6 +397,7 @@ async function carregarEmpresas() {
 }
 // nível no departamento: 'editar', 'ver' ou 'nenhum' (definido pelo responsável no escritório compartilhado)
 function nivelDepto(esc, dep) { return (esc && S.poderesEsc?.[esc]?.niveis?.[dep]) || 'editar'; }
+S.nivelDepto = nivelDepto;
 function avisoNivel(esc) {
   const n = nivelDepto(esc, S.depto); if (n === 'editar') return null;
   return h('div', { class: 'msg slim info', id: 'aviso-nivel', style: { marginBottom: '12px' } }, `Neste escritório você pode ver o ${DEPTOS[S.depto].nome.toLowerCase()}, mas não alterar. Quem define isso é o responsável pelo departamento.`);
@@ -537,11 +539,11 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
-  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'PIS e COFINS' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração com a folha' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'PIS e COFINS' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, notasped: { ic: 'doc', nome: 'Notas SPED × entradas' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração com a folha' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Controle de entradas' },
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
-const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
+const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms', 'notasped'].includes(k) && soServicos(S.empresa);
 const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k)))));
 // item do menu que fica aceso (Agenda agrupa Pendências, Calendário e Atividades; Cadastro agrupa Perfil, Regime e Histórico)
 const navAtivoEsc = () => (/^av_/.test(S.viewEsc) ? 'avulsos' : NAV_ESC[S.viewEsc]?.sub || S.viewEsc);
@@ -560,7 +562,7 @@ function alternarMenu() { const mini = !document.body.classList.contains('menu-m
 
 // menu plano, sem submenus: cada seção com seus itens, tudo a um clique
 const SECOES_EMP = {
-  fiscal: [['Apuração', ['fronteira', 'icms', 'piscofins', 'nfse']], ['Declarações', ['sped', 'contrib']], ['Conferência', ['auditoria']]],
+  fiscal: [['Apuração', ['fronteira', 'icms', 'piscofins', 'nfse']], ['Declarações', ['sped', 'contrib']], ['Conferência', ['auditoria', 'notasped']]],
   compras: [['Compras', ['simulador', 'precos', 'precovenda', 'arquivo']]],
   dp: [['Departamento Pessoal', ['funcionarios', 'convencoes', 'ponto', 'folha']]],
 };
@@ -991,8 +993,10 @@ function carteira(D, { limite, completa } = {}) {
       const nEst = 1 + g.filhas.length;
       return h('div', { class: 'crow grp', tabindex: '0', role: 'button', 'aria-expanded': String(ab), onclick: alterna, onkeydown: (ev) => { if (ev.key === 'Enter') alterna(ev); } },
         h('span', { class: 'eseta' + (ab ? ' on' : '') }, '▸'),
+        // vaga da estrela: o nome do grupo começa no mesmo lugar que o das empresas sem filial
+        h('span', { class: 'fav fav-vago', 'aria-hidden': 'true' }),
         h('div', { class: 'mm' }, iniciais(g.cab.razao)),
-        h('div', { class: 'cn' }, h('b', { class: 'pn' }, g.cab.razao), h('small', { class: 'pn' }, `${nEst} estabelecimentos · matriz e ${g.filhas.length} filia${g.filhas.length === 1 ? 'l' : 'is'}`)),
+        h('div', { class: 'cn' }, h('b', { class: 'pn' }, g.cab.razao, !S.escritorio && g.cab.meuEscritorio ? h('span', { class: 'esctag' }, S.escritorios?.find((x) => x.id === g.cab.meuEscritorio)?.nome || 'Escritório') : null), h('small', { class: 'pn' }, `${nEst} estabelecimentos · matriz e ${g.filhas.length} filia${g.filhas.length === 1 ? 'l' : 'is'}`)),
         h('span', { class: 'pill ' + cor }, sit));
     };
     const filtro = aba !== 'todas' || !!q.trim() || !!uf;
@@ -1306,14 +1310,14 @@ async function desenhaView() {
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
-    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), arquivo: () => viewArquivoNotas({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), arquivo: () => viewArquivoNotas({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, notasped: () => viewNotasSped({ S, cabecalho, abrir: irPara }), nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
     let el = VIEWS[S.view]?.construcao ? telaConstrucao(S.view) : await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     const avn = avisoNivel(S.empresa.meuEscritorio); if (avn) el = h('div', null, avn, el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
     // seletor de competência sempre no mesmo lugar: no topo da tela, à direita do título (um só por tela)
-    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'historico', 'regime', 'config', 'arquivo'].includes(S.view) && !c.querySelector('.phead .compwrap')) {
+    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'notasped', 'nfse', 'ponto', 'historico', 'regime', 'config', 'arquivo'].includes(S.view) && !c.querySelector('.phead .compwrap')) {
       const sc = seletorComp(desenhaView); sc.id = 'topcomp'; const pacts = c.querySelector('.phead .pacts');
       if (pacts) pacts.prepend(sc); else document.querySelector('#app .topbar .srch')?.before(sc);
     }
