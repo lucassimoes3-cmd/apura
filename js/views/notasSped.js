@@ -97,7 +97,7 @@ export async function viewNotasSped({ S, cabecalho, abrir }) {
   };
   desenha();
   const kp = (t, v, s, cls, id) => h('div', { class: 'card kpi2 ' + cls, id }, h('small', null, t), h('strong', null, v), h('small', null, s));
-  raiz.replaceChildren(
+  raiz.replaceChildren(...[
     cabecalho(titulo, sub, [h('button', { class: 'btn ghost', id: 'ns-sped', onclick: () => abrir('sped') }, 'Abrir o SPED Fiscal'),
       h('button', { class: 'btn primary', id: 'ns-emitir', onclick: () => abrirEmissao({ emp, comp: S.comp, res, periodo: base.periodo, tipo: aba === 'sem' ? 'sem' : aba === 'todas' ? 'todas' : 'com' }) }, 'Emitir relatório')]),
     semAcesso ? h('div', { class: 'msg warn slim', id: 'ns-sem-acesso', style: { marginBottom: '14px' } }, 'Você não tem acesso ao Controle de entradas deste escritório, então as entradas não aparecem aqui. Peça ao gestor acesso à Controladoria.') : null,
@@ -108,6 +108,6 @@ export async function viewNotasSped({ S, cabecalho, abrir }) {
       kp('Faltam no SPED', String(res.foraSped.length), 'tiveram entrada e não estão no SPED', res.foraSped.length ? 'warn' : '', 'ns-k-fora')),
     h('div', { class: 'toolbar', style: { marginBottom: '12px' } }, abas),
     h('div', { class: 'tcard' }, h('table', { class: 'tbl arqtab', id: 'ns-lista' },
-      h('thead', null, h('tr', null, h('th', null, 'NF-e'), h('th', null, 'Fornecedor'), h('th', null, 'Emissão'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Entrada no apura.'), h('th', null, 'Situação'))), tb)));
+      h('thead', null, h('tr', null, h('th', null, 'NF-e'), h('th', null, 'Fornecedor'), h('th', null, 'Emissão'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Entrada no apura.'), h('th', null, 'Situação'))), tb))].filter(Boolean));
   return raiz;
 }
