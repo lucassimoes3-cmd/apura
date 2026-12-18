@@ -411,7 +411,10 @@ export class SupabaseStore {
     return data.map((x) => x.empresa_id);
   }
   async salvarFavorito(empresaId, ligar) {
-    const r = ligar ? await this.sb.from('favoritos').upsert({ user_id: await this.eu(), empresa_id: empresaId }, { onConflict: 'user_id,empresa_id' }) : await this.sb.from('favoritos').delete().eq('empresa_id', empresaId);
+    // insert simples: o upsert pede permissão de UPDATE, que a tabela favoritos não dá (só select/insert/delete),
+    // e o Supabase recusava como "sem permissão". Já favoritada (chave repetida, 23505) conta como feito.
+    const r = ligar ? await this.sb.from('favoritos').insert({ user_id: await this.eu(), empresa_id: empresaId }) : await this.sb.from('favoritos').delete().eq('empresa_id', empresaId);
+    if (r.error && r.error.code === '23505') return;
     if (r.error) {
       if (!semTabela(r.error)) throw new Error(erroAmigavel(r.error));
       let l = []; try { l = JSON.parse(localStorage.getItem('apura.favoritas') || '[]'); } catch { /* */ }
