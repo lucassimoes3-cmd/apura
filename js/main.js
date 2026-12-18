@@ -538,7 +538,7 @@ const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'PIS e COFINS' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração com a folha' },
-  cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Arquivo de notas' },
+  cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Controle de entradas' },
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
@@ -564,6 +564,20 @@ const SECOES_EMP = {
   compras: [['Compras', ['simulador', 'precos', 'precovenda', 'arquivo']]],
   dp: [['Departamento Pessoal', ['funcionarios', 'convencoes', 'ponto', 'folha']]],
 };
+// seção do menu da empresa que recolhe e abre ao clicar no título (abre sozinha a do módulo aberto)
+function secaoNav(titulo, chaves, itens) {
+  const id = S.depto + ':' + titulo;
+  let abertas = []; try { abertas = JSON.parse(sessionStorage.getItem('apura.navsec') || '[]'); } catch { /* */ }
+  const ab = abertas.includes(id) || chaves.includes(S.view);
+  const wrap = h('div', { class: 'navgrp' + (ab ? ' aberto' : '') });
+  const cab = h('button', { type: 'button', class: 'navsec tg txt', 'aria-expanded': String(ab), title: ab ? 'Recolher' : 'Abrir', onclick: () => {
+    const abre = !wrap.classList.contains('aberto'); wrap.classList.toggle('aberto', abre); cab.setAttribute('aria-expanded', String(abre)); cab.title = abre ? 'Recolher' : 'Abrir';
+    let l = []; try { l = JSON.parse(sessionStorage.getItem('apura.navsec') || '[]'); } catch { /* */ }
+    l = l.filter((x) => x !== id); if (abre) l.push(id); try { sessionStorage.setItem('apura.navsec', JSON.stringify(l)); } catch { /* */ }
+  } }, h('span', null, titulo), h('span', { class: 'sx' }, '▸'));
+  wrap.append(cab, h('div', { class: 'navcorpo' }, h('nav', { class: 'nav' }, ...itens)));
+  return wrap;
+}
 function casca(modo) {
   // menus soltos na página (departamento, usuário, escritório) não sobrevivem à troca de tela
   document.querySelectorAll(".dropdown, .tip-nav").forEach((d) => d.parentNode?.removeChild(d));
@@ -589,8 +603,7 @@ function casca(modo) {
     topo = [volta, card];
     const secoes = SECOES_EMP[S.depto] || SECOES_EMP.fiscal;
     navs = [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
-      ...secoes.flatMap(([titulo, chaves]) => [h('div', { class: 'navsec txt' }, titulo),
-        h('nav', { class: 'nav' }, ...chaves.map((k) => item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) })))])];
+      ...secoes.map(([titulo, chaves]) => secaoNav(titulo, chaves, chaves.map((k) => item(k, VIEWS[k], S.view === k, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), { lock: bloqueado(k) }))))];
   }
   const dep = h('div', { class: 'depsel', 'data-menu': '1', id: 'depsel', title: 'Trocar de departamento', onclick: (e) => { e.stopPropagation(); menuDepto(dep); } },
     icon(S.depto === 'dp' ? 'users' : S.depto === 'compras' ? 'cart' : 'decl', 16), h('span', { class: 'txt' }, DEPTOS[S.depto].curto), h('span', { class: 'ch txt' }, '⇅'));
@@ -710,7 +723,7 @@ async function abrirEscritorio(view = 'painel') {
   await desenhaEsc();
 }
 // recolhe os grupos (empresas com filiais e os grupos do menu lateral): cada entrada começa do zero
-function recolherTudo() { try { for (const k of ['apura.grupos', 'apura.gruposF', 'apura.decl', 'apura.icmsg', 'apura.pcg', 'apura.rdecl', 'apura.rnfse', 'apura.dpconv']) sessionStorage.removeItem(k); } catch { /* */ } }
+function recolherTudo() { try { for (const k of ['apura.grupos', 'apura.gruposF', 'apura.decl', 'apura.icmsg', 'apura.pcg', 'apura.rdecl', 'apura.rnfse', 'apura.dpconv', 'apura.navsec']) sessionStorage.removeItem(k); } catch { /* */ } }
 function irEsc(k) { if (k === 'empresas') recolherTudo(); if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaEsc(); }
 async function desenhaEsc() {
   const c = document.getElementById('content'); if (!c) return;

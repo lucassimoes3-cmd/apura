@@ -1,4 +1,4 @@
-// apura. — Controladoria · Arquivo de notas: as notas de compra que chegam para arquivar.
+// apura. — Controladoria · Controle de entradas: as notas de compra que chegam e quem deu entrada.
 // Dar entrada é rápido (número, fornecedor e emissão; a data e a hora entram sozinhas).
 // A competência é o mês da entrada no apura. (o mês lá de cima).
 import { h, icon, toast, fmtData, fmtDataHora, confirmar, compLonga } from '../ui.js';
@@ -85,8 +85,8 @@ export async function viewArquivoNotas({ S, cabecalho }) {
         box.remove();
         let pode = true; try { pode = await store.podeExcluirNotaArquivo(n.id); } catch { pode = true; }
         if (!pode) { avisoNaoPode(n); return; }
-        if (!(await confirmar({ titulo: 'Excluir esta nota do arquivo?', texto: `NF-e ${milhar(n.numero)} de ${n.fornecedor}. Fica registrado que ${quem()} excluiu.`, ok: 'Excluir', perigo: true }))) return;
-        try { await store.excluirNotaArquivo(n.id, quem()); toast('Nota excluída do arquivo.'); await recarregar(); } catch (e) { if (e.message === AVISO_EXCLUIR_NOTA) avisoNaoPode(n); else toast(e.message); }
+        if (!(await confirmar({ titulo: 'Excluir esta entrada?', texto: `NF-e ${milhar(n.numero)} de ${n.fornecedor}. Fica registrado que ${quem()} excluiu.`, ok: 'Excluir', perigo: true }))) return;
+        try { await store.excluirNotaArquivo(n.id, quem()); toast('Entrada excluída.'); await recarregar(); } catch (e) { if (e.message === AVISO_EXCLUIR_NOTA) avisoNaoPode(n); else toast(e.message); }
       } }, 'Excluir'));
     document.body.appendChild(box);
     setTimeout(() => document.addEventListener('click', function f(ev) { if (!box.contains(ev.target)) { box.remove(); document.removeEventListener('click', f); } }), 0);
@@ -111,7 +111,7 @@ export async function viewArquivoNotas({ S, cabecalho }) {
     function mostraSug() {
       const q = sem(iForn.value); if (!q) { fecharSug(); return; }
       opc = forn.filter((f) => sem(f.nome).includes(q) && sem(f.nome) !== q).slice(0, 6); at = opc.length ? 0 : -1;
-      sug.replaceChildren(...opc.map((f, i) => h('div', { class: 'arqsugi' + (i === at ? ' on' : ''), onmousedown: (e) => { e.preventDefault(); escolhe(f); } }, h('span', null, f.nome), h('small', null, `${f.n} nota${f.n === 1 ? '' : 's'} já arquivada${f.n === 1 ? '' : 's'}`))));
+      sug.replaceChildren(...opc.map((f, i) => h('div', { class: 'arqsugi' + (i === at ? ' on' : ''), onmousedown: (e) => { e.preventDefault(); escolhe(f); } }, h('span', null, f.nome), h('small', null, `${f.n} nota${f.n === 1 ? '' : 's'} já registrada${f.n === 1 ? '' : 's'}`))));
     }
     const escolhe = (f) => { iForn.value = f.nome; fecharSug(); iEm.focus(); };
     iForn.addEventListener('input', mostraSug); iForn.addEventListener('blur', () => setTimeout(fecharSug, 120));
@@ -130,11 +130,11 @@ export async function viewArquivoNotas({ S, cabecalho }) {
       if (!numN(numero)) { erroMsg('Informe o número da NF-e.'); iNum.focus(); return; }
       if (!fornecedor) { erroMsg('Informe o fornecedor.'); iForn.focus(); return; }
       if (emissao && emissao > new Date().toISOString().slice(0, 10)) { erroMsg('A data de emissão está no futuro. Confira.'); iEm.focus(); return; }
-      // mesma nota (número + fornecedor) já arquivada? avisa uma vez; Enter de novo salva mesmo assim
+      // mesma nota (número + fornecedor) já registrada? avisa uma vez; Enter de novo salva mesmo assim
       const chave = numN(numero) + '|' + sem(fornecedor);
       if (dupOk !== chave) {
         const ja = (await store.notasArquivo(emp.id, { busca: numN(numero) }).catch(() => [])).filter((x) => x.id !== nota?.id && numN(x.numero) === numN(numero) && sem(x.fornecedor) === sem(fornecedor));
-        if (ja.length) { dupOk = chave; erroMsg([h('b', null, `A NF-e ${milhar(numero)} de ${ja[0].fornecedor} já está arquivada desde ${fmtDataHora(ja[0].entrada_em)}`), ja[0].criado_nome ? ` (por ${ja[0].criado_nome})` : '', '. Para salvar mesmo assim, clique em salvar de novo.'], 'warn'); return; }
+        if (ja.length) { dupOk = chave; erroMsg([h('b', null, `A NF-e ${milhar(numero)} de ${ja[0].fornecedor} já teve entrada em ${fmtDataHora(ja[0].entrada_em)}`), ja[0].criado_nome ? ` (por ${ja[0].criado_nome})` : '', '. Para salvar mesmo assim, clique em salvar de novo.'], 'warn'); return; }
       }
       try {
         if (ed) await store.salvarNotaArquivo({ id: nota.id, empresa_id: emp.id, numero, fornecedor, emissao, alterado_nome: quem() });
@@ -142,10 +142,10 @@ export async function viewArquivoNotas({ S, cabecalho }) {
       } catch (e) { erroMsg(e.message); return; }
       dupOk = ''; feitas++;
       const fNome = forn.find((f) => sem(f.nome) === sem(fornecedor)); if (fNome) fNome.n++; else if (!ed) forn.push({ nome: fornecedor, n: 1 });
-      if (!ed && ymAgora() !== S.comp) toast(`NF-e ${milhar(numero)} arquivada em ${mesLongo(ymAgora())}, o mês da entrada.`);
-      else toast(ed ? 'Nota alterada.' : `NF-e ${milhar(numero)} arquivada.`);
+      if (!ed && ymAgora() !== S.comp) toast(`NF-e ${milhar(numero)} registrada em ${mesLongo(ymAgora())}, o mês da entrada.`);
+      else toast(ed ? 'Nota alterada.' : `NF-e ${milhar(numero)} registrada.`);
       recarregar();
-      if (continuar && !ed) { erroMsg(`✓ NF-e ${milhar(numero)} de ${fornecedor} arquivada${ymAgora() !== S.comp ? ` em ${mesLongo(ymAgora())}` : ''}. Pode dar a próxima.`, 'ok'); iNum.value = ''; iForn.value = ''; iEm.value = ''; desenhaInfo(); iNum.focus(); return; }
+      if (continuar && !ed) { erroMsg(`✓ NF-e ${milhar(numero)} de ${fornecedor} registrada${ymAgora() !== S.comp ? ` em ${mesLongo(ymAgora())}` : ''}. Pode dar a próxima.`, 'ok'); iNum.value = ''; iForn.value = ''; iEm.value = ''; desenhaInfo(); iNum.focus(); return; }
       fechar();
     }
     const enter = (e) => {
@@ -170,16 +170,16 @@ export async function viewArquivoNotas({ S, cabecalho }) {
   function exportar() {
     const l = todosMeses || lista.filter(casa);
     if (!l.length) { toast('Nada para exportar.'); return; }
-    baixar(gerarXlsx([{ nome: 'Arquivo de notas', titulo: `Arquivo de notas · ${emp.razao} · entradas de ${mesLongo(S.comp)}${busca.trim() ? ` · busca “${busca.trim()}”` : ''}`,
+    baixar(gerarXlsx([{ nome: 'Controle de entradas', titulo: `Controle de entradas · ${emp.razao} · entradas de ${mesLongo(S.comp)}${busca.trim() ? ` · busca “${busca.trim()}”` : ''}`,
       colunas: [{ titulo: 'Entrada no apura.', largura: 18 }, { titulo: 'NF-e', largura: 12 }, { titulo: 'Fornecedor', largura: 42 }, { titulo: 'Emissão', largura: 12 }, { titulo: 'Quem deu entrada', largura: 18 }, { titulo: 'Alterada por', largura: 18 }],
-      linhas: l.map((n) => [fmtDataHora(n.entrada_em), n.numero, n.fornecedor, n.emissao ? fmtData(n.emissao) : '', n.criado_nome || '', n.alterado_nome || '']) }], 'apura.'), `Arquivo de notas ${S.comp.split('-').reverse().join('-')}.xlsx`);
+      linhas: l.map((n) => [fmtDataHora(n.entrada_em), n.numero, n.fornecedor, n.emissao ? fmtData(n.emissao) : '', n.criado_nome || '', n.alterado_nome || '']) }], 'apura.'), `Controle de entradas ${S.comp.split('-').reverse().join('-')}.xlsx`);
   }
 
   await carregar();
-  if (erro) { raiz.replaceChildren(cabecalho('Arquivo de notas', 'Notas de compra que chegaram e estão arquivadas'), h('div', { class: 'msg err', id: 'arq-erro' }, erro)); return raiz; }
+  if (erro) { raiz.replaceChildren(cabecalho('Controle de entradas', 'Notas de compra que chegaram, com quem deu entrada e quando'), h('div', { class: 'msg err', id: 'arq-erro' }, erro)); return raiz; }
   desenhaKpis(); selMes(); desenhaLista();
   raiz.replaceChildren(
-    cabecalho('Arquivo de notas', 'Notas de compra que chegaram e estão arquivadas · competência pela data de entrada',
+    cabecalho('Controle de entradas', 'Notas de compra que chegaram, com quem deu entrada e quando · competência pela data de entrada',
       [h('button', { class: 'btn ghost', id: 'arq-exportar', onclick: exportar }, icon('baixar', 14), ' Exportar lista'), h('button', { class: 'btn primary', id: 'arq-dar', onclick: () => darEntrada() }, '+ Dar entrada')]),
     ymHoje !== S.comp ? h('div', { class: 'msg info slim', id: 'arq-outro-mes', style: { marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } },
       h('span', { style: { flex: 1 } }, `Você está vendo as entradas de ${mesLongo(S.comp)}. As notas que você der entrada hoje vão para ${mesLongo(ymHoje)}.`),

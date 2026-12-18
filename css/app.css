@@ -1668,7 +1668,7 @@ b.pn .esctag { white-space: nowrap; }
 .gcpe { flex-direction: row; justify-content: space-between; align-items: center; } .gcpe .btn { min-width: 200px; height: 42px; }
 #gc-contas summary { cursor: pointer; } .gcsobra td { color: #1E8E4A; }
 
-/* Arquivo de notas (Controladoria) */
+/* Controle de entradas (Controladoria) */
 .arqkpis { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 14px; margin-bottom: 16px; }
 .arqkpis .kpi2 strong { font-size: 26px; margin: 0 0 2px; }
 .arqfiltro { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 14px; }
@@ -1800,3 +1800,16 @@ input.input:focus-visible, select.input:focus-visible, textarea.input:focus-visi
 
 #app .side .esc.emp { margin-left: 0; margin-right: 0; }
 #app .side .esc.emp small.num { font-size: 10.5px; text-overflow: clip; }
+
+/* 1.23.0: seções do menu da empresa recolhem e abrem ao clicar no título */
+#app .side .navsec.tg { display: flex; align-items: center; justify-content: space-between; width: 100%; background: none; border: 0; cursor: pointer; font-family: inherit; text-align: left; border-radius: 8px; transition: color var(--t1) ease, opacity var(--t1) ease; }
+#app .side .navsec.tg:hover { color: var(--txt); }
+#app .side .navsec.tg .sx { font-size: 9px; display: inline-block; transition: transform .34s var(--suave); }
+#app .side .navgrp.aberto > .navsec.tg .sx { transform: rotate(90deg); }
+#app .side .navcorpo { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .34s var(--suave); }
+#app .side .navcorpo > .nav { opacity: 0; transform: translateY(-4px); transition: opacity .26s var(--suave), transform .34s var(--suave); }
+#app .side .navgrp.aberto > .navcorpo > .nav, body.menu-mini #app .side .navcorpo > .nav { opacity: 1; transform: none; }
+#app .side .navgrp.aberto > .navcorpo, body.menu-mini #app .side .navcorpo { grid-template-rows: 1fr; }
+#app .side .navcorpo > .nav { overflow: hidden; min-height: 0; }
+
+@media (prefers-reduced-motion: reduce) { #app .side .navcorpo, #app .side .navcorpo > .nav, #app .side .navsec.tg .sx { transition: none; } }

@@ -27,7 +27,7 @@ const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(Stri
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
-const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Arquivo de notas.';
+const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Controle de entradas.';
 export const AVISO_EXCLUIR_NOTA = 'Esse lançamento só pode ser excluído pelo usuário que deu entrada ou pelo gestor do departamento.';
 const msgSql = (e) => String(e?.message || e || '').replace(/^.*?ERROR:\s*/, '');
 
@@ -435,7 +435,7 @@ export class SupabaseStore {
   async protegerSalarios(esc, ligar) { return this._rpc('apura_proteger_salarios', { esc, ligar: !!ligar }); }
   async meusPoderes(esc) { if (!esc) return null; const { data, error } = await this.sb.rpc('apura_meus_poderes', { esc }); return error ? null : data; }
   // ---- 1.21: convenção coletiva (DP)
-  // ---- Arquivo de notas (Controladoria)
+  // ---- Controle de entradas (Controladoria)
   async notasArquivo(empresaId, { ini = null, fim = null, busca = '' } = {}) {
     let q = this.sb.from('notas_arquivo').select('*').eq('empresa_id', empresaId).is('excluida_em', null);
     if (ini) q = q.gte('entrada_em', ini); if (fim) q = q.lt('entrada_em', fim);
@@ -622,7 +622,7 @@ export class DemoStore {
     const niv = (dep) => { const d = s.deptos[dep]; if (dono && !d?.responsavel) return 'editar'; if (d?.responsavel === 'demo') return 'editar'; return s.acessos[`demo:${dep}`]?.nivel || 'editar'; };
     return { dono, compartilhado: s.membros.length > 0, pode_gerar_codigo_empresa: dono, pode_convidar: dono, deptos, niveis: { fiscal: niv('fiscal'), compras: niv('compras'), dp: niv('dp') }, ver_salarios: true };
   }
-  // ---- Arquivo de notas: no modo demonstração vem com notas de exemplo (fornecedores inventados)
+  // ---- Controle de entradas: no modo demonstração vem com notas de exemplo (fornecedores inventados)
   _arqSeed(eid) {
     this.db.notasArquivo ||= []; this.db._arqSeeded ||= new Set();
     if (this.db._arqSeeded.has(eid)) return; this.db._arqSeeded.add(eid);
