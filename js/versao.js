@@ -1,6 +1,9 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.23.2';
+export const VERSAO = '1.23.3';
 export const NOVIDADES = [
+  { versao: '1.23.3', data: '2026-12-18', itens: [
+    'Tela Empresas: a linha da empresa com filiais fica alinhada com as outras (o nome começa no mesmo lugar)',
+  ] },
   { versao: '1.23.2', data: '2026-12-18', itens: [
     'Faixa "Mais urgente" também dentro de cada empresa, com os prazos só daquela empresa; o botão "Ir até o prazo" leva até a linha dele',
     'Empresa nova não mostra mais prazos de atividades de antes do cadastro dela (o que já foi marcado como feito continua)',

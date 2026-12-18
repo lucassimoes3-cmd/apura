@@ -1022,6 +1022,8 @@ function carteira(D, { limite, completa } = {}) {
       const nEst = 1 + g.filhas.length;
       return h('div', { class: 'crow grp', tabindex: '0', role: 'button', 'aria-expanded': String(ab), onclick: alterna, onkeydown: (ev) => { if (ev.key === 'Enter') alterna(ev); } },
         h('span', { class: 'eseta' + (ab ? ' on' : '') }, '▸'),
+        // vaga da estrela: o nome do grupo começa no mesmo lugar que o das outras empresas
+        h('span', { class: 'fav fav-vago', 'aria-hidden': 'true' }),
         h('div', { class: 'mm' }, iniciais(g.cab.razao)),
         h('div', { class: 'cn' }, h('b', { class: 'pn' }, g.cab.razao), h('small', { class: 'pn' }, `${nEst} estabelecimentos · matriz e ${g.filhas.length} filia${g.filhas.length === 1 ? 'l' : 'is'}`)),
         h('span', { class: 'pill ' + cor }, sit));
