@@ -1693,7 +1693,7 @@ b.pn .esctag { white-space: nowrap; }
 
 /* ============================== 1.23.0 ============================== */
 /* cartões lado a lado alinhados: o espaço entre cartões só vale um embaixo do outro */
-:is(.grid2, .grid3, .grid4, .pgrid, .fgrid2, .nfgrid, .mgrid, .gridimp, .gcgrid, .pvgrid, .pcgrid2, .pcgrid3, .pccxgrid, .dgrid2, .avgrid, .audgrid, .homegrid, .escg, .two, .cards, .cxg, .impg) > .card + .card,
+:is(.grid2, .grid3, .grid4, .pgrid, .fgrid2, .nfgrid, .mgrid, .gridimp, .gcgrid, .pvgrid, .pcgrid2, .pcgrid3, .pccxgrid, .dgrid2, .avgrid, .audgrid, .homegrid, .escg, .two, .cards, .cxg, .impg, .arqkpis) > .card + .card,
 [style*="display: grid"] > .card + .card, [style*="display: flex"] > .card + .card { margin-top: 0; }
 /* barra lateral: Ferramentas rápidas é um item só, separado por uma linha fina */
 #app .side .nav.rapidas { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,.06); }
