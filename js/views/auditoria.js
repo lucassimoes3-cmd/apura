@@ -1,6 +1,6 @@
 // apura. — Auditoria: notas fiscais (XML/PDF), SPED Fiscal e SPED Contribuições. Só aponta; o TXT corrigido sai só com o que você marcar.
 import { botaoCapturadas } from './captura.js';
-import { h, icon, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, confirmar } from '../ui.js';
+import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, confirmar } from '../ui.js';
 import { lerArquivos } from '../fiscal/leitura.js';
 import { lerSpedEfd, bytesParaTexto, textoParaBytes } from '../fiscal/sped.js';
 import { auditarNotas, auditarSped, corrigirSped, GRAV } from '../fiscal/auditoria.js';
@@ -26,7 +26,7 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
     raiz.replaceChildren(...[
       cabecalho('Auditoria', `Aponta os erros das notas e dos SPEDs conforme o segmento${sg ? ' (' + sg.nome + ')' : ''} e o regime da empresa, sem alterar nada.`,
         F.modo ? [h('button', { class: 'btn ghost', onclick: () => { F.modo = null; redesenha(); } }, '← Análises')] : []),
-      semPerfil ? h('div', { class: 'msg warn slim', style: { marginBottom: '14px' } }, 'Informe o segmento da empresa (Cadastro › Perfil da empresa › Segmento e manual fiscal) para a Auditoria usar as regras do manual certo. ',
+      semPerfil ? h('div', { class: 'msg warn slim', style: { marginBottom: '14px' } }, 'Informe o segmento da empresa (Perfil da empresa › Segmento e manual fiscal) para a Auditoria usar as regras do manual certo. ',
         h('a', { onclick: () => abrir(emp.id, 'config') }, 'Abrir Perfil da empresa')) : null,
       corpo].filter(Boolean));
   };
@@ -42,9 +42,9 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
           h('td', { class: 'r' }, h('span', { class: 'pill ' + corSaude(a.resumo?.saude) }, String(a.resumo?.saude ?? '—'))), h('td', { class: 'r num' }, String(a.resumo?.erro ?? 0)), h('td', { class: 'r num' }, String(a.resumo?.atencao ?? 0)), h('td', { class: 'r num' }, fmtMoeda(a.resumo?.impacto || 0)))))));
     }).catch((e) => hist.replaceChildren(h('h3', null, 'Histórico de auditorias'), h('div', { class: 'small muted' }, e.message)));
     return h('div', null, h('div', { class: 'audgrid' },
-      card('aud-notas', icon('nfse', 20), 'Notas fiscais', 'XML ou PDF de entradas e saídas: tributação, CST, CFOP, valores', () => { F.modo = 'notas'; redesenha(); }),
-      card('aud-sped', icon('sped', 20), 'SPED Fiscal', 'TXT da EFD ICMS/IPI: entradas, saídas, apuração e estrutura, com correção', () => { F.modo = 'sped'; redesenha(); }),
-      card('aud-contrib', icon('contrib', 20), 'SPED Contribuições', 'PIS/COFINS da EFD-Contribuições: CST, base, COFINS, monofásicos e taxa de serviço', () => { F.modo = 'contrib'; redesenha(); })), hist);
+      card('aud-notas', '⎘', 'Notas fiscais', 'XML ou PDF de entradas e saídas: tributação, CST, CFOP, valores', () => { F.modo = 'notas'; redesenha(); }),
+      card('aud-sped', '☰', 'SPED Fiscal', 'TXT da EFD ICMS/IPI: entradas, saídas, apuração e estrutura, com correção', () => { F.modo = 'sped'; redesenha(); }),
+      card('aud-contrib', '▤', 'SPED Contribuições', 'PIS/COFINS da EFD-Contribuições: CST, base, COFINS, monofásicos e taxa de serviço', () => { F.modo = 'contrib'; redesenha(); })), hist);
   }
   const corSaude = (v) => (v == null ? 'gray' : v >= 90 ? 'green' : v >= 70 ? 'amber' : 'red');
 

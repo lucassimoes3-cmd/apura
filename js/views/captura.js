@@ -425,10 +425,10 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
       ...ST.log.map(linhaLog), retry) : null;
     raiz.replaceChildren(
       cabecalho('Captura de notas', 'Download apenas pelo certificado', [seletorComp ? seletorComp() : null]),
-      h('div', { class: 'msg info capav' }, h('div', null, h('b', null, 'A captura traz as notas de entrada do período '), '(NF-e e CT-e tomados) e as NFS-e do padrão nacional. Para as ', h('b', null, 'saídas'), ', baixe o .zip no ATF da SEFAZ-PB ou no emissor e use ', h('b', null, '“Anexar saídas”'), ' na empresa.'),
-        h('div', { style: { marginTop: '6px' } }, `Os XMLs ficam aqui por ${DIAS_GUARDA} dias: baixe o .zip da competência para guardar. A guarda legal dos XMLs (5 anos) é da empresa.`)),
+      h('div', { class: 'msg info capav' }, h('b', null, 'A captura traz as notas de entrada do período '), '(NF-e e CT-e tomados) e as NFS-e do padrão nacional. Para as ', h('b', null, 'saídas'), ', baixe o .zip no ATF da SEFAZ-PB ou no emissor e use ', h('b', null, '“Anexar saídas”'), ' na empresa.'),
+      h('div', { class: 'msg warn slim capav' }, `Os XMLs ficam disponíveis por ${DIAS_GUARDA} dias. Baixe o .zip da competência para guardar. A guarda legal dos XMLs (5 anos) é da empresa.`),
       cartaoOpcoes(), cartaoEmpresas(),
-      h('div', { class: 'capgo' }, btn, h('button', { class: 'btn', id: 'cap-testar', disabled: ST.rodando, onclick: testarConexao }, 'Testar conexão'), h('small', { class: 'muted' }, ST.modo === 'todas' ? `${emps.length} empresa${emps.length === 1 ? '' : 's'}` : `${ST.sel.size} empresa${ST.sel.size === 1 ? ' escolhida' : 's escolhidas'}`)), ...(prog ? [prog] : []),
+      h('div', { class: 'capgo' }, btn, h('button', { class: 'btn', id: 'cap-testar', disabled: ST.rodando, onclick: testarConexao }, 'Testar conexão'), h('small', { class: 'muted' }, ST.modo === 'todas' ? `${emps.length} empresa(s)` : `${ST.sel.size} empresa(s) escolhida(s)`)), ...(prog ? [prog] : []),
       h('div', { class: 'caph2', id: 'cap-caixas' }, h('h3', null, `Notas capturadas · ${compLonga(S.comp)}`)), caixas());
   }
   await carregar();

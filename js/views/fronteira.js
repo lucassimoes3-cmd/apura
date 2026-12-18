@@ -12,7 +12,6 @@ import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { aPagarGuia } from '../painel.js';
 import { perguntarRecorrente, marcarVinculadas } from '../recorrente.js';
 import { conferirEmpresa, avisoSemIE, guardarImportacao, retomarImportacao } from './conferencia.js';
-const qtdNotas = (n) => `${n} ${n === 1 ? 'nota' : 'notas'}`;
 
 const RECEITAS = [
   { codigo: '1154', descricao: 'ICMS Normal Fronteira' },
@@ -339,7 +338,7 @@ export async function viewFronteira(ctx) {
     if (F.modo === 'conferencia') {
       return h('div', null, h('div', { class: 'lbl' }, 'Guias da SEFAZ'),
         F.guias.length ? h('div', { class: 'glist' }, ...F.guias.map((g, i) => h('div', { class: 'gl' },
-          h('div', null, h('b', null, `${g.receita} · ${descReceita(g.receita)}`), h('div', { class: 'small muted num' }, `Ref. ${g.referencia || compBarra(S.comp)} · venc. ${fmtData(g.vencimento)} · ${qtdNotas(g.notas.length)}`)),
+          h('div', null, h('b', null, `${g.receita} · ${descReceita(g.receita)}`), h('div', { class: 'small muted num' }, `Ref. ${g.referencia || compBarra(S.comp)} · venc. ${fmtData(g.vencimento)} · ${g.notas.length} notas`)),
           h('b', { class: 'num' }, fmtMoeda(g.total)),
           h('button', { class: 'x', title: 'Remover', onclick: () => { F.guias.splice(i, 1); F.resultado = null; redesenha(); } }, '×'))))
           : h('div', { class: 'small muted', style: { marginBottom: '14px' } }, 'Nenhum extrato ainda. Inclua o PDF do extrato junto com as notas.'));
@@ -357,7 +356,7 @@ export async function viewFronteira(ctx) {
   function resumoImportacao() {
     const itens = F.notas.reduce((s, n) => s + n.itens.length, 0);
     const lin = [];
-    if (F.notas.length) lin.push(h('div', { class: 'kv' }, h('span', null, 'Notas de outros estados'), h('b', null, `${qtdNotas(F.notas.length)} · ${itens} ${itens === 1 ? 'item' : 'itens'}`)));
+    if (F.notas.length) lin.push(h('div', { class: 'kv' }, h('span', null, 'Notas de outros estados'), h('b', null, `${F.notas.length} notas · ${itens} itens`)));
     if (F.descartadas.length) lin.push(h('div', { class: 'kv muted' }, h('span', null, 'Notas internas (PB) descartadas'), h('span', null, String(F.descartadas.length))));
     if (F.outroDest.length) lin.push(h('div', { class: 'kv muted', title: F.outroDest.map((n) => n.numero).join(', ') }, h('span', null, 'De outro destinatário (fora)'), h('span', null, String(F.outroDest.length))));
     const duv = F.notas.filter((n) => n.leituraDuvidosa).length;
@@ -387,7 +386,7 @@ export async function viewFronteira(ctx) {
     if (rep.length && !(await confirmar({ titulo: `${rep.length} nota(s) já estão em outra fatura`, texto: rep.slice(0, 8).map((x) => `NF ${x.numero} (${x.onde})`).join(' · ') + (rep.length > 8 ? ` e mais ${rep.length - 8}` : '') + '. Confira para não cobrar nem contestar a mesma nota duas vezes.', ok: 'Importar mesmo assim', cancelar: 'Cancelar' }))) { toast('Importação cancelada.'); return; }
     for (const x of rep) F.repetidas[x.k] = x.onde;
     adicionar(r, true); redesenha();
-    toast(`${qtdNotas(r.notas.length)} e ${r.guias.length} ${r.guias.length === 1 ? 'extrato lido' : 'extratos lidos'}${r.erros.length ? ` · ${r.erros.length} com erro` : ''}.`);
+    toast(`${r.notas.length} nota(s) e ${r.guias.length} extrato(s) lidos${r.erros.length ? ` · ${r.erros.length} com erro` : ''}.`);
   }
   // notas que já aparecem em outra fatura (mesma competência ou meses próximos)
   function notasRepetidas(r) {
@@ -505,7 +504,7 @@ export async function viewFronteira(ctx) {
       h('button', { class: 'btn primary sm', disabled: pendentes() > 0, title: pendentes() ? 'Classifique todos os itens da fatura' : '', onclick: () => irPasso(3) }, 'Calcular →'));
     const dica = F.filtro === 'fora' ? h('div', { class: 'msg info slim' }, 'Estas notas foram importadas, mas não estão na fatura da SEFAZ. Não precisam ser classificadas para calcular.') : null;
     const ajuda = F.agrupar === 'itens' ? h('div', { class: 'kbd small muted' }, h('kbd', null, '↑'), h('kbd', null, '↓'), ' navegar · ', h('kbd', null, 'A'), ' aceitar sugestão · ', h('kbd', null, 'N'), ' não entra · ',
-      h('kbd', null, '1'), '–', h('kbd', null, String(ORD.length)), ' escolher a classe · os parecidos recebem a mesma sugestão na hora')
+      h('kbd', null, '1'), '–', h('kbd', null, '6'), ' escolher a classe · os parecidos recebem a mesma sugestão na hora')
       : h('div', { class: 'small muted', style: { marginTop: '10px' } }, 'Escolha a classe do grupo inteiro. Marque “virar regra” para o sistema sugerir sempre assim.');
     if (!visiveis.length) return h('div', null, barra, dica, h('div', { class: 'card allok' }, F.filtro === 'pend' ? 'Nenhum item sem sugestão. Confira os sugeridos.' : 'Nada neste filtro.'), ajuda);
     if (F.agrupar !== 'itens') return h('div', null, barra, dica, tabelaGrupos(visiveis), ajuda);
@@ -516,7 +515,7 @@ export async function viewFronteira(ctx) {
       atual.linhas.push({ ...x, i });
     });
     const tabela = h('div', { class: 'tcard', id: 'fr-tab', tabindex: '0', onkeydown: teclado },
-      tabelaOrdenavel(h('table', { class: 'tbl itens fixa' }, h('colgroup', null, h('col'), h('col', { style: { width: '96px' } }), h('col', { style: { width: '70px' } }), h('col', { style: { width: '120px' } }), h('col', { style: { width: '230px' } }), h('col', { style: { width: '44px' } })),
+      tabelaOrdenavel(h('table', { class: 'tbl itens' },
         h('thead', null, h('tr', null, h('th', null, 'Produto'), h('th', null, 'NCM'), h('th', null, 'CFOP'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Classe'), h('th', null, ''))),
         h('tbody', null, ...grupos.flatMap((g) => [
           h('tr', { class: 'grp' }, h('td', { colspan: '6' }, h('b', null, `NF ${g.n.numero}`), ` · ${g.n.emit.nome || fmtCNPJ(g.n.emit.cnpj)} · ${g.n.emit.uf}`,
@@ -886,7 +885,7 @@ export async function viewFronteira(ctx) {
       });
       const fora = lst.filter((x) => !x.on);
       if (fora.length) blocos.push(h('div', { class: 'small muted', style: { marginTop: '10px' } }, 'Fora do pedido: ', ...fora.map((x) => h('a', { class: 'rchip off', onclick: () => { x.on = true; desenha(); } }, `${x.l.numero} +`))));
-      if (!emp.cnae && lst.some((x) => /\{cnae\}/.test(R.modelos.find((m) => m.id === x.modelo)?.texto || ''))) blocos.splice(1, 0, h('div', { class: 'msg warn slim' }, 'Cadastre o CNAE em Cadastro › Perfil da empresa para ele entrar na justificativa.'));
+      if (!emp.cnae && lst.some((x) => /\{cnae\}/.test(R.modelos.find((m) => m.id === x.modelo)?.texto || ''))) blocos.splice(1, 0, h('div', { class: 'msg warn slim' }, 'Cadastre o CNAE em Perfil da empresa para ele entrar na justificativa.'));
       corpo.replaceChildren(...blocos.filter(Boolean));
     };
     desenha();
@@ -1171,7 +1170,7 @@ export async function viewFronteira(ctx) {
     desenhaL(); atualiza();
     const fechar = abrirModal('Resultado da revisão', [
       h('p', { class: 'small muted' }, `Enviada em ${fmtData(rv.enviada_em)}${rv.protocolo ? ' · protocolo ' + rv.protocolo : ''}. Todas as notas começam como deferidas: marque apenas as que não passaram.`),
-      tot, L.length > 6 ? h('div', { class: 'rvbusca' }, campoBusca, h('span', { class: 'small muted' }, `${qtdNotas(L.length)} · indeferidas e alteradas aparecem primeiro`)) : null, corpo, h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data da resposta'), data), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Parecer do auditor (PDF, opcional)'), arq))],
+      tot, L.length > 6 ? h('div', { class: 'rvbusca' }, campoBusca, h('span', { class: 'small muted' }, `${L.length} notas · indeferidas e alteradas aparecem primeiro`)) : null, corpo, h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Data da resposta'), data), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Parecer do auditor (PDF, opcional)'), arq))],
     [['Desfazer envio', async () => { fechar(); await gravarRevisao(receita, null); }], ['Salvar resultado', async () => {
       if (L.some((x) => x.resultado === 'alterado' && (x.valorAuditor == null || isNaN(x.valorAuditor)))) { toast('Informe o ICMS devido nas notas com valor alterado.'); return; }
       fechar();
@@ -1263,7 +1262,7 @@ export function resumoFatura(a) {
       ...(conc.some((x) => x.revisao && x.revisao.status !== 'enviada' && x.revisao.valor_final != null) ? [['A pagar', conc.reduce((t, x) => t + (x.revisao && x.revisao.status !== 'enviada' && x.revisao.valor_final != null ? (x.cobrado || 0) - x.revisao.valor_final : (x.cobrado || 0) - (x.contestavel || 0)), 0), 'var(--b-d)']] : [])]
     : conc.length ? [['A recolher', soma('devido')]] : [];
   const nNotas = d.notas?.length;
-  return { titulo, sub: `${nNotas ? qtdNotas(nNotas) + ' · ' : ''}${a.status === 'concluida' ? 'concluída' : 'em andamento'} · ${quando}`, valores, receitas: recs };
+  return { titulo, sub: `${nNotas ? nNotas + ' notas · ' : ''}${a.status === 'concluida' ? 'concluída' : 'em andamento'} · ${quando}`, valores, receitas: recs };
 }
 function revisaoPendente(a) { return Object.entries(a.resultado?.receitas || {}).find(([, x]) => x.revisao?.status === 'enviada')?.[0] || null; }
 export function statusFatura(a) {
@@ -1343,5 +1342,5 @@ function exemploFicticio(emp, comp) {
       notas: [{ numero: '7781', cnpj: '77777777000191', uf: 'RJ', icms: 444.94, bc: 0, frete: 0 }] },
   ];
   guias.forEach((g) => { g.total = r2(g.notas.reduce((s, n) => s + n.icms, 0)); });
-  return { notas, guias, erros: [], avisos: [`Exemplo: ${notas.length} notas fictícias e ${guias.length} extratos fictícios (uma nota fica fora da fatura).`] };
+  return { notas, guias, erros: [], avisos: ['Exemplo: 5 notas fictícias e 2 extratos fictícios.'] };
 }

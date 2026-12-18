@@ -27,16 +27,16 @@ export async function viewConvencoes({ S, cabecalho }) {
     const acoes = [
       h('button', { class: 'btn ghost', id: 'cv-consultar', disabled: !sinds.length, onclick: () => consultar(null) }, 'Consultar agora'),
       h('button', { class: 'btn ghost', id: 'cv-pdf', onclick: () => inpPdf.click() }, 'Guardar convenção (PDF)'),
-      sinds.length ? h('button', { class: 'btn primary', id: 'cv-novo', onclick: () => editarSind(null) }, '+ Sindicato') : null, inpPdf].filter(Boolean);
+      h('button', { class: 'btn primary', id: 'cv-novo', onclick: () => editarSind(null) }, '+ Sindicato'), inpPdf];
     const corpo = [cabecalho('Convenção coletiva', 'Sindicatos da empresa, consulta automática no Mediador e comparação das convenções', acoes)];
     if (erro) { corpo.push(h('div', { class: 'msg err' }, erro)); raiz.replaceChildren(...corpo); return; }
-    corpo.push(h('div', { class: 'msg info slim', id: 'cv-explica' }, 'Toda manhã o apura. consulta o Mediador, do Ministério do Trabalho, pelo CNPJ de cada sindicato: avisa quando sai convenção nova registrada e quando a atual está para vencer. Se o site do governo não responder, a situação fica “Mediador fora do ar”, nada do que já estava gravado se perde e a consulta é feita de novo na manhã seguinte. Você também pode usar “Consultar agora” a qualquer hora. Guarde o PDF da convenção para comparar as cláusulas com a anterior.'));
+    corpo.push(h('div', { class: 'msg info slim', id: 'cv-explica' }, 'Toda manhã o apura. consulta o Mediador, do Ministério do Trabalho, pelo CNPJ de cada sindicato: avisa quando sai convenção nova registrada, quando a atual vence e quando o site do governo está fora do ar. Guarde o PDF da convenção para comparar as cláusulas com a anterior.'));
     corpo.push(telaSindicatos(), telaConvencoes());
     raiz.replaceChildren(...corpo);
   }
 
   function telaSindicatos() {
-    if (!sinds.length) return h('div', { class: 'card', id: 'cv-vazio' }, h('h3', null, 'Nenhum sindicato cadastrado'), h('div', { class: 'small muted', style: { marginBottom: '12px' } }, 'Cadastre o CNPJ do sindicato dos empregados (e o patronal, se quiser acompanhar também). O apura. passa a consultar todo dia.'), h('button', { class: 'btn primary', id: 'cv-novo', onclick: () => editarSind(null) }, '+ Cadastrar sindicato'));
+    if (!sinds.length) return h('div', { class: 'card', id: 'cv-vazio' }, h('h3', null, 'Nenhum sindicato cadastrado'), h('div', { class: 'small muted', style: { marginBottom: '12px' } }, 'Cadastre o CNPJ do sindicato dos empregados (e o patronal, se quiser acompanhar também). O apura. passa a consultar todo dia.'), h('button', { class: 'btn primary', onclick: () => editarSind(null) }, '+ Cadastrar sindicato'));
     return h('div', { class: 'tcard nftab', style: { marginBottom: '16px' } }, h('table', { class: 'tbl res', id: 'cv-sinds' },
       h('thead', null, h('tr', null, h('th', null, 'Sindicato'), h('th', null, 'Situação'), h('th', null, 'O que o Mediador mostrou'), h('th', null, 'Consulta'), h('th', null, 'Todo dia'), h('th'))),
       h('tbody', null, ...sinds.map((s) => {

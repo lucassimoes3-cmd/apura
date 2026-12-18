@@ -27,8 +27,7 @@ const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(Stri
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
-const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Controle de entradas.';
-export const AVISO_EXCLUIR_NOTA = 'Esse lançamento só pode ser excluído pelo usuário que deu entrada ou pelo gestor do departamento.';
+const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Arquivo de notas.';
 const msgSql = (e) => String(e?.message || e || '').replace(/^.*?ERROR:\s*/, '');
 
 // ============================ SUPABASE ============================
@@ -435,7 +434,7 @@ export class SupabaseStore {
   async protegerSalarios(esc, ligar) { return this._rpc('apura_proteger_salarios', { esc, ligar: !!ligar }); }
   async meusPoderes(esc) { if (!esc) return null; const { data, error } = await this.sb.rpc('apura_meus_poderes', { esc }); return error ? null : data; }
   // ---- 1.21: convenção coletiva (DP)
-  // ---- Controle de entradas (Controladoria)
+  // ---- Arquivo de notas (Controladoria)
   async notasArquivo(empresaId, { ini = null, fim = null, busca = '' } = {}) {
     let q = this.sb.from('notas_arquivo').select('*').eq('empresa_id', empresaId).is('excluida_em', null);
     if (ini) q = q.gte('entrada_em', ini); if (fim) q = q.lt('entrada_em', fim);
@@ -454,13 +453,7 @@ export class SupabaseStore {
     const res = id ? await this.sb.from('notas_arquivo').update(r).eq('id', id).select().single() : await this.sb.from('notas_arquivo').insert({ ...r, ...(entrada_em ? { entrada_em } : {}) }).select().single();
     if (res.error && semTabela(res.error)) throw new Error(PRECISA_V19); return ok(res);
   }
-  // só quem deu entrada ou o gestor da Controladoria pode excluir (o banco também confere)
-  async podeExcluirNotaArquivo(id) { const { data, error } = await this.sb.rpc('apura_pode_excluir_nota', { nid: id }); return error ? true : !!data; }
-  async excluirNotaArquivo(id, nome = '') {
-    const { data, error } = await this.sb.from('notas_arquivo').update({ excluida_em: new Date().toISOString(), excluida_nome: nome || '' }).eq('id', id).select('id');
-    if (error) throw new Error(/só pode ser excluído/i.test(error.message || '') ? AVISO_EXCLUIR_NOTA : erroAmigavel(error));
-    if (!data?.length) throw new Error(AVISO_EXCLUIR_NOTA);
-  }
+  async excluirNotaArquivo(id, nome = '') { ok(await this.sb.from('notas_arquivo').update({ excluida_em: new Date().toISOString(), excluida_nome: nome || '' }).eq('id', id)); }
   async sindicatos(empresaId) { const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').eq('empresa_id', empresaId).order('nome'); if (error) { if (semTabela(error)) throw new Error(PRECISA_V18); throw new Error(erroAmigavel(error)); } return data; }
   async sindicatosDe(ids) { const l = [].concat(ids); if (!l.length) return []; const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').in('empresa_id', l); return error ? [] : data; }
   async salvarSindicato(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes_sindicatos').update(r).eq('id', id).select().single() : await this.sb.from('convencoes_sindicatos').insert(r).select().single()); }
@@ -622,7 +615,7 @@ export class DemoStore {
     const niv = (dep) => { const d = s.deptos[dep]; if (dono && !d?.responsavel) return 'editar'; if (d?.responsavel === 'demo') return 'editar'; return s.acessos[`demo:${dep}`]?.nivel || 'editar'; };
     return { dono, compartilhado: s.membros.length > 0, pode_gerar_codigo_empresa: dono, pode_convidar: dono, deptos, niveis: { fiscal: niv('fiscal'), compras: niv('compras'), dp: niv('dp') }, ver_salarios: true };
   }
-  // ---- Controle de entradas: no modo demonstração vem com notas de exemplo (fornecedores inventados)
+  // ---- Arquivo de notas: no modo demonstração vem com notas de exemplo (fornecedores inventados)
   _arqSeed(eid) {
     this.db.notasArquivo ||= []; this.db._arqSeeded ||= new Set();
     if (this.db._arqSeeded.has(eid)) return; this.db._arqSeeded.add(eid);
@@ -634,7 +627,7 @@ export class DemoStore {
       for (let j = 0; j < qt; j++) {
         k++; const ent = new Date(dia); ent.setHours(8 + ((k * 3) % 9), (k * 17) % 60, 0, 0); if (ent > hoje) ent.setTime(hoje.getTime() - k * 60000);
         const em = new Date(ent); em.setDate(em.getDate() - 1 - (k % 6));
-        this.db.notasArquivo.push({ id: 'na-' + eid + '-' + k, empresa_id: eid, numero: String(41200 + k * 37 + (k % 5) * 1000), fornecedor: forn[(k * 5) % forn.length], emissao: em.toISOString().slice(0, 10), entrada_em: ent.toISOString(), criado_por: k % 4 ? 'demo' : 'ana-exemplo', criado_nome: k % 4 ? 'Lucas' : 'Ana', criado_em: ent.toISOString(), excluida_em: null });
+        this.db.notasArquivo.push({ id: 'na-' + eid + '-' + k, empresa_id: eid, numero: String(41200 + k * 37 + (k % 5) * 1000), fornecedor: forn[(k * 5) % forn.length], emissao: em.toISOString().slice(0, 10), entrada_em: ent.toISOString(), criado_nome: k % 4 ? 'Lucas' : 'Ana', criado_em: ent.toISOString(), excluida_em: null });
       }
     }
   }
@@ -648,16 +641,9 @@ export class DemoStore {
   async salvarNotaArquivo(x) {
     this.db.notasArquivo ||= [];
     if (x.id) { const i = this.db.notasArquivo.findIndex((y) => y.id === x.id); this.db.notasArquivo[i] = { ...this.db.notasArquivo[i], ...x, alterado_em: new Date().toISOString() }; return this.db.notasArquivo[i]; }
-    const agora = new Date().toISOString(); const n = { ...x, id: 'na-' + Date.now() + Math.random().toString(36).slice(2, 6), criado_por: 'demo', entrada_em: x.entrada_em || agora, criado_em: agora, excluida_em: null }; this.db.notasArquivo.push(n); return n;
+    const agora = new Date().toISOString(); const n = { ...x, id: 'na-' + Date.now() + Math.random().toString(36).slice(2, 6), entrada_em: x.entrada_em || agora, criado_em: agora, excluida_em: null }; this.db.notasArquivo.push(n); return n;
   }
-  _gestorCompras(eid) {
-    const e = this.db.empresas.find((x) => x.id === eid); const esc = e?.escritorio_id; const s = esc ? this._esc(esc) : null;
-    if (!s || !s.membros.length) return true; // demonstração: você é o dono da empresa
-    const resp = s.deptos.compras?.responsavel; if (resp) return resp === 'demo';
-    return ((this.db.escritorios || []).find((x) => x.id === esc)?.owner || 'demo') === 'demo';
-  }
-  async podeExcluirNotaArquivo(id) { const r = (this.db.notasArquivo || []).find((y) => y.id === id); return !!r && (r.criado_por === 'demo' || this._gestorCompras(r.empresa_id)); }
-  async excluirNotaArquivo(id, nome = '') { const r = (this.db.notasArquivo || []).find((y) => y.id === id); if (!r) return; if (!(await this.podeExcluirNotaArquivo(id))) throw new Error(AVISO_EXCLUIR_NOTA); r.excluida_em = new Date().toISOString(); r.excluida_nome = nome; r.excluida_por = 'demo'; }
+  async excluirNotaArquivo(id, nome = '') { const r = (this.db.notasArquivo || []).find((y) => y.id === id); if (r) { r.excluida_em = new Date().toISOString(); r.excluida_nome = nome; } }
   async sindicatos(eid) { return (this.db.sindicatos ||= []).filter((x) => x.empresa_id === eid); }
   async sindicatosDe(ids) { return (this.db.sindicatos ||= []).filter((x) => ids.includes(x.empresa_id)); }
   async salvarSindicato(x) { this.db.sindicatos ||= []; if (x.id) { const i = this.db.sindicatos.findIndex((y) => y.id === x.id); this.db.sindicatos[i] = { ...this.db.sindicatos[i], ...x }; return this.db.sindicatos[i]; } if (this.db.sindicatos.some((y) => y.empresa_id === x.empresa_id && y.cnpj === x.cnpj)) throw new Error('Este sindicato já está cadastrado nesta empresa.'); const n = { status: 'novo', status_texto: '', achados: [], monitorar: true, ...x, id: 'sd-' + Date.now() + Math.random().toString(36).slice(2, 6), criado_em: new Date().toISOString() }; this.db.sindicatos.push(n); return n; }

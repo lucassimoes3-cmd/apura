@@ -33,7 +33,7 @@ export function conferirEmpresa({ S, emp, itens, abrir }) {
   });
 }
 export function avisoSemIE(emp) {
-  return !dig(emp.ie) ? 'Cadastre a Inscrição Estadual em Cadastro › Perfil da empresa para o sistema conferir se o extrato da SEFAZ é desta empresa.' : '';
+  return !dig(emp.ie) ? 'Cadastre a Inscrição Estadual em Perfil da empresa para o sistema conferir se o extrato da SEFAZ é desta empresa.' : '';
 }
 
 // importação guardada para continuar na empresa certa
