@@ -64,11 +64,12 @@ function posicionar(s, animar) {
   if (!on || !on.offsetWidth) { if (ind) ind.style.opacity = '0'; return; }
   if (!ind) { ind = h('span', { class: 'ind sem', 'aria-hidden': 'true' }); s.prepend(ind); }
   const k = chaveSeg(s);
+  // posição relativa antes de medir: sem isso a 1ª medida sai do lugar (pílula desalinhada)
+  const primeira = !s.classList.contains('vivo'); if (primeira) s.classList.add('vivo');
   const alvo = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, ht: on.offsetHeight };
   const aplica = (p) => { ind.style.width = p.w + 'px'; ind.style.height = p.ht + 'px'; ind.style.transform = `translate(${p.x}px, ${p.y}px)`; ind.style.opacity = '1'; };
   const antes = ultimaPos.get(k);
-  if (!s.classList.contains('vivo')) {
-    s.classList.add('vivo');
+  if (primeira) {
     ind.classList.add('sem'); aplica(antes && animar ? antes : alvo); void ind.offsetWidth;
     ind.classList.remove('sem'); if (antes && animar) aplica(alvo);
   } else aplica(alvo);
