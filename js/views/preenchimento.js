@@ -1,7 +1,7 @@
 // apura. — Preenchimento para geração de declarações (dados do contador e dados de EFD de cada empresa)
 // Preenche uma vez; serve para o SPED Fiscal e o SPED Contribuições. O botão "Importar dados de preenchimento"
 // lê um SPED antigo (TXT) ou, para a empresa, o Cartão CNPJ (PDF). Quem nunca teve SPED preenche à mão.
-import { h, toast, fmtCNPJ, soDigitos } from '../ui.js';
+import { h, toast, fmtCNPJ, soDigitos, janelaFechavel } from '../ui.js';
 import { textoDoPdf } from '../fiscal/leitura.js';
 import { lerCartaoCnpj } from '../fiscal/documentos.js';
 import { bytesParaTexto } from '../fiscal/sped.js';
@@ -111,7 +111,7 @@ export async function viewPreenchimento({ S, cabecalho }) {
       h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: fechar }, 'Fechar'), h('button', { class: 'btn primary', onclick: async () => {
         try { await store.salvarPreench('empresa:' + e.id, e.id, d); fechar(); toast('Dados da empresa salvos.'); desenha(); } catch (err) { toast(err.message); }
       } }, 'Salvar'))));
-    document.body.append(ov);
+    document.body.append(janelaFechavel(ov, fechar));
   }
 
   async function telaEmpresas() {

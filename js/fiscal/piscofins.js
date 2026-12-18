@@ -733,8 +733,11 @@ export function sufValido(raiz, suf) {
 // versoes = lerFiscalFiliais(...) ou null (modelo vazio); alter = { suf: novo valor do aluguel }
 // Modelo vazio: genérico, sem nenhum dado de empresa. Planilha preenchida: dados da própria empresa.
 // Layout 2 (padrão apura.): CFOP e descrição em colunas separadas, colunas de valor lado a lado, sem colunas vazias.
-export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = null, alter = {}, modelo = false }) {
+export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = null, alter = {}, modelo = false, energia = null }) {
   const [ano, mes] = comp.split('-'); const raiz = String(emp?.cnpj || '').slice(0, 8); const vazio = !versoes;
+  // faturas de energia (opcional): valor por estabelecimento; a da matriz vai na linha de energia dos créditos
+  const msufE = String(emp?.cnpj || '').slice(8); const enSuf = (!vazio && energia?.porSuf) || {};
+  const resEn = { comEnergia: [], matriz: 0, outroMes: [], soltas: energia?.soltas || [], ilegiveis: energia?.ilegiveis || [], lidas: energia?.lidas || 0, usou: !!energia && !vazio };
   const M = new Map(); const set = (ref, c) => M.set(ref, c); const r2 = (x) => Math.round(x * 100) / 100;
   const mg = []; const alt = {};
   const fmtCnpj = (c) => String(c || '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
@@ -788,7 +791,8 @@ export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = nul
       set('A' + r, { v: rot[k], s: 'td' }); ['B', 'C', 'D', 'E', 'G', 'I'].forEach((c) => set(c + r, { v: '', s: 'td' })); mg.push(`A${r}:E${r}`);
       const cf = (grupos[k] || []).filter((c) => rowsX[c]);
       if (manuais[k]) {
-        const val = !vazio && REPETE_CRED.has(k) ? Number(tpl?.[k]?.G || 0) : '';
+        let val = !vazio && REPETE_CRED.has(k) ? Number(tpl?.[k]?.G || 0) : '';
+        if (k === 'energia' && enSuf[msufE]?.valor > 0) { val = enSuf[msufE].valor; resEn.matriz = val; if (enSuf[msufE].outroMes.length) resEn.outroMes.push(`Matriz (${enSuf[msufE].outroMes.join(', ')})`); }
         set('F' + r, { v: val, s: 'in' }); const g = Number(val) || 0;
         set('H' + r, { f: `F${r}*${manuais[k].pis}`, v: r2(g * manuais[k].pis), s: 'calc' }); set('J' + r, { f: `F${r}*${manuais[k].cof}`, v: r2(g * manuais[k].cof), s: 'calc' });
         set('G' + r, { v: manuais[k].pis, s: 'pctc' }); set('I' + r, { v: manuais[k].cof, s: 'pctc' });
@@ -814,17 +818,17 @@ export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = nul
   const porSuf = {};
   if (versoes) for (const v of versoes.filter((x) => x.tipo === 'fiscal' && x.comp === comp && x.cnpj.slice(0, 8) === raiz)) (porSuf[v.cnpj.slice(8)] ||= []).push(v);
   // filiais: as da planilha anterior, as do cadastro e as que vieram nos arquivos (mesmo sem cadastro)
-  const sufs = vazio ? [] : [...new Set([...(P?.filiais || []).map((x) => x.suf), ...filiais.map((x) => x.suf), ...Object.keys(porSuf)])].filter((x) => x && x !== String(emp.cnpj).slice(8)).sort();
+  const sufs = vazio ? [] : [...new Set([...(P?.filiais || []).map((x) => x.suf), ...filiais.map((x) => x.suf), ...Object.keys(porSuf), ...Object.keys(enSuf)])].filter((x) => x && x !== String(emp.cnpj).slice(8)).sort();
   const ultimo = (l) => { const s2 = [...l].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0)); const tr = s2.filter((v) => v.remessa); return (tr.length ? tr : s2).at(-1); };
   const res = { preenchidas: [], faltam: [], conferir: [], aluguelAlterado: [], numeroErrado: [], energiaEmBranco: 0, ...res0 };
   const n0 = (x) => Number(x) || 0;
-  const linhaFil = (fr, rot, B, C, H, I, J, O, obs) => {
+  const linhaFil = (fr, rot, B, C, H, I, J, O, obs, EN = '') => {
     fs('A' + fr, rot === null ? { v: '', s: 'intxt' } : { v: rot, s: 'tdc' }); fs('B' + fr, { v: B, s: 'in' }); fs('C' + fr, { v: C, s: 'in' });
     const D = n0(B) - n0(C); fs('D' + fr, { f: `B${fr}-C${fr}`, v: r2(D), s: 'calc' }); fs('E' + fr, { f: `D${fr}*1.65%`, v: r2(D * ALQ.pis), s: 'calc' }); fs('F' + fr, { f: `D${fr}*7.6%`, v: r2(D * ALQ.cof), s: 'calc' });
     fs('G' + fr, { v: H, s: 'in' }); fs('H' + fr, { v: I, s: 'in' }); fs('I' + fr, { v: J, s: 'in' });
     const K = n0(H) - n0(I) - n0(J); fs('J' + fr, { f: `G${fr}-H${fr}-I${fr}`, v: r2(K), s: 'calc' }); fs('K' + fr, { f: `J${fr}*1.65%`, v: r2(K * ALQ.pis), s: 'calc' }); fs('L' + fr, { f: `J${fr}*7.6%`, v: r2(K * ALQ.cof), s: 'calc' });
     fs('M' + fr, { v: O, s: 'in' }); fs('N' + fr, { f: `M${fr}*1.65%`, v: r2(n0(O) * ALQ.pis), s: 'calc' }); fs('O' + fr, { f: `M${fr}*7.6%`, v: r2(n0(O) * ALQ.cof), s: 'calc' });
-    fs('P' + fr, { v: '', s: 'in' }); fs('Q' + fr, { f: `P${fr}*1.65%`, v: 0, s: 'calc' }); fs('R' + fr, { f: `P${fr}*7.6%`, v: 0, s: 'calc' });
+    fs('P' + fr, { v: EN, s: 'in' }); fs('Q' + fr, { f: `P${fr}*1.65%`, v: r2(n0(EN) * ALQ.pis), s: 'calc' }); fs('R' + fr, { f: `P${fr}*7.6%`, v: r2(n0(EN) * ALQ.cof), s: 'calc' });
     fs('S' + fr, { v: obs || '', s: rot === null ? 'intxt' : 'obs' });
   };
   let fr = 2;
@@ -847,11 +851,17 @@ export function gerarModeloPC({ emp, comp, P = null, filiais = [], versoes = nul
     if (aviso) obs = obs ? `${aviso} ${obs}` : aviso;
     const O = alter[suf] != null && alter[suf] !== '' ? Number(alter[suf]) : Number(t?.O || 0);
     if (alter[suf] != null && alter[suf] !== '' && Number(alter[suf]) !== Number(t?.O || 0)) res.aluguelAlterado.push(rot);
-    linhaFil(fr, rot, B, C, H, I, J, O, obs); fr++;
+    const en = enSuf[suf]; let EN = '';
+    if (en?.valor > 0) {
+      EN = en.valor; resEn.comEnergia.push(rot);
+      if (en.n > 1) obs = obs ? `${obs} Energia: soma de ${en.n} faturas.` : `Energia: soma de ${en.n} faturas.`;
+      if (en.outroMes.length) { const t = `Confira o mês da fatura de energia (referência ${en.outroMes.join(', ')}).`; obs = obs ? `${obs} ${t}` : t; resEn.outroMes.push(`${rot} (${en.outroMes.join(', ')})`); }
+    }
+    linhaFil(fr, rot, B, C, H, I, J, O, obs, EN); fr++;
   }
   // modelo vazio: linhas em branco prontas para cada filial (código da filial: 0061-02)
   if (vazio) for (let k = 0; k < 200; k++) { linhaFil(fr, null, '', '', '', '', '', '', ''); fr++; }
-  res.energiaEmBranco = sufs.length;
+  res.energiaEmBranco = sufs.length - resEn.comEnergia.length; res.energia = resEn;
   const filTot = fr;
   fs('A' + fr, { v: 'Total', s: 'totr' }); fs('S' + fr, { v: '', s: 'totr' });
   'BCDEFGHIJKLMNOPQR'.split('').forEach((c) => { let t = 0; for (let x = 2; x < fr; x++) t += Number(F.get(c + x)?.v) || 0; fs(c + fr, { f: `SUM(${c}2:${c}${fr - 1})`, v: r2(t), s: 'totv' }); });

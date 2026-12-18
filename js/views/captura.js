@@ -1,6 +1,6 @@
 // apura. — Captura de notas: download apenas pelo certificado digital (NF-e de entrada, CT-e tomados e NFS-e
 // do padrão nacional), guarda por 40 dias, gera o PDF no padrão oficial e confronta com SPED, Fronteira e retenções.
-import { h, icon, toast, fmtMoeda, fmtCNPJ, fmtData, compLonga, compBarra, confirmar } from '../ui.js';
+import { h, icon, toast, fmtMoeda, fmtCNPJ, fmtData, compLonga, compBarra, confirmar, janelaFechavel } from '../ui.js';
 import { lerXmlNFe, lerZip } from '../fiscal/leitura.js';
 import { lerXmlNfse } from '../fiscal/nfse.js';
 import { varrerNota } from '../fiscal/retencoes.js';
@@ -183,7 +183,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
       linhaF('fronteira', 'Faturas do Fronteira da competência', 'Nenhuma fatura do Fronteira nesta competência.'),
       h('div', { style: { margin: '10px 0' } }, h('b', { class: 'small' }, 'Outras chaves'), area), prog, resultado,
       h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => ov.remove() }, 'Fechar'), ir)));
-    document.body.appendChild(ov);
+    document.body.appendChild(janelaFechavel(ov, () => ov.remove(), { fora: false }));
   }
 
   // ---------------------------------------------------------------- testar conexão (não grava nada)
@@ -194,7 +194,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
     const corpo = h('div', { class: 'tcbody' }, h('div', { class: 'prog' }, h('i', { style: { width: '35%' } })), h('small', { class: 'muted' }, 'Testando os servidores da SEFAZ e da NFS-e… pode levar até 1 minuto.'));
     const ov = h('div', { class: 'overlay', onclick: (ev) => { if (ev.target === ov) ov.remove(); } }, h('div', { class: 'modal tcmodal', id: 'cap-teste' }, h('h3', null, 'Testar conexão · ' + nomeEmp(alvo)), h('p', { class: 'muted' }, 'Tenta falar com cada servidor sem e com o certificado. Não baixa nem grava notas e não envia eventos.'), corpo,
       h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: () => ov.remove() }, 'Fechar'))));
-    document.body.appendChild(ov);
+    document.body.appendChild(janelaFechavel(ov, () => ov.remove(), { fora: false }));
     let r;
     try { r = await store.testarConexao(alvo.id); } catch (err) { corpo.replaceChildren(h('div', { class: 'msg err' }, err.message)); return; }
     const cel = (x) => x.ok ? h('span', { class: 'pill green' }, `Conectou (${x.status})`) : h('span', { class: 'pill red', title: x.erro }, 'Recusou');
@@ -338,7 +338,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
           catch (err) { toast('A SEFAZ não aceitou: ' + err.message); }
           await carregar(); desenha();
         } }, 'Registrar na SEFAZ'))));
-    document.body.appendChild(ov);
+    document.body.appendChild(janelaFechavel(ov, () => ov.remove(), { fora: false }));
   }
 
   // ---------------------------------------------------------------- confronto
@@ -412,7 +412,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
       h('div', { class: 'cfks' }, kpi('ok', 'Tudo certo', String(tot.ok)), kpi('at', 'Para conferir', `${tot.atencao} nota${tot.atencao === 1 ? '' : 's'}`), kpi('fa', 'Falta arquivo', String(tot.falta))),
       ...secs.sort((a, b) => ordem[a.st] - ordem[b.st]).map(linha),
       h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: () => ov.remove() }, 'Fechar'))));
-    document.body.appendChild(ov);
+    document.body.appendChild(janelaFechavel(ov, () => ov.remove(), { fora: false }));
   }
 
   // ---------------------------------------------------------------- tela

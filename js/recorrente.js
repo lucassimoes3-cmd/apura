@@ -92,7 +92,7 @@ export async function perguntarRecorrente({ store, S, emp, modulo, itens, forcar
         if (n) { toast(n === 1 ? 'Atividade cadastrada: aparece todo mês em Atividades.' : `${n} atividades cadastradas.`); await marcarVinculadas({ store, S, emp, modulo, receitas: pend.map((x) => x.receita) }); }
       } catch (e) { toast('Não foi possível cadastrar: ' + e.message); }
     } }, 'Cadastrar');
-    const ov = h('div', { class: 'overlay' }, h('div', { class: 'modal lg rcmod', role: 'dialog', 'aria-modal': 'true' },
+    const ov = h('div', { class: 'overlay', onclick: (e) => { if (e.target === ov) fechar(null); } }, h('div', { class: 'modal lg rcmod', role: 'dialog', 'aria-modal': 'true' },
       h('div', { class: 'mh' }, h('h3', null, pend.length > 1 ? 'Lembrar destas guias todo mês?' : 'Lembrar desta guia todo mês?'), h('button', { class: 'x', 'aria-label': 'Fechar', onclick: () => fechar(null) }, '×')),
       h('p', { class: 'small muted' }, 'Cadastra como atividade recorrente: aparece nas Pendências e no calendário, com aviso 3 dias antes, e é concluída automaticamente quando a guia for concluída no apura.'),
       h('div', { class: 'rclist' }, ...linhas), opBox,

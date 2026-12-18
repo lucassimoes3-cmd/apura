@@ -2,7 +2,7 @@
 // A planilha manda: o apura. refaz a conta, segue a planilha onde ela usou outra fórmula e mostra a diferença.
 import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerZip, textoDoPdf } from '../fiscal/leitura.js';
-import { lerFatura, linhasDasPaginas, conferirEnergia } from '../fiscal/energia.js';
+import { lerFatura, linhasDasPaginas, conferirEnergia, energiaParaPlanilha } from '../fiscal/energia.js';
 import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F, gerarModeloPC, tipoEscrituracao } from '../fiscal/piscofins.js';
 import { vencimentoFederal } from '../fiscal/contrib.js';
 import { landingModulo, demonstrativo, evento, excluirCompetencia } from './modulo.js';
@@ -557,6 +557,13 @@ export async function viewPisCofins({ S, cabecalho }) {
     const inp = h('input', { type: 'file', multiple: true, accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => { arqs = [...arqs, ...e.target.files]; nomeArq.textContent = `✓ ${arqs.length} arquivo(s)`; drop.classList.add('ok'); e.target.value = ''; } });
     const drop = h('div', { class: 'pcslot', id: 'pc-mdrop', tabindex: 0, onclick: () => inp.click(), ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); arqs = [...arqs, ...e.dataTransfer.files]; nomeArq.textContent = `✓ ${arqs.length} arquivo(s)`; drop.classList.add('ok'); } },
       h('span', { class: 'pcslot-n' }, '↑'), h('div', { class: 'pcslot-t' }, h('b', null, 'SPED Fiscal da matriz e das filiais do mês'), h('small', null, '.txt ou .zip, mesmo com pastas e recibos · CFOPs da matriz e vendas, ICMS e compras de cada filial')), nomeArq, inp);
+    // faturas de energia (opcional): preenchem a coluna Energia de cada filial e a linha de energia da matriz
+    let arqsEn = [];
+    const nomeEn = h('div', { class: 'pcslot-arq' });
+    const poeEn = (lst) => { arqsEn = [...arqsEn, ...[...lst].filter((f) => /\.(pdf|zip)$/i.test(f.name))]; nomeEn.textContent = arqsEn.length ? `✓ ${arqsEn.length} arquivo(s)` : ''; dropEn.classList.toggle('ok', !!arqsEn.length); };
+    const inpEn = h('input', { type: 'file', multiple: true, accept: '.pdf,.zip', style: { display: 'none' }, onchange: (e) => { poeEn(e.target.files); e.target.value = ''; } });
+    const dropEn = h('div', { class: 'pcslot', id: 'pc-mdrop-en', tabindex: 0, style: { marginTop: '10px' }, onclick: () => inpEn.click(), ondragover: (e) => { e.preventDefault(); dropEn.classList.add('over'); }, ondragleave: () => dropEn.classList.remove('over'), ondrop: (e) => { e.preventDefault(); dropEn.classList.remove('over'); poeEn(e.dataTransfer.files); } },
+      h('span', { class: 'pcslot-n' }, '↑'), h('div', { class: 'pcslot-t' }, h('b', null, 'Faturas de energia'), h('small', null, 'PDFs ou um .zip com os PDFs · opcional · preenche a energia de cada filial e da matriz pelo CNPJ da fatura')), nomeEn, inpEn);
     let fecha = null;
     async function gerar(vazio) {
       const P = base(); const [a, m] = comp.split('-');
@@ -567,14 +574,24 @@ export async function viewPisCofins({ S, cabecalho }) {
         versoes = await lerFiscalFiliais(arqs, (x, t, nm) => { bar.firstChild.style.width = Math.round((x / t) * 100) + '%'; st.textContent = `Lendo ${x} de ${t} · ${nm}`; });
         if (!versoes.some((v) => v.tipo === 'fiscal' && v.comp === comp)) { st.textContent = `Nenhum SPED Fiscal de ${m}/${a} nos arquivos.`; return; }
       }
-      const { blob, resumo } = gerarModeloPC({ emp, comp, P, filiais: filiaisCad, versoes, alter: vazio ? {} : alter });
+      let energia = null;
+      if (!vazio && arqsEn.length) {
+        const faturas = await lerFaturasEnergia(arqsEn, { cnpj: emp.cnpj }, (x, t) => { bar.firstChild.style.width = Math.round((x / t) * 100) + '%'; st.textContent = `Lendo fatura de energia ${x} de ${t}…`; });
+        energia = energiaParaPlanilha({ raiz: String(emp.cnpj || '').slice(0, 8), faturas, comp });
+      }
+      const { blob, resumo } = gerarModeloPC({ emp, comp, P, filiais: filiaisCad, versoes, alter: vazio ? {} : alter, energia });
+      const en = resumo.energia || {};
       baixar(blob, `${vazio ? 'Modelo' : 'Planilha'} de Apuração do PIS-COFINS -${m}-${a}.xlsx`);
       fecha?.();
       if (vazio) { toast('Modelo baixado.'); return; }
       abrirModal('Planilha preenchida ✓', [
         h('ul', { class: 'small pcfix' },
           h('li', null, `${resumo.preenchidas.length} filiais com vendas, ICMS e compras do SPED Fiscal (último arquivo transmitido, sem baixa de estoque)`),
-          h('li', null, h('b', null, 'Energia em branco em todas as filiais: '), 'preencha antes de importar.'),
+          !en.usou ? h('li', null, h('b', null, 'Energia em branco em todas as filiais: '), 'preencha antes de importar.')
+            : h('li', { id: 'pc-en-resumo' }, h('b', null, 'Energia: '), `${en.lidas} fatura${en.lidas === 1 ? '' : 's'} lida${en.lidas === 1 ? '' : 's'} · ${en.comEnergia.length} filia${en.comEnergia.length === 1 ? 'l' : 'is'} preenchida${en.comEnergia.length === 1 ? '' : 's'}${en.matriz ? ` · matriz ${brl(en.matriz)}` : ''} (total da fatura sem iluminação pública, multa e juros)${resumo.energiaEmBranco ? `. ${resumo.energiaEmBranco} filia${resumo.energiaEmBranco === 1 ? 'l ficou' : 'is ficaram'} sem fatura, em branco.` : '.'}`),
+          en.outroMes?.length ? h('li', null, h('b', null, 'Confira o mês da fatura de energia: '), en.outroMes.join(' · ')) : null,
+          en.soltas?.length ? h('li', null, h('b', null, `${en.soltas.length} fatura${en.soltas.length === 1 ? '' : 's'} sem o CNPJ da empresa: `), en.soltas.map((x) => `${x.arquivo} (${brl(x.valor)})`).join(' · '), '. Lance à mão na filial certa.') : null,
+          en.ilegiveis?.length ? h('li', null, h('b', null, `${en.ilegiveis.length} fatura${en.ilegiveis.length === 1 ? '' : 's'} que não deu para ler: `), en.ilegiveis.map((x) => `${x.arquivo} (${x.motivo})`).join(' · ')) : null,
           h('li', null, `Aluguéis repetidos de ${P ? compLonga(P.comp) : '—'}${resumo.aluguelAlterado.length ? ` · alterados: ${resumo.aluguelAlterado.join(', ')}` : ''}`),
           resumo.faltam.length ? h('li', null, h('b', null, `${resumo.faltam.length} filiais sem SPED Fiscal: `), resumo.faltam.join(' · '), ' (marcadas na coluna “Observação”)') : null,
           resumo.numeroErrado?.length ? h('li', { id: 'pc-num-errado' }, h('b', null, `Confira o número de ${resumo.numeroErrado.length === 1 ? '1 filial' : resumo.numeroErrado.length + ' filiais'}: `), resumo.numeroErrado.join(' · '), '. O número veio da planilha anterior e não fecha com o dígito do CNPJ (marcado na coluna “Observação”).') : null,
@@ -587,7 +604,7 @@ export async function viewPisCofins({ S, cabecalho }) {
     fecha = abrirModal('Planilha do PIS e COFINS', [
       h('div', { class: 'pcmrow' }, h('span', { class: 'small' }, 'Competência'), selComp),
       h('div', { class: 'small muted', style: { margin: '6px 0 12px' } }, 'Mesmo layout que o apura. lê, com as fórmulas certas em todas as linhas e uma linha para cada filial.'),
-      drop, h('div', { style: { marginTop: '14px' } }, caixaAlug), bar, st,
+      drop, dropEn, h('div', { style: { marginTop: '14px' } }, caixaAlug), bar, st,
       h('div', { class: 'msg slim info', style: { marginTop: '12px' } }, 'Precisa de uma linha, um CFOP ou um campo que não está no modelo? ',
         h('a', { id: 'pc-pedido', onclick: () => abrirSuporte(S.store, 'PIS e COFINS · planilha modelo', { categoria: 'sugestao', assunto: 'Pedido: incluir na planilha do PIS e COFINS', dica: 'Diga o que precisa entrar na planilha (linha, CFOP, campo) e anexe a planilha ou um print.' }) }, 'Peça ao suporte'), ' e anexe a planilha.'),
     ], [['Baixar modelo vazio', () => gerar(true)], ['Preencher pelos SPED Fiscal', () => gerar(false), 'primary']], true);

@@ -1806,3 +1806,6 @@ input.input:focus-visible, select.input:focus-visible, textarea.input:focus-visi
 .atr.lista li.vai { cursor: pointer; } .atr.lista li.vai:hover a { text-decoration: underline; }
 /* 1.23.3: linha do grupo (matriz com filiais) com a mesma coluna da estrela, alinhada com as outras empresas */
 .fav.fav-vago { visibility: hidden; pointer-events: none; }
+/* 1.23.4: caminho do topo clicável; no celular, "← Geral" volta ao escritório */
+#app .crumb a{cursor:pointer}#app .crumb .cseta{display:none}body.celular #app .crumb .cseta{display:inline}
+.modal > .x.x-canto{float:right;position:sticky;top:0;margin:-12px -12px 0 8px;z-index:4}

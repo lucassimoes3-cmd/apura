@@ -16,7 +16,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
   };
   e.perfil_fiscal = { ...(e.perfil_fiscal || {}) };
   if (!Array.isArray(e.departamentos)) e.departamentos = [];
-  for (const k of ['compartilhada', 'meuEscritorio']) delete e[k];
+  for (const k of ['compartilhada', 'deOutro', 'meuEscritorio']) delete e[k];
   const novo = !empresa;
 
   const campo = (rotulo, el, opcional) => h('div', { class: 'field' },

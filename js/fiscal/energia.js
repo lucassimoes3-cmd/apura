@@ -53,8 +53,12 @@ export function lerFatura(linhas, arquivo = '', raiz = '') {
   const multa = soma(/\bMULTA\b/, /MULTA\s*DE\s*\d|SUJEIT|COBRAD[AO]\s*NA\s*PROXIMA|APOS\s*O\s*VENCIMENTO/);
   const juros = soma(/\bJUROS\b|ATUALIZA(CAO|\.)\s*MONET/, /JUROS\s*DE\s*\d|SUJEIT|COBRAD[OA]S?\s*NA\s*PROXIMA|APOS\s*O\s*VENCIMENTO/);
   const ref = (txt.match(/\b(0[1-9]|1[0-2])\s*\/\s*(20\d{2})\b/) || [])[0]?.replace(/\s/g, '') || '';
+  // mês de referência só quando vem junto do rótulo (REF, REFERÊNCIA, MÊS/ANO, COMPETÊNCIA): serve para avisar fatura de outro mês
+  const MESES = { JAN: '01', FEV: '02', MAR: '03', ABR: '04', MAI: '05', JUN: '06', JUL: '07', AGO: '08', SET: '09', OUT: '10', NOV: '11', DEZ: '12' };
+  const mr = sem(txt).match(/(?:\bREF(?:ERENCIA)?|MES\s*\/?\s*ANO|COMPETENCIA)\s*[:.\-]?\s*(0[1-9]|1[0-2]|JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s*\/\s*(20\d{2})\b/);
+  const refRot = mr ? `${MESES[mr[1]] || mr[1]}/${mr[2]}` : '';
   if (total == null) return { arquivo, legivel: false, motivo: 'não achei o total a pagar', cnpj: daEmpresa[0] || '' };
-  const base = { arquivo, legivel: true, total: c2(total), cip, multa, juros, liquido: c2(total - cip - multa - juros), ref };
+  const base = { arquivo, legivel: true, total: c2(total), cip, multa, juros, liquido: c2(total - cip - multa - juros), ref, refRot };
   if (!daEmpresa.length) return { ...base, cnpj: '', semCnpj: true };
   return { ...base, cnpj: daEmpresa[0] };
 }
@@ -100,3 +104,19 @@ export function conferirEnergia({ raiz, filiais, faturas, sped = null }) {
 
 const fmtC = (c) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
 const brl = (v) => 'R$ ' + c2(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// planilha do mês: soma as faturas por estabelecimento (pelo CNPJ impresso na fatura) para preencher a energia.
+// Valor usado: total da fatura sem iluminação pública, multa e juros. comp = 'AAAA-MM' (para avisar fatura de outro mês).
+export function energiaParaPlanilha({ raiz, faturas, comp = '' }) {
+  const [a, m] = String(comp).split('-'); const mesComp = a && m ? `${m}/${a}` : '';
+  const porSuf = {}; const soltas = []; const ilegiveis = [];
+  for (const f of faturas || []) {
+    if (!f.legivel) { ilegiveis.push({ arquivo: f.arquivo, motivo: f.motivo }); continue; }
+    if (!f.cnpj || (raiz && f.cnpj.slice(0, 8) !== raiz)) { soltas.push({ arquivo: f.arquivo, valor: f.liquido }); continue; }
+    const suf = f.cnpj.slice(8);
+    const x = porSuf[suf] || (porSuf[suf] = { valor: 0, n: 0, arquivos: [], outroMes: [] });
+    x.valor = c2(x.valor + f.liquido); x.n++; x.arquivos.push(f.arquivo);
+    if (mesComp && f.refRot && f.refRot !== mesComp && !x.outroMes.includes(f.refRot)) x.outroMes.push(f.refRot);
+  }
+  return { porSuf, soltas, ilegiveis, lidas: (faturas || []).filter((f) => f.legivel).length };
+}

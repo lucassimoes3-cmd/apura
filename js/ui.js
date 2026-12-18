@@ -195,3 +195,16 @@ export function tabelaOrdenavel(table, chave, { aoMudar } = {}) {
   marcar(); if (!aoMudar) ordenar();
   return table;
 }
+
+// janela montada à mão (sem abrirModal): × no canto, Esc e, se quiser, clique fora para fechar
+export function janelaFechavel(ov, fechar, { fora = true, x = true } = {}) {
+  const esc = (e) => {
+    if (!ov.isConnected) { document.removeEventListener('keydown', esc); return; }
+    if (e.key === 'Escape' && [...document.querySelectorAll('.overlay')].at(-1) === ov) fechar();
+  };
+  document.addEventListener('keydown', esc);
+  if (fora) ov.addEventListener('click', (e) => { if (e.target === ov) fechar(); });
+  const m = ov.querySelector('.modal');
+  if (x && m && !m.querySelector('.x')) m.prepend(h('button', { class: 'x x-canto', type: 'button', 'aria-label': 'Fechar', title: 'Fechar', onclick: fechar }, '×'));
+  return ov;
+}

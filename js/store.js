@@ -100,7 +100,7 @@ export class SupabaseStore {
     return marca(await this._salvarEmpresa(x));
   }
   async _salvarEmpresa(e) {
-    const campos = { ...e }; for (const k of ['owner', 'criado_em', 'atualizado_em', 'compartilhada', 'meuEscritorio', 'modulo', 'receita']) delete campos[k];
+    const campos = { ...e }; for (const k of ['owner', 'criado_em', 'atualizado_em', 'compartilhada', 'deOutro', 'meuEscritorio', 'modulo', 'receita']) delete campos[k];
     if (campos.id) {
       const id = campos.id; delete campos.id;
       return ok(await this.sb.from('empresas').update(campos).eq('id', id).select().single());

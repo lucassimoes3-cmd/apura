@@ -1,6 +1,14 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.23.3';
+export const VERSAO = '1.23.4';
 export const NOVIDADES = [
+  { versao: '1.23.4', data: '2026-12-18', itens: [
+    'Cadastro da empresa: trocar o escritório e salvar não dá mais o erro "deOutro"',
+    'Botão voltar do navegador e do celular volta dentro do apura. (fecha a janela aberta, volta o passo ou a tela anterior) em vez de sair do site',
+    'Caminho do topo clicável (escritório, Empresas e o nome da empresa); no celular aparece "← Geral" para voltar ao escritório',
+    'Janelas da captura de notas, do lembrete de guias, dos dados de EFD e o aviso "A empresa não é a mesma" fecham com × e Esc, como as outras',
+    'Tela de definir senha (convite ou nova senha) com "← Voltar ao login"',
+    'Planilha do PIS e COFINS: campo opcional de faturas de energia abaixo do SPED Fiscal; preenche a energia de cada filial e da matriz pelo CNPJ da fatura (total sem iluminação pública, multa e juros)',
+  ] },
   { versao: '1.23.3', data: '2026-12-18', itens: [
     'Tela Empresas: a linha da empresa com filiais fica alinhada com as outras (o nome começa no mesmo lugar)',
   ] },

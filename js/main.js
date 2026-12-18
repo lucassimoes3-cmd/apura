@@ -33,6 +33,7 @@ import { viewCaptura, cartaoCapturaEmpresa } from './views/captura.js';
 import { agruparPrecos } from './fiscal/compras.js';
 import { cardCruzamentos, pacoteFechamento } from './views/integracao.js';
 import { DEPTOS, deptoValido, empresaNoDepto, atividadeNoDepto, aplicarTema, telaDepartamentos } from './departamentos.js';
+import { ligarVoltar, desligarVoltar, marcarLugar } from './voltar.js';
 
 const root = document.getElementById('root');
 const S = {
@@ -102,6 +103,7 @@ async function entrarNoSistema() {
   if (!S.store.demo && !S.perfil?.chamar) await perguntarNome();
   // toda entrada começa do zero: tela dos departamentos, com tudo recolhido
   zerarEstadoDeNavegacao();
+  desligarVoltar(); ligarVoltar();
   telaInicio();
 }
 // apaga o que ficou aberto da visita anterior (departamento, escritório, grupos do menu, menu recolhido)
@@ -157,6 +159,15 @@ function telaInicio() {
   aberturaPendente = false; primeiraTela = false;
   telaDepartamentos({ root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, animar,
     entrar: (k) => entrarDepto(k), resumo: resumoDepto });
+  marcarLugar('inicio', () => telaInicio());
+}
+// botão voltar do navegador: reabre uma tela anterior (departamento, escritório, empresa e tela)
+async function voltarPara({ depto, esc, viewEsc, id, view }) {
+  rodadaResumo++; await filaResumo;
+  if (depto && depto !== S.depto) { S.depto = deptoValido(depto); aplicarTema(S.depto); try { sessionStorage.setItem('apura.depto', S.depto); } catch { /* */ } }
+  if (id) { await carregarEmpresas(); await abrirEmpresa(id, view); return; }
+  if ((esc || null) !== (S.escritorio || null)) { S.escritorio = esc || null; try { sessionStorage.setItem('apura.esc', S.escritorio || ''); } catch { /* */ } }
+  await carregarEmpresas(); await abrirEscritorio(viewEsc || 'painel');
 }
 // situação de cada departamento na tela inicial (só uma linha)
 // um departamento por vez: cada um carrega as próprias empresas, e nada fica trocado no fim
@@ -211,7 +222,7 @@ function moldura(...conteudo) {
 }
 
 function telaLogin({ erro, info, aviso }) {
-  S.empresa = null;
+  S.empresa = null; desligarVoltar();
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'username', placeholder: 'seu@email.com', id: 'email' });
   const senha = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', placeholder: 'Sua senha', id: 'senha' });
   const msg = h('div', { class: 'msg hide' });
@@ -287,7 +298,8 @@ function telaDefinirSenha(modo) {
   convite ? h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Seu nome'), nome) : null,
   h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Senha'), s1),
   h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Confirmar senha'), s2),
-  btn);
+  btn,
+  h('div', { class: 'alinks' }, h('a', { id: 'senha-voltar', onclick: async () => { try { await S.real.sair(); } catch { /* */ } telaLogin({}); } }, '← Voltar ao login'), h('span')));
   root.replaceChildren(moldura(form));
   (convite ? nome : s1).focus();
 }
@@ -631,7 +643,11 @@ function casca(modo) {
   const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })), h('div', { class: 'verrod', id: 'versao-rodape' }, 'apura. ' + VERSAO));
   root.replaceChildren(h('div', { id: 'app' }, side, main));
 }
-function crumb(...partes) { const c = document.getElementById('crumb'); if (c) c.replaceChildren(h('b', null, nomeEscritorio()), ...partes.flatMap((p, i) => [h('span', { class: 'sep' }, '/'), i === partes.length - 1 ? h('span', { class: 'at' }, p) : p])); }
+function crumb(...partes) {
+  const c = document.getElementById('crumb'); if (!c) return;
+  const noPainel = !S.empresa && S.viewEsc === 'painel';
+  const inicio = noPainel ? h('b', null, nomeEscritorio()) : h('a', { class: 'c0', id: 'crumb-esc', title: 'Voltar ao escritório', onclick: () => abrirEscritorio('painel') }, S.empresa ? h('span', { class: 'cseta' }, '← ') : null, h('b', null, nomeEscritorio()));
+  c.replaceChildren(inicio, ...partes.flatMap((p, i) => [h('span', { class: 'sep' }, '/'), i === partes.length - 1 ? h('span', { class: 'at' }, p) : p])); }
 // seletor de competência (mesmo lugar em todas as telas)
 // seletor de competência: botão + calendário de meses (abre deslizando; setas trocam o ano)
 const MES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -746,7 +762,9 @@ function recolherTudo() { try { for (const k of ['apura.grupos', 'apura.gruposF'
 function irEsc(k) { if (k === 'empresas') recolherTudo(); if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaEsc(); }
 async function desenhaEsc() {
   const c = document.getElementById('content'); if (!c) return;
-  crumb(...(NAV_ESC[S.viewEsc].sub ? [NAV_ESC[NAV_ESC[S.viewEsc].sub].nome, NAV_ESC[S.viewEsc].nome] : [NAV_ESC[S.viewEsc].nome]));
+  { const lugar = { depto: S.depto, esc: S.escritorio || null, viewEsc: S.viewEsc }; marcarLugar(`esc:${lugar.depto}:${lugar.esc || ''}:${lugar.viewEsc}`, () => voltarPara(lugar)); }
+  const sub = NAV_ESC[S.viewEsc].sub;
+  crumb(...(sub ? [NAV_ESC[sub].nome, NAV_ESC[S.viewEsc].nome] : [NAV_ESC[S.viewEsc].nome]));
   const chave = 'esc:' + S.depto + ':' + S.viewEsc + ':' + S.comp; preparar(c, chave);
   try {
     const D = await carregarDados(); S.D = D;
@@ -1334,7 +1352,8 @@ let tAssentar = 0;
 function irPara(k) { if (k === 'cadastro') k = S.ultCad || 'config'; if (bloqueado(k)) { avisoBloqueio(); return; } S.view = k; if (CAD.includes(k)) S.ultCad = k; const at = navAtivoEmp(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); const g = document.getElementById('nav-' + at)?.closest('.navgrp'); if (g && !g.classList.contains('aberto')) g.querySelector('.navsec.tg')?.click(); desenhaView(); }
 async function desenhaView() {
   const c = document.getElementById('content'); if (!c) return;
-  crumb(h('a', { onclick: () => abrirEscritorio('empresas') }, 'Empresas'), nomeCurto(S.empresa), ...(CAD.includes(S.view) ? ['Cadastro'] : []), VIEWS[S.view].nome);
+  { const lugar = { depto: S.depto, id: S.empresa.id, view: S.view }; marcarLugar(`emp:${lugar.depto}:${lugar.id}:${lugar.view}`, () => voltarPara(lugar)); }
+  crumb(h('a', { onclick: () => abrirEscritorio('empresas') }, 'Empresas'), S.view === 'resumo' ? nomeCurto(S.empresa) : h('a', { onclick: () => irPara('resumo') }, nomeCurto(S.empresa)), ...(CAD.includes(S.view) ? ['Cadastro'] : []), VIEWS[S.view].nome);
   const chave = 'emp:' + S.depto + ':' + S.empresa.id + ':' + S.view + ':' + S.comp; preparar(c, chave);
   try {
     const D = await carregarDados(); S.D = D;

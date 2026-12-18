@@ -1,5 +1,5 @@
 // apura. — conferência na importação: o arquivo é mesmo desta empresa? (CNPJ e Inscrição Estadual)
-import { h, fmtCNPJ } from '../ui.js';
+import { h, fmtCNPJ, janelaFechavel } from '../ui.js';
 
 const dig = (s) => String(s || '').replace(/\D/g, '');
 export const fmtIE = (ie) => { const d = dig(ie); return d.length === 9 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d)/, '$1.$2.$3-$4') : d; };
@@ -29,7 +29,7 @@ export function conferirEmpresa({ S, emp, itens, abrir }) {
         h('button', { class: 'btn ghost', onclick: () => fechar('cancelar') }, 'Não importar'),
         h('button', { class: 'btn ghost', onclick: () => fechar('continuar') }, 'Continuar mesmo assim'),
         sugestao ? h('button', { class: 'btn primary', onclick: () => { destino = sugestao.id; fechar('trocou'); setTimeout(() => abrir?.(sugestao.id), 0); } }, `Levar para ${sugestao.estabelecimento || 'essa empresa'}`) : null)));
-    document.body.appendChild(ov);
+    document.body.appendChild(janelaFechavel(ov, () => fechar('cancelar'), { fora: false }));
   });
 }
 export function avisoSemIE(emp) {
