@@ -3,7 +3,6 @@ export const VERSAO = '1.23.1';
 export const NOVIDADES = [
   { versao: '1.23.1', data: '2026-12-18', itens: [
     'Barra lateral volta a ser a da 1.22.0: Módulos com os grupos Declarações Fiscais, ICMS e PIS e COFINS que abrem ao clicar, NFS-e e Auditoria; Controladoria com Custos e Resultado; Ferramentas rápidas com os grupos Declarações e NFS-e',
-    'Aviso de prazo de outro mês: clicar no prazo leva até a linha dele nas Pendências da empresa, onde fica o Concluir',
     'Setas dos grupos da barra lateral alinhadas na mesma coluna',
     'Aviso de prazo de outro mês: a linha inteira é clicável e leva até o prazo nas Pendências',
     'Estrela de favorita volta a funcionar para qualquer usuário: favorita é pessoal e não depende de permissão do escritório',
