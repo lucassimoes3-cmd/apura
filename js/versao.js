@@ -6,6 +6,7 @@ export const NOVIDADES = [
     'Aviso de prazo de outro mês: clicar no prazo leva até a linha dele nas Pendências da empresa, onde fica o Concluir',
     'Setas dos grupos da barra lateral alinhadas na mesma coluna',
     'Estrela de favorita volta a funcionar para qualquer usuário: favorita é pessoal e não depende de permissão do escritório',
+    'Excluir ou alterar algo sem permissão (atividade de outra pessoa, empresa, escritório, funcionário, convenção) agora avisa em vez de parecer que deu certo e voltar depois',
     'Ficam os consertos pedidos na 1.23.0: entrada sempre na tela dos departamentos, Controle de entradas, histórico de preços que abre no lugar, telas que não piscam e o resto da varredura',
   ] },
   { versao: '1.23.0', data: '2026-12-18', itens: [

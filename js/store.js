@@ -17,12 +17,16 @@ function erroAmigavel(e) {
   if (/duplicate key.*cnpj|empresas_owner_cnpj_key/i.test(m)) return 'Você já cadastrou uma empresa com este CNPJ.';
   if (/funcionarios_cpf/i.test(m)) return 'Já existe um funcionário com este CPF nesta empresa.';
   if (/funcionarios.*(does not exist|schema cache|Could not find)|(does not exist|Could not find).*funcionarios/i.test(m)) return 'Rode o SQL da versão 1.15 (schema_v17.sql) no Supabase para usar o cadastro de funcionários.';
+  if (/Cannot coerce the result to a single JSON object|JSON object requested|PGRST116/i.test(m)) return SEM_PERMISSAO;
   if (/row-level security|violates row-level|permission denied/i.test(m)) return 'Você não tem permissão para alterar isso neste escritório. Fale com o responsável pelo departamento.';
   if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
   if (/JWT|session|not authenticated|autenticado/i.test(m)) return 'Sua sessão expirou. Entre novamente.';
   return 'Não foi possível concluir: ' + m;
 }
 const ok = ({ data, error }) => { if (error) throw new Error(erroAmigavel(error)); return data; };
+// apagar/alterar que o banco recusou pelas regras de acesso volta sem erro e sem nenhuma linha: avisa em vez de fingir que fez
+const SEM_PERMISSAO = 'Você não tem permissão para mudar isso: só quem criou ou o responsável pelo departamento. Nada foi alterado.';
+const feito = (r) => { const d = ok(r); if (Array.isArray(d) && !d.length) throw new Error(SEM_PERMISSAO); return d; };
 const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(String(e?.message || ''));
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
@@ -104,7 +108,7 @@ export class SupabaseStore {
     delete campos.id;
     return ok(await this.sb.from('empresas').insert(campos).select().single());
   }
-  async excluirEmpresa(id) { ok(await this.sb.from('empresas').delete().eq('id', id)); }
+  async excluirEmpresa(id) { feito(await this.sb.from('empresas').delete().eq('id', id).select('id')); }
 
 
   // ---- acesso / v2 ----
@@ -166,12 +170,12 @@ export class SupabaseStore {
   async eu() { return (await this.sessao())?.user?.id || null; }
   async escritorios() { const { data, error } = await this.sb.from('escritorios').select('*').order('nome'); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
   async salvarEscritorio(x) { const { id, owner, criado_em, ...r } = x; void owner; void criado_em; const res = id ? await this.sb.from('escritorios').update(r).eq('id', id).select().single() : await this.sb.from('escritorios').insert(r).select().single(); if (res.error && semTabela(res.error)) throw new Error(PRECISA_V5); return ok(res); }
-  async excluirEscritorio(id) { ok(await this.sb.from('escritorios').delete().eq('id', id)); }
+  async excluirEscritorio(id) { feito(await this.sb.from('escritorios').delete().eq('id', id).select('id')); }
   async participacoes() { const eu = await this.eu(); const { data, error } = await this.sb.from('empresa_membros').select('*').eq('user_id', eu); if (error) return []; return data; }
   async salvarParticipacao(empresaId, escritorioId) { const eu = await this.eu(); ok(await this.sb.from('empresa_membros').update({ escritorio_id: escritorioId }).eq('empresa_id', empresaId).eq('user_id', eu)); }
   async sairEmpresa(empresaId) { const eu = await this.eu(); ok(await this.sb.from('empresa_membros').delete().eq('empresa_id', empresaId).eq('user_id', eu)); }
   async membros(empresaId) { const { data, error } = await this.sb.rpc('apura_membros', { e: empresaId }); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data || []; }
-  async removerMembro(empresaId, userId) { ok(await this.sb.from('empresa_membros').delete().eq('empresa_id', empresaId).eq('user_id', userId)); }
+  async removerMembro(empresaId, userId) { feito(await this.sb.from('empresa_membros').delete().eq('empresa_id', empresaId).eq('user_id', userId).select('user_id')); }
   async gerarCodigo(empresaId) { const { data, error } = await this.sb.rpc('apura_gerar_codigo', { e: empresaId }); if (error) throw new Error(semTabela(error) ? PRECISA_V5 : msgSql(error)); return data; }
   async usarCodigo(codigo, escritorioId) { const { data, error } = await this.sb.rpc('apura_usar_codigo', { c: codigo, esc: escritorioId || null }); if (error) throw new Error(semTabela(error) ? PRECISA_V5 : msgSql(error)); return data; }
   // ---- atividades (lembretes) ----
@@ -198,10 +202,10 @@ export class SupabaseStore {
   }
   async atividades() { const { data, error } = await this.sb.from('atividades').select('*').order('titulo'); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
   async salvarAtividade(a) { const { id, owner, criado_em, atualizado_em, ...r } = a; void owner; void criado_em; void atualizado_em; const res = id ? await this.sb.from('atividades').update(r).eq('id', id).select().single() : await this.sb.from('atividades').insert(r).select().single(); if (res.error && semTabela(res.error)) throw new Error(PRECISA_V5); return ok(res); }
-  async excluirAtividade(id) { ok(await this.sb.from('atividades').delete().eq('id', id)); }
+  async excluirAtividade(id) { feito(await this.sb.from('atividades').delete().eq('id', id).select('id')); }
   async feitas(de, ate) { const { data, error } = await this.sb.from('atividades_feitas').select('*').gte('competencia', de).lte('competencia', ate); if (error) return []; return data; }
   async marcarFeita(f) { const r = await this.sb.from('atividades_feitas').insert(f).select().single(); if (r.error && /comentario/i.test(r.error.message || '')) throw new Error('Rode o SQL da versão 1.6.4 (schema_v6.sql) no Supabase para salvar o comentário.'); return ok(r); }
-  async desmarcarFeita(id) { ok(await this.sb.from('atividades_feitas').delete().eq('id', id)); }
+  async desmarcarFeita(id) { feito(await this.sb.from('atividades_feitas').delete().eq('id', id).select('id')); }
   // ---- aviso de edição da fatura ----
   async travarEdicao(apId, nome) { const eu = await this.eu(); await this.sb.from('apuracoes').update({ editando_por: eu, editando_nome: nome || '', editando_em: new Date().toISOString() }).eq('id', apId); }
   async liberarEdicao(apId) { const eu = await this.eu(); await this.sb.from('apuracoes').update({ editando_por: null, editando_em: null }).eq('id', apId).eq('editando_por', eu); }
@@ -218,7 +222,7 @@ export class SupabaseStore {
     if (res.error && /regimes|does not exist|schema cache/i.test(res.error.message)) throw new Error('Rode o SQL da versão 1.5 (schema_v4.sql) no Supabase para salvar regimes especiais.');
     return ok(res);
   }
-  async excluirRegime(id) { ok(await this.sb.from('regimes').delete().eq('id', id)); }
+  async excluirRegime(id) { feito(await this.sb.from('regimes').delete().eq('id', id).select('id')); }
   async enviarTermo(empresaId, arquivo) {
     const s = await this.sessao();
     const nome = arquivo.name.normalize('NFD').replace(/[^\w.-]+/g, '_');
@@ -278,7 +282,7 @@ export class SupabaseStore {
     if (id) return ok(await this.sb.from('funcionarios').update(resto).eq('id', id).select('*').single());
     return ok(await this.sb.from('funcionarios').insert(resto).select('*').single());
   }
-  async excluirFuncionario(id) { ok(await this.sb.from('funcionarios').delete().eq('id', id)); }
+  async excluirFuncionario(id) { feito(await this.sb.from('funcionarios').delete().eq('id', id).select('id')); }
   async modulosFeitos(empresaId, modulo) { const r = ok(await this.sb.from('apuracoes').select('id,competencia,status,resultado,dados,atualizado_em').eq('empresa_id', empresaId).eq('dados->>modulo', modulo).order('competencia', { ascending: false }).limit(240)); return r.filter((x) => (x.dados?.modulo || x.modulo) === modulo); }
   // ---- 1.10.0: certificado digital por empresa e Captura de notas (Edge Functions no servidor)
   async _funcao(nome, body) {
@@ -467,10 +471,10 @@ export class SupabaseStore {
   async sindicatos(empresaId) { const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').eq('empresa_id', empresaId).order('nome'); if (error) { if (semTabela(error)) throw new Error(PRECISA_V18); throw new Error(erroAmigavel(error)); } return data; }
   async sindicatosDe(ids) { const l = [].concat(ids); if (!l.length) return []; const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').in('empresa_id', l); return error ? [] : data; }
   async salvarSindicato(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes_sindicatos').update(r).eq('id', id).select().single() : await this.sb.from('convencoes_sindicatos').insert(r).select().single()); }
-  async excluirSindicato(id) { ok(await this.sb.from('convencoes_sindicatos').delete().eq('id', id)); }
+  async excluirSindicato(id) { feito(await this.sb.from('convencoes_sindicatos').delete().eq('id', id).select('id')); }
   async convencoes(empresaId) { const { data, error } = await this.sb.from('convencoes').select('*').eq('empresa_id', empresaId).order('vigencia_ini', { ascending: false }); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
   async salvarConvencao(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes').update(r).eq('id', id).select().single() : await this.sb.from('convencoes').insert(r).select().single()); }
-  async excluirConvencao(c) { if (c.arquivo) await this.sb.storage.from('convencoes').remove([c.arquivo]); ok(await this.sb.from('convencoes').delete().eq('id', c.id)); }
+  async excluirConvencao(c) { feito(await this.sb.from('convencoes').delete().eq('id', c.id).select('id')); if (c.arquivo) await this.sb.storage.from('convencoes').remove([c.arquivo]); }
   async guardarConvencaoPdf(empresaId, bytes, nome) {
     const caminho = `${empresaId}/${crypto.randomUUID()}/${String(nome || 'convencao.pdf').replace(/[^\w.\-]+/g, '_')}`;
     const { error } = await this.sb.storage.from('convencoes').upload(caminho, new Blob([bytes], { type: 'application/pdf' }), { contentType: 'application/pdf' });

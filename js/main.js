@@ -1437,7 +1437,7 @@ async function compartilhar(e) {
     const ms = await S.store.membros(e.id).catch(() => []);
     lista.replaceChildren(h('b', { style: { fontSize: '13px' } }, 'Com acesso'), ...ms.map((m) => h('div', { class: 'r' }, h('span', { class: 'avatar sm' }, iniciais(m.nome || m.email)),
       h('div', null, h('b', null, m.nome || m.email || 'Usuário'), h('small', null, m.desde ? ` · desde ${fmtData(String(m.desde).slice(0, 10))}` : ' · usuário')),
-      !m.dono && !e.compartilhada ? h('a', { onclick: async () => { if (!(await confirmar({ titulo: 'Remover o acesso?', texto: `${m.nome || 'Esta pessoa'} deixa de ver esta empresa.`, ok: 'Remover', perigo: true }))) return; await S.store.removerMembro(e.id, m.user_id); await S.store.registrar(e.id, 'geral', 'Acesso removido', { texto: m.nome || m.email || '' }); carregaMembros(); } }, 'Remover acesso') : null)));
+      !m.dono && !e.compartilhada ? h('a', { onclick: async () => { if (!(await confirmar({ titulo: 'Remover o acesso?', texto: `${m.nome || 'Esta pessoa'} deixa de ver esta empresa.`, ok: 'Remover', perigo: true }))) return; try { await S.store.removerMembro(e.id, m.user_id); await S.store.registrar(e.id, 'geral', 'Acesso removido', { texto: m.nome || m.email || '' }); carregaMembros(); } catch (err) { toast(err.message); } } }, 'Remover acesso') : null)));
   };
   if (e.compartilhada) {
     const escSel = h('select', { class: 'input' }, h('option', { value: '' }, 'Geral'), ...(S.escritorios || []).map((x) => h('option', { value: x.id, selected: x.id === e.meuEscritorio }, x.nome)));
