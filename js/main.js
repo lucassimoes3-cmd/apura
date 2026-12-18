@@ -159,14 +159,23 @@ function telaInicio() {
     entrar: (k) => entrarDepto(k), resumo: resumoDepto });
 }
 // situação de cada departamento na tela inicial (só uma linha)
-async function resumoDepto(k) {
-  const ant = S.depto; S.depto = k;
-  try {
-    const D = await carregarDados(); const urg = D.pend.filter((it) => it.u.cor === 'red').length;
-    return urg ? { texto: `${urg} pendência${urg > 1 ? 's' : ''} urgente${urg > 1 ? 's' : ''}`, cor: 'amber' } : { texto: 'Em dia', cor: 'green' };
-  } finally { S.depto = ant; }
+// um departamento por vez: cada um carrega as próprias empresas, e nada fica trocado no fim
+let filaResumo = Promise.resolve(); let rodadaResumo = 0;
+function resumoDepto(k) {
+  const rodada = rodadaResumo;
+  const p = filaResumo.then(async () => {
+    if (rodada !== rodadaResumo) return { texto: '', cor: '' }; // já saiu da tela inicial: não carrega mais nada
+    const ant = { depto: S.depto, empresas: S.empresas, todas: S.todasEmpresas }; S.depto = k;
+    try {
+      await carregarEmpresas(); const D = await carregarDados(); const urg = D.pend.filter((it) => it.u.cor === 'red').length;
+      return urg ? { texto: `${urg} pendência${urg > 1 ? 's' : ''} urgente${urg > 1 ? 's' : ''}`, cor: 'amber' } : { texto: 'Em dia', cor: 'green' };
+    } finally { S.depto = ant.depto; S.empresas = ant.empresas; S.todasEmpresas = ant.todas; }
+  });
+  filaResumo = p.catch(() => {});
+  return p;
 }
 async function entrarDepto(k) {
+  rodadaResumo++; await filaResumo;
   S.depto = deptoValido(k); aplicarTema(S.depto);
   try { sessionStorage.setItem('apura.depto', S.depto); } catch { /* */ }
   await carregarEmpresas();
