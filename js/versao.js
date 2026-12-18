@@ -2,7 +2,7 @@
 export const VERSAO = '1.22.0';
 export const NOVIDADES = [
   { versao: '1.22.0', data: '2026-12-18', itens: [
-    'Controladoria · Arquivo de notas: dê entrada nas notas de compra que chegam (número, fornecedor e emissão, com Enter), com a data e a hora automáticas, quem deu entrada, busca por número ou fornecedor, filtro pelo mês de emissão, aviso de nota já arquivada e exportar lista',
+    'Controladoria · Arquivo de notas: dê entrada nas notas de compra que chegam (número, fornecedor e emissão, com Enter), com a data e a hora automáticas, quem deu entrada, busca por número ou fornecedor, filtro pelo mês de emissão, aviso de nota já arquivada e exportar lista. Só quem deu entrada ou o gestor do departamento pode excluir',
     'PIS e COFINS · Faturas de energia: campo opcional na apuração para anexar os PDFs (ou um .zip); a aba Energia confere fatura, planilha e SPED Contribuições filial por filial, com e sem iluminação pública, multa e juros. Só confere: não muda nada',
     'PIS e COFINS · Baixar planilha modelo: já vem com a empresa, o CNPJ, a competência, as filiais do cadastro e os aluguéis do mês anterior; só a logo e a linha da empresa ficam fixas ao rolar',
     'Planilha do PIS e COFINS: a aba FILIAIS sai sem trava, os números das filiais sempre no formato 0000-00 e um aviso quando o número não fecha com o dígito do CNPJ',

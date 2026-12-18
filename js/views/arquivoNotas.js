@@ -4,6 +4,7 @@
 import { h, icon, toast, fmtData, fmtDataHora, confirmar, compLonga } from '../ui.js';
 import { abrirModal } from './fronteira.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
+import { AVISO_EXCLUIR_NOTA } from '../store.js';
 
 const sem = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const numN = (s) => String(s || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -82,11 +83,19 @@ export async function viewArquivoNotas({ S, cabecalho }) {
       h('button', { id: 'arq-editar', onclick: () => { box.remove(); darEntrada(n); } }, 'Editar'),
       h('button', { id: 'arq-excluir', class: 'perigo', onclick: async () => {
         box.remove();
+        let pode = true; try { pode = await store.podeExcluirNotaArquivo(n.id); } catch { pode = true; }
+        if (!pode) { avisoNaoPode(n); return; }
         if (!(await confirmar({ titulo: 'Excluir esta nota do arquivo?', texto: `NF-e ${milhar(n.numero)} de ${n.fornecedor}. Fica registrado que ${quem()} excluiu.`, ok: 'Excluir', perigo: true }))) return;
-        try { await store.excluirNotaArquivo(n.id, quem()); toast('Nota excluída do arquivo.'); await recarregar(); } catch (e) { toast(e.message); }
+        try { await store.excluirNotaArquivo(n.id, quem()); toast('Nota excluída do arquivo.'); await recarregar(); } catch (e) { if (e.message === AVISO_EXCLUIR_NOTA) avisoNaoPode(n); else toast(e.message); }
       } }, 'Excluir'));
     document.body.appendChild(box);
     setTimeout(() => document.addEventListener('click', function f(ev) { if (!box.contains(ev.target)) { box.remove(); document.removeEventListener('click', f); } }), 0);
+  }
+
+  function avisoNaoPode(n) {
+    abrirModal('Não dá para excluir', [h('div', { id: 'arq-nao-pode' },
+      h('div', { class: 'msg warn slim' }, AVISO_EXCLUIR_NOTA),
+      h('p', { class: 'small muted', style: { marginTop: '10px' } }, `NF-e ${milhar(n.numero)} de ${n.fornecedor} · entrada de ${n.criado_nome || '—'} em ${fmtDataHora(n.entrada_em)}.`))]);
   }
 
   // ---------------------------------------------------------------- Dar entrada (e editar)
