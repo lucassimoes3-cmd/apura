@@ -61,10 +61,10 @@ export function demoSeed() {
     precos: precosDemo([E2, E1], comp),
     // DP: funcionários de exemplo (nomes fictícios, sem CPF)
     funcionarios: [
-      { id: 'df1', empresa_id: E2, nome: 'Ana Exemplo da Silva', cpf: '', cargo: 'OPERADORA DE CAIXA', depto: 'LOJA', admissao: `${Number(comp.slice(0, 4)) - 2}-03-02`, salario: 1820, folha: '101', jornada: '44h', situacao: 'ativo', funcionaria: true, ferias: [], dados: {} },
+      { id: 'df1', empresa_id: E2, nome: 'Ana Exemplo da Silva', cpf: '', cargo: 'OPERADORA DE CAIXA', depto: 'LOJA', admissao: `${Number(comp.slice(0, 4)) - 1}-03-02`, salario: 1820, folha: '101', jornada: '44h', situacao: 'ativo', funcionaria: true, ferias: [], dados: {} },
       { id: 'df2', empresa_id: E2, nome: 'Bruno Modelo Souza', cpf: '', cargo: 'REPOSITOR', depto: 'LOJA', admissao: `${Number(comp.slice(0, 4)) - 1}-${comp.slice(5, 7)}-05`, salario: 1650, folha: '102', jornada: '44h', situacao: 'ativo', funcionaria: false, ferias: [], dados: {} },
-      { id: 'df3', empresa_id: E2, nome: 'Carla Teste Lima', cpf: '', cargo: 'AUXILIAR ADMINISTRATIVO', depto: 'ESCRITÓRIO', admissao: `${Number(comp.slice(0, 4)) - 3}-08-14`, salario: 2100, folha: '103', jornada: '44h', situacao: 'ativo', funcionaria: true, ferias: [], dados: {} },
-      { id: 'df4', empresa_id: E2, nome: 'Diego Fictício Rocha', cpf: '', cargo: 'GERENTE DE LOJA', depto: 'LOJA', admissao: `${Number(comp.slice(0, 4)) - 4}-01-10`, salario: 4200, folha: '104', jornada: '44h', situacao: 'ativo', funcionaria: false, ferias: [], dados: {} },
+      { id: 'df3', empresa_id: E2, nome: 'Carla Teste Lima', cpf: '', cargo: 'AUXILIAR ADMINISTRATIVO', depto: 'ESCRITÓRIO', admissao: `${Number(comp.slice(0, 4)) - 1}-08-14`, salario: 2100, folha: '103', jornada: '44h', situacao: 'ativo', funcionaria: true, ferias: [], dados: {} },
+      { id: 'df4', empresa_id: E2, nome: 'Diego Fictício Rocha', cpf: '', cargo: 'GERENTE DE LOJA', depto: 'LOJA', admissao: `${Number(comp.slice(0, 4)) - 2}-12-28`, salario: 4200, folha: '104', jornada: '44h', situacao: 'ativo', funcionaria: false, ferias: [], dados: {} },
     ],
     regimes: [{ id: 'rg1', empresa_id: E1, tipo: 'TARE', numero: '0000/2026', inicio: `${comp.slice(0, 4)}-01-01`, fim: `${Number(comp.slice(0, 4)) + 1}-12-31`,
       resumo: 'Termo fictício de demonstração: concede tratamento diferenciado nas aquisições interestaduais da empresa.', fundamento: 'Termo de acordo (exemplo)',

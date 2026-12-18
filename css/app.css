@@ -1793,3 +1793,10 @@ body.menu-mini #app .side .nav a.on::before { left: -6px; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .btn:focus-visible, .nav a:focus-visible, .crow:focus-visible, .prow:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 input.input:focus-visible, select.input:focus-visible, textarea.input:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
+
+/* 1.23.0: título do grupo de empresas sem espaço sobrando embaixo; colunas alinhadas entre linhas */
+#content .crow.grp { margin-bottom: 0; }
+.crow .fdots { flex: none; width: 250px; justify-content: flex-end; }
+
+#app .side .esc.emp { margin-left: 0; margin-right: 0; }
+#app .side .esc.emp small.num { font-size: 10.5px; text-overflow: clip; }

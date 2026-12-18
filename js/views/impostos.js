@@ -95,7 +95,7 @@ export function blocoImpostos({ S, D, abrirEmpresa }) {
       h('div', { class: 'chead' }, h('div', null, h('h3', null, `Impostos de ${compLonga(comp)}`), h('div', { class: 'small muted' }, 'Por estabelecimento e pelo total do grupo (matriz + filiais). Empresas diferentes não são somadas.')),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, h('button', { class: 'btn ghost sm', id: 'imp-dctf', onclick: conferirDctf }, icon('conf', 13), ' Conferir com a DCTFWeb'), h('button', { class: 'btn ghost sm', id: 'imp-excel', onclick: excel }, icon('baixar', 13), ' Excel'))),
       h('div', { class: 'impks' },
-        h('div', null, h('small', null, 'Grupos com impostos'), h('b', null, String(grupos.length)), h('em', null, `${D.emps.filter((e) => vals.has(e.id)).length} estabelecimento(s)`)),
+        h('div', null, h('small', null, 'Grupos com impostos'), h('b', null, String(grupos.length)), h('em', null, ((n) => `${n} ${n === 1 ? 'estabelecimento' : 'estabelecimentos'}`)(D.emps.filter((e) => vals.has(e.id)).length))),
         h('div', { class: venc7 ? 'al' : '' }, h('small', null, 'Guias vencendo em 7 dias'), h('b', null, String(venc7)), h('em', null, 'ainda não pagas')),
         h('div', { class: difs ? 'al' : conferidos ? 'ok' : '' }, h('small', null, 'Conferência DCTFWeb'), h('b', null, conferidos ? (difs ? `${difs} com diferença` : 'Tudo confere') : '—'), h('em', null, conferidos ? `${conferidos} grupo(s) conferido(s)` : 'cole o resumo da DCTFWeb'))),
       seg,

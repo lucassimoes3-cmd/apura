@@ -1493,7 +1493,7 @@ async function cardRegras() {
     const regras = lista.filter((a) => a.chave.startsWith('regra:'));
     const produtos = lista.filter((a) => !a.chave.startsWith('regra:') && a.chave.includes('|d:'));
     box.replaceChildren(...[h('h3', null, 'Classificação do Fronteira'),
-      h('div', { class: 'small muted', style: { margin: '-6px 0 14px' } }, `${produtos.length} produto(s) lembrado(s) para sugerir nas próximas importações. Matriz e filiais (mesma raiz de CNPJ) usam a mesma memória.`),
+      h('div', { class: 'small muted', style: { margin: '-6px 0 14px' } }, `${produtos.length} ${produtos.length === 1 ? 'produto lembrado' : 'produtos lembrados'} para sugerir nas próximas importações. Matriz e filiais (mesma raiz de CNPJ) usam a mesma memória.`),
       regras.length ? h('div', { class: 'glist' }, ...regras.map((r) => h('div', { class: 'gl' },
         h('div', null, h('b', null, r.chave.startsWith('regra:ncm:') ? `NCM ${r.chave.slice(10)}` : (r.descricao || '').replace(/^Regra: fornecedor /, 'Fornecedor ') || r.chave.slice(11)),
           h('div', { class: 'small muted' }, 'Sempre sugerir: ' + (NOME_CLASSE[r.classificacao] || r.classificacao))),
