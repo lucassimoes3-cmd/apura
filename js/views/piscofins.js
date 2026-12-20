@@ -64,7 +64,10 @@ export async function viewPisCofins({ S, cabecalho }) {
     const regs = await S.store.modulosFeitos(emp.id, 'piscofins').catch(() => []);
     const ant = regs.filter((x) => x.dados?.P && String(x.competencia).slice(0, 7) < comp).sort((a, b) => String(b.competencia).localeCompare(String(a.competencia)))[0];
     const seguir = full.dados?.seguir !== false;
-    let D = null, Dant = null; try { D = dadosPC(full.dados?.P, seguir); Dant = ant ? dadosPC(ant.dados.P, ant.dados.seguir !== false) : null; } catch (e) { console.warn(e); }
+    // filiais em destaque (marcadas no cadastro da filial, ex.: Galpão): bloco próprio, como a matriz
+    const raiz = String(emp.cnpj).slice(0, 8);
+    const destaques = (S.todasEmpresas || S.empresas || []).filter((x) => String(x.cnpj).slice(0, 8) === raiz && x.perfil_fiscal?.destaque).map((x) => ({ suf: String(x.cnpj).slice(8), nome: x.perfil_fiscal.destaque_nome || x.estabelecimento || 'Filial ' + String(x.cnpj).slice(8, 12) }));
+    let D = null, Dant = null; try { D = dadosPC(full.dados?.P, seguir, destaques); Dant = ant ? dadosPC(ant.dados.P, ant.dados.seguir !== false, destaques) : null; } catch (e) { console.warn(e); }
     const guias = full.resultado?.guias || [];
     return demonstrativo({ emp, comp, modulo: 'PIS e COFINS', reg: full,
       antes: D ? caixasPC({ D, Dant, guias, comp }) : [],

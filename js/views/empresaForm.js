@@ -176,6 +176,12 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
         partes.push(h('div', { class: 'matbox' }, h('label', { class: 'lbl' }, 'Vincular à matriz'), busca, lst,
           h('button', { type: 'button', class: 'btn ghost sm', id: 'sem-matriz', onclick: () => { P.sem_matriz = true; delete P.matriz_id; desenhaEstab(); } }, 'Não faço a matriz')));
       }
+      // 1.23.5: filial que funciona como uma matriz (ex.: Galpão) ganha bloco próprio nos relatórios do grupo
+      partes.push(h('label', { class: 'destq', id: 'emp-destaque' },
+        h('input', { type: 'checkbox', checked: !!P.destaque, onchange: (ev) => { if (ev.target.checked) P.destaque = true; else { delete P.destaque; delete P.destaque_nome; } desenhaEstab(); } }),
+        h('span', null, h('b', null, 'Filial em destaque nos relatórios'), h('small', { class: 'muted' }, 'Aparece num bloco próprio, como a matriz, no PIS e COFINS (ex.: Galpão). A guia continua uma só, pela matriz.'))));
+      if (P.destaque) partes.push(h('div', { class: 'destqn' }, h('label', { class: 'lbl' }, 'Nome nos relatórios'),
+        h('input', { class: 'input', id: 'emp-destaque-nome', value: P.destaque_nome || '', placeholder: e.estabelecimento || 'Ex.: Galpão', oninput: (ev) => { const v = ev.target.value.trim(); if (v) P.destaque_nome = v; else delete P.destaque_nome; } })));
     }
     estBox.replaceChildren(...partes); refazSeg();
   };

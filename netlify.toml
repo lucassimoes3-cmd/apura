@@ -2,3 +2,9 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+
+# Área do cliente: o mesmo site, aberto em /cliente (instalável no celular)
+[[redirects]]
+  from = "/cliente"
+  to = "/index.html"
+  status = 200

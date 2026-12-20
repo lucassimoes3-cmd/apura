@@ -10,26 +10,37 @@ const dataBR = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().joi
 const soma = (l, k) => l.reduce((t, x) => t + (Number(x[k]) || 0), 0);
 
 // ------------------------------------------------------------------ dados do mês, a partir da planilha guardada
-export function dadosPC(P, seguir = true) {
+// destaques: filiais que funcionam como uma matriz (ex.: Galpão), [{ suf: '006106', nome: 'Galpão' }] — bloco próprio nos relatórios
+export function dadosPC(P, seguir = true, destaques = []) {
   if (!P) return null;
   const K = calcular(P, { seguirPlanilha: seguir });
   const info = (suf) => P.cnpjs.find((c) => c.cnpj.slice(8) === suf) || {};
-  const filiais = K.fil.map((f) => {
+  const filiais0 = K.fil.map((f) => {
     const i = info(f.suf);
     return { suf: f.suf, rot: f.rot, fl: i.rot || '', uf: i.uf || '', vendas: f.B, icms: f.C, base: f.D, pis: f.E, cof: f.F, compras: f.H, ipi: f.I, icmsC: f.J, baseC: f.K, credPis: f.L + f.P + f.T, credCof: f.M + f.Q + f.U,
       aluguel: f.O, energia: f.S, deb: f.E + f.F, cred: f.L + f.P + f.T + f.M + f.Q + f.U, semMov: f.semMov };
   }).map((x) => ({ ...x, saldo: x.deb - x.cred }));
+  const nomeDest = Object.fromEntries((destaques || []).map((d) => [d.suf, d.nome]));
+  for (const x of filiais0) if (nomeDest[x.suf]) { x.dest = nomeDest[x.suf]; x.rotDest = `${x.dest} (${x.rot})`; }
+  const filiais = filiais0.filter((x) => !x.dest);
+  const dest = filiais0.filter((x) => x.dest);
+  const rotul = (x) => x.rotDest || x.rot;
   const energiaMatriz = P.compCred.energia?.G || 0;
-  const energia = [...(energiaMatriz ? [{ rot: 'Matriz', fl: 'Matriz', uf: info(P.cnpj.slice(8)).uf || '', valor: energiaMatriz }] : []), ...filiais.filter((x) => x.energia > 0).map((x) => ({ rot: x.rot, fl: x.fl, uf: x.uf, valor: x.energia }))]
+  const energia = [...(energiaMatriz ? [{ rot: 'Matriz', fl: 'Matriz', uf: info(P.cnpj.slice(8)).uf || '', valor: energiaMatriz }] : []), ...filiais0.filter((x) => x.energia > 0).map((x) => ({ rot: rotul(x), fl: x.fl, uf: x.uf, valor: x.energia }))]
     .map((x) => ({ ...x, pis: x.valor * ALQ.pis, cof: x.valor * ALQ.cof })).sort((a, b) => b.valor - a.valor);
   const alugueis = (P.alugueis || []).map((a) => ({ ...a, rot: (P.cnpjs.find((c) => c.rot === a.filial)?.cnpj || '').slice(8).replace(/^(\d{4})(\d{2})$/, '$1-$2'), pis: a.valor * ALQ.pis, cof: a.valor * ALQ.cof })).sort((a, b) => b.valor - a.valor);
   const vendasMatriz = K.deb.filter((l) => ['5101', '5401', '6101', '6401', '5102', '5403', '5405', '6102', '6403'].includes(l.cfop));
   const tot = {
-    vendasFil: soma(filiais, 'vendas'), icmsFil: soma(filiais, 'icms'), baseFil: soma(filiais, 'base'),
+    vendasFil: soma(filiais0, 'vendas'), icmsFil: soma(filiais0, 'icms'), baseFil: soma(filiais0, 'base'),
+    vendasDem: soma(filiais, 'vendas'), icmsDem: soma(filiais, 'icms'), baseDem: soma(filiais, 'base'),
     vendasMat: soma(vendasMatriz, 'H'), icmsMat: soma(vendasMatriz, 'J'), baseMat: soma(vendasMatriz, 'K'),
-    energia: soma(energia, 'valor'), aluguel: soma(alugueis, 'valor') || soma(filiais, 'aluguel'), compras: soma(K.cred, 'H') + soma(filiais, 'compras'),
+    energia: soma(energia, 'valor'), aluguel: soma(alugueis, 'valor') || soma(filiais0, 'aluguel'), compras: soma(K.cred, 'H') + soma(filiais0, 'compras'),
   };
-  return { P, K, filiais, energia, alugueis, vendasMatriz, tot, seguir };
+  // resultado por bloco: matriz, cada filial em destaque e as demais filiais (o total continua o mesmo)
+  const blk = (x) => ({ deb: { pis: x.pis, cof: x.cof }, cred: { pis: x.credPis, cof: x.credCof } });
+  const dem = { deb: { pis: K.filiais.deb.pis - soma(dest, 'pis'), cof: K.filiais.deb.cof - soma(dest, 'cof') }, cred: { pis: K.filiais.cred.pis - soma(dest, 'credPis'), cof: K.filiais.cred.cof - soma(dest, 'credCof') } };
+  const blocos = [['Matriz e indústrias', K.matriz], ...dest.map((x) => [`${x.dest} · filial ${x.rot}`, blk(x)]), [dest.length ? `Demais filiais (${filiais.length})` : `Filiais (${filiais.length})`, dem]];
+  return { P, K, filiais, todas: filiais0, dest, blocos, energia, alugueis, vendasMatriz, tot, seguir };
 }
 
 // ------------------------------------------------------------------ tabela com busca, filtro e ordenação (para o detalhe das caixas)
@@ -55,6 +66,8 @@ function tabela({ cols, linhas, busca = true, filtro = null, totais = true, orde
 export function caixasPC({ D, Dant, guias = [], comp }) {
   if (!D) return [];
   const { K, filiais, energia, alugueis, tot, P } = D;
+  const dest = D.dest || [], todas = D.todas || filiais;
+  const recTot = K.cons.deb.pis + K.cons.deb.cof - K.cons.cred.pis - K.cons.cred.cof;
   const varia = (a, b) => (b ? (a - b) / b : NaN);
   const caixa = (id, ic, titulo, valor, linhas, detalhe) => h('button', { type: 'button', class: 'pccx', id: 'pccx-' + id, onclick: () => abrirModal(titulo, [detalhe()], [], true) },
     h('div', { class: 'pccxh' }, h('span', { class: 'pccxi' }, icon(ic, 16)), h('b', null, titulo)),
@@ -66,9 +79,13 @@ export function caixasPC({ D, Dant, guias = [], comp }) {
   const al = K.alertas;
   const credSem = [['energia', 'Energia elétrica (matriz)'], ['aluguel_maq', 'Aluguel de máquinas'], ['servicos_pj', 'Serviços de PJ (insumo)'], ['depreciacao', 'Depreciação'], ['estoque', 'Estoque de abertura']].map(([k, rot]) => ({ rot, base: P.compCred[k]?.G || 0, pis: K.comp[k]?.H || 0, cof: K.comp[k]?.I || 0 })).filter((x) => x.base);
   return [h('div', { class: 'pccxgrid' },
-    caixa('receitas', 'chart', 'Receitas', brl(vendas), [`Filiais ${brl(tot.vendasFil)} · matriz ${brl(tot.vendasMat)}`, `ICMS excluído ${brl(tot.icmsFil + tot.icmsMat)}`, ant ? `${pct(varia(vendas, ant.vendas))} sobre o mês anterior` : null], () => h('div', null,
+    caixa('receitas', 'chart', 'Receitas', brl(vendas), [[`Matriz ${brl(tot.vendasMat)}`, ...dest.map((x) => `${x.dest} ${brl(x.vendas)}`), `${dest.length ? 'demais filiais' : 'filiais'} ${brl(dest.length ? tot.vendasDem : tot.vendasFil)}`].join(' · '), `ICMS excluído ${brl(tot.icmsFil + tot.icmsMat)}`, ant ? `${pct(varia(vendas, ant.vendas))} sobre o mês anterior` : null], () => h('div', null,
       h('h4', { class: 'pcdh' }, 'Matriz e indústrias · débitos por CFOP'), tabela({ cols: [{ k: 'cfop', t: 'CFOP' }, { k: 'nome', t: 'Descrição' }, { k: 'H', t: 'Valor', tipo: 'moeda' }, { k: 'J', t: 'ICMS', tipo: 'moeda' }, { k: 'K', t: 'Base', tipo: 'moeda' }, { k: 'M', t: 'PIS', tipo: 'moeda' }, { k: 'O', t: 'COFINS', tipo: 'moeda' }], linhas: K.deb.filter((l) => l.H), busca: false }),
-      h('h4', { class: 'pcdh' }, 'Filiais'), tabela({ cols: [{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', tipo: 'moeda' }, { k: 'icms', t: 'ICMS', tipo: 'moeda' }, { k: 'base', t: 'Base', tipo: 'moeda' }, { k: 'pis', t: 'PIS', tipo: 'moeda' }, { k: 'cof', t: 'COFINS', tipo: 'moeda' }], linhas: filiais, filtro: { k: 'uf', t: 'Todas as UF' }, ordem: 'vendas' }))),
+      ...dest.flatMap((x) => [h('h4', { class: 'pcdh' }, `${x.dest} · filial ${x.rot}`), tabela({ cols: [{ k: 'rot', t: 'Filial' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', tipo: 'moeda' }, { k: 'icms', t: 'ICMS', tipo: 'moeda' }, { k: 'base', t: 'Base', tipo: 'moeda' }, { k: 'pis', t: 'PIS', tipo: 'moeda' }, { k: 'cof', t: 'COFINS', tipo: 'moeda' }], linhas: [x], busca: false, totais: false })]),
+      h('h4', { class: 'pcdh' }, dest.length ? 'Demais filiais' : 'Filiais'), tabela({ cols: [{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', tipo: 'moeda' }, { k: 'icms', t: 'ICMS', tipo: 'moeda' }, { k: 'base', t: 'Base', tipo: 'moeda' }, { k: 'pis', t: 'PIS', tipo: 'moeda' }, { k: 'cof', t: 'COFINS', tipo: 'moeda' }], linhas: filiais, filtro: { k: 'uf', t: 'Todas as UF' }, ordem: 'vendas' }))),
+    ...dest.map((x) => caixa('dest-' + x.suf, 'conf', x.dest, brl(x.saldo), [`Filial ${x.rot}${x.uf ? ' · ' + x.uf : ''} · em destaque`, `Vendas ${brl(x.vendas)}`, `Débitos ${brl(x.deb)} · Créditos ${brl(x.cred)}`, x.saldo < 0 ? `Créditos reduzem ${brl(-x.saldo)} do imposto do grupo` : recTot > 0 ? `${pct(x.saldo / recTot)} do PIS + COFINS do grupo` : null], () => h('div', null,
+      h('p', { class: 'small muted' }, `${x.dest} (filial ${x.rot}) em bloco próprio, como a matriz. A guia continua uma só, pela matriz.`),
+      tabela({ cols: [{ k: 'r', t: 'Item' }, { k: 'v', t: 'Valor', tipo: 'moeda', soma: false }], linhas: [['Vendas', x.vendas], ['ICMS excluído', x.icms], ['Base do PIS e da COFINS', x.base], ['Débito de PIS', x.pis], ['Débito de COFINS', x.cof], ['Compras', x.compras], ['Crédito de PIS', x.credPis], ['Crédito de COFINS', x.credCof], ['Energia', x.energia], ['Aluguel', x.aluguel], ['PIS + COFINS do estabelecimento', x.saldo]].map(([r, v]) => ({ r, v })), busca: false, totais: false })))),
     caixa('energia', 'raio', 'Energia', brl(tot.energia), [`${energia.length} contas · média ${brl(energia.length ? tot.energia / energia.length : 0)}`, maiorE ? `Maior: ${maiorE.rot} ${brl(maiorE.valor)}` : null, menorE ? `Menor: ${menorE.rot} ${brl(menorE.valor)}` : null, ant ? `${pct(varia(tot.energia, ant.energia))} sobre o mês anterior` : null], () => h('div', null,
       h('p', { class: 'small muted' }, 'Ordenado da conta mais cara para a mais barata. Clique no título da coluna para reordenar.'),
       tabela({ cols: [{ k: 'rot', t: 'Estabelecimento' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'valor', t: 'Energia', tipo: 'moeda' }, { k: 'pis', t: 'Crédito PIS', tipo: 'moeda' }, { k: 'cof', t: 'Crédito COFINS', tipo: 'moeda' }], linhas: energia, filtro: { k: 'uf', t: 'Todas as UF' }, ordem: 'valor' }))),
@@ -79,9 +96,9 @@ export function caixasPC({ D, Dant, guias = [], comp }) {
     }),
     caixa('compras', 'cart', 'Compras e créditos', brl(K.cons.cred.pis + K.cons.cred.cof), [`Compras ${brl(tot.compras)}`, `Crédito PIS ${brl(K.cons.cred.pis)} · COFINS ${brl(K.cons.cred.cof)}`], () => h('div', null,
       h('h4', { class: 'pcdh' }, 'Matriz e indústrias · por CFOP'), tabela({ cols: [{ k: 'cfop', t: 'CFOP' }, { k: 'nome', t: 'Descrição' }, { k: 'H', t: 'Valor', tipo: 'moeda' }, { k: 'I', t: 'IPI', tipo: 'moeda' }, { k: 'J', t: 'ICMS', tipo: 'moeda' }, { k: 'K', t: 'Base', tipo: 'moeda' }, { k: 'M', t: 'PIS', tipo: 'moeda' }, { k: 'O', t: 'COFINS', tipo: 'moeda' }], linhas: K.cred.filter((l) => l.H), busca: false }),
-      h('h4', { class: 'pcdh' }, 'Filiais com compras'), tabela({ cols: [{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'compras', t: 'Compras', tipo: 'moeda' }, { k: 'ipi', t: 'IPI', tipo: 'moeda' }, { k: 'icmsC', t: 'ICMS', tipo: 'moeda' }, { k: 'baseC', t: 'Base', tipo: 'moeda' }], linhas: filiais.filter((x) => x.compras), busca: false }))),
+      h('h4', { class: 'pcdh' }, 'Filiais com compras'), tabela({ cols: [{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'compras', t: 'Compras', tipo: 'moeda' }, { k: 'ipi', t: 'IPI', tipo: 'moeda' }, { k: 'icmsC', t: 'ICMS', tipo: 'moeda' }, { k: 'baseC', t: 'Base', tipo: 'moeda' }], linhas: todas.filter((x) => x.compras).map((x) => ({ ...x, rot: x.rotDest || x.rot })), busca: false }))),
     caixa('semnota', 'doc', 'Créditos sem nota', brl(soma(credSem, 'pis') + soma(credSem, 'cof')), credSem.slice(0, 3).map((x) => `${x.rot}: ${brl(x.base)}`), () => tabela({ cols: [{ k: 'rot', t: 'Crédito' }, { k: 'base', t: 'Base', tipo: 'moeda' }, { k: 'pis', t: 'PIS', tipo: 'moeda' }, { k: 'cof', t: 'COFINS', tipo: 'moeda' }], linhas: credSem, busca: false })),
-    caixa('filiais', 'users', 'Filiais', `${filiais.length} lojas`, [top[0] ? `Mais imposto: ${top[0].rot} ${brl(top[0].saldo)}` : null, `Débitos ${brl(K.filiais.deb.pis + K.filiais.deb.cof)}`, `Créditos ${brl(K.filiais.cred.pis + K.filiais.cred.cof)}`], () => tabela({ cols: [{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', tipo: 'moeda' }, { k: 'deb', t: 'Débitos', tipo: 'moeda' }, { k: 'cred', t: 'Créditos', tipo: 'moeda' }, { k: 'saldo', t: 'PIS + COFINS', tipo: 'moeda' }], linhas: filiais, filtro: { k: 'uf', t: 'Todas as UF' }, ordem: 'saldo' })),
+    caixa('filiais', 'users', dest.length ? 'Demais filiais' : 'Filiais', `${filiais.length} lojas`, [top[0] ? `Mais imposto: ${top[0].rot} ${brl(top[0].saldo)}` : null, `Débitos ${brl(soma(filiais, 'deb'))}`, `Créditos ${brl(soma(filiais, 'cred'))}`], () => tabela({ cols: [{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', tipo: 'moeda' }, { k: 'deb', t: 'Débitos', tipo: 'moeda' }, { k: 'cred', t: 'Créditos', tipo: 'moeda' }, { k: 'saldo', t: 'PIS + COFINS', tipo: 'moeda' }], linhas: filiais, filtro: { k: 'uf', t: 'Todas as UF' }, ordem: 'saldo' })),
     caixa('conf', 'alerta', 'Conferências', `${al.length} ponto(s)`, [al.filter((a) => a.tipo === 'filial').length ? `${al.filter((a) => a.tipo === 'filial').length} filiais com fórmula diferente` : 'Nenhuma filial com fórmula diferente', D.seguir ? 'Valores seguem a planilha' : 'Fórmulas corrigidas'], () => h('div', null, ...al.map((a) => h('div', { class: 'pcitem' }, h('div', null, h('b', null, a.onde), a.celula ? h('span', { class: 'small muted' }, ' · ' + a.celula) : null, h('div', { class: 'small' }, a.texto || (a.formula ? `fórmula “=${a.formula}”` : ''))), a.planilha !== undefined ? h('div', { class: 'pcvals' }, h('div', { class: 'small' }, `planilha ${brl(a.planilha)}`), h('div', { class: 'small' }, `cálculo ${brl(a.correto)}`)) : null)))),
     caixa('guias', 'pend', 'Guias', brl(soma(guias, 'valor')), guias.map((g) => `${g.receita}-01 · ${brl(g.valor)} · vence ${dataBR(g.venc)}`), () => tabela({ cols: [{ k: 'cod', t: 'Código' }, { k: 'nome', t: 'Receita' }, { k: 'pa', t: 'Período' }, { k: 'v', t: 'Vencimento' }, { k: 'valor', t: 'Valor', tipo: 'moeda' }], linhas: guias.map((g) => ({ ...g, cod: g.receita + '-01', pa: comp.split('-').reverse().join('/'), v: dataBR(g.venc) })), busca: false })),
   )];
@@ -90,6 +107,7 @@ export function caixasPC({ D, Dant, guias = [], comp }) {
 // ------------------------------------------------------------------ Demonstrativo em PDF, com opções
 const SECOES = [
   ['consolidacao', 'Resultado (matriz, filiais e consolidação)', false],
+  ['destaques', 'Filiais em destaque (ex.: Galpão)', false],
   ['receitas', 'Receitas', true], ['compras', 'Compras e créditos', true], ['semnota', 'Créditos sem nota', false],
   ['energia', 'Energia', true], ['aluguel', 'Aluguel', true], ['filiais', 'Filiais', true],
   ['comparativo', 'Comparativo com o mês anterior', false], ['guias', 'Guias a pagar', false], ['conferencias', 'Conferências da planilha', false],
@@ -120,6 +138,8 @@ function imprimirRel(doc, titulo, emp, comp) {
 }
 export function relatorioPC({ emp, comp, D, Dant, guias = [], op, quem }) {
   const { K, filiais, energia, alugueis, tot, P } = D;
+  const dest = D.dest || [], todas = D.todas || filiais;
+  op = { destaques: { on: true, det: true }, ...op };
   const per = comp.split('-').reverse().join('/');
   const T = (cols, linhas, { total = true, cls = '' } = {}) => h('table', { class: 'rpt ' + cls },
     h('thead', null, h('tr', null, ...cols.map((c) => h('th', { class: c.m ? 'r' : '' }, c.t)))),
@@ -134,27 +154,34 @@ export function relatorioPC({ emp, comp, D, Dant, guias = [], op, quem }) {
   const capa = h('section', { class: 'rpcapa' },
     h('div', { class: 'rplogo' }, 'apura', h('i', null, '.')),
     h('div', { class: 'rpct' }, h('small', null, 'Demonstrativo de Apuração'), h('h1', null, 'PIS e COFINS'), h('p', null, `Competência ${compLonga(comp)} · regime não cumulativo`)),
-    h('div', { class: 'rpemp' }, h('b', null, emp.razao), h('span', null, `CNPJ ${fmtCNPJ(emp.cnpj)}`), h('span', null, `Matriz e ${filiais.length} filiais`)),
+    h('div', { class: 'rpemp' }, h('b', null, emp.razao), h('span', null, `CNPJ ${fmtCNPJ(emp.cnpj)}`), h('span', null, dest.length ? `Matriz, ${dest.map((x) => x.dest).join(', ')} e ${filiais.length} filiais` : `Matriz e ${filiais.length} filiais`)),
     h('div', { class: 'rpres' },
       KPI('PIS a recolher', brl(K.cons.rec.pis), 'Código 6912-01', 'az'), KPI('COFINS a recolher', brl(K.cons.rec.cof), 'Código 5856-01', 'az'),
       KPI('Total do mês', brl(K.cons.rec.pis + K.cons.rec.cof), venc ? `Vencimento ${dataBR(venc)}` : ''), KPI('Receita do mês', brl(tot.vendasFil + tot.vendasMat), `Base ${brl(tot.baseFil + tot.baseMat)}`)),
     h('div', { class: 'rpbars' }, ...[['Débitos', K.cons.deb.pis + K.cons.deb.cof, '#1F4E8C'], ['Créditos', K.cons.cred.pis + K.cons.cred.cof, '#1E8A55'], ['A recolher', K.cons.rec.pis + K.cons.rec.cof, '#0F2A4F']].map(([r, v, c], _i, arr) => h('div', { class: 'rpbar' }, h('span', null, r), h('div', null, h('i', { style: { width: `${Math.max(2, (v / Math.max(...arr.map((x) => x[1]))) * 100)}%`, background: c } })), h('b', null, brl(v))))),
     h('div', { class: 'rpemis' }, `Emitido em ${new Date().toLocaleDateString('pt-BR')}${quem ? ' por ' + quem : ''} · ${D.seguir ? 'valores conforme a planilha de apuração' : 'fórmulas da planilha corrigidas'}`));
   if (op.consolidacao.on) sec.push(S(++n, 'Resultado', 'Débitos, créditos e valor a recolher', T([{ k: 'r', t: '' }, { k: 'dp', t: 'Débito PIS', m: 1 }, { k: 'cp', t: 'Crédito PIS', m: 1 }, { k: 'rp', t: 'Saldo PIS', m: 1 }, { k: 'dc', t: 'Débito COFINS', m: 1 }, { k: 'cc', t: 'Crédito COFINS', m: 1 }, { k: 'rc', t: 'Saldo COFINS', m: 1 }],
-    [['Matriz e indústrias', K.matriz], ['Filiais', K.filiais]].map(([r, x]) => ({ r, dp: x.deb.pis, cp: x.cred.pis, rp: x.deb.pis - x.cred.pis, dc: x.deb.cof, cc: x.cred.cof, rc: x.deb.cof - x.cred.cof })), { total: true }),
+    (D.blocos || [['Matriz e indústrias', K.matriz], ['Filiais', K.filiais]]).map(([r, x]) => ({ r, dp: x.deb.pis, cp: x.cred.pis, rp: x.deb.pis - x.cred.pis, dc: x.deb.cof, cc: x.cred.cof, rc: x.deb.cof - x.cred.cof })), { total: true }),
     h('div', { class: 'rpfim' }, h('span', null, 'Valor a recolher no mês'), h('b', null, `PIS ${brl(K.cons.rec.pis)} · COFINS ${brl(K.cons.rec.cof)}`))));
+  if (op.destaques.on) {
+    const recTot = K.cons.deb.pis + K.cons.deb.cof - K.cons.cred.pis - K.cons.cred.cof;
+    for (const x of dest) sec.push(S(++n, x.dest, `Filial ${x.rot}${x.uf ? ' · ' + x.uf : ''} · em bloco próprio, como a matriz (a guia é uma só, pela matriz)`,
+      h('div', { class: 'rpres3' }, KPI('Vendas', brl(x.vendas), `Base ${brl(x.base)}`), KPI('PIS + COFINS', brl(x.saldo), `Débitos ${brl(x.deb)} · créditos ${brl(x.cred)}`), x.saldo < 0 ? KPI('Efeito no grupo', brl(x.saldo), 'os créditos reduzem o imposto do mês') : KPI('Peso no grupo', recTot > 0 ? pct(x.saldo / recTot) : '—', 'do PIS + COFINS do mês')),
+      T([{ k: 'r', t: '' }, { k: 'p', t: 'PIS', m: 1 }, { k: 'c', t: 'COFINS', m: 1 }], [{ r: 'Débitos (vendas sem o ICMS)', p: x.pis, c: x.cof }, { r: 'Créditos (compras, energia e aluguel)', p: x.credPis, c: x.credCof }, { r: 'Saldo do estabelecimento', p: x.pis - x.credPis, c: x.cof - x.credCof }], { total: false }),
+      T([{ k: 'r', t: 'Item' }, { k: 'v', t: 'Valor', m: 1 }], [['Vendas', x.vendas], ['ICMS excluído', x.icms], ['Compras', x.compras], ['Energia', x.energia], ['Aluguel', x.aluguel]].map(([r, v]) => ({ r, v })), { total: false })));
+  }
   if (op.receitas.on) sec.push(S(++n, 'Receitas', 'Vendas do mês, com o ICMS excluído da base (STF, Tema 69)',
     h('div', { class: 'rpres3' }, KPI('Vendas', brl(tot.vendasFil + tot.vendasMat)), KPI('ICMS excluído', brl(tot.icmsFil + tot.icmsMat)), KPI('Base do PIS e da COFINS', brl(tot.baseFil + tot.baseMat))),
-    T([{ k: 'r', t: '' }, { k: 'v', t: 'Vendas', m: 1 }, { k: 'i', t: 'ICMS', m: 1 }, { k: 'b', t: 'Base', m: 1 }], [{ r: 'Matriz e indústrias', v: tot.vendasMat, i: tot.icmsMat, b: tot.baseMat }, { r: `Filiais (${filiais.length})`, v: tot.vendasFil, i: tot.icmsFil, b: tot.baseFil }]),
+    T([{ k: 'r', t: '' }, { k: 'v', t: 'Vendas', m: 1 }, { k: 'i', t: 'ICMS', m: 1 }, { k: 'b', t: 'Base', m: 1 }], [{ r: 'Matriz e indústrias', v: tot.vendasMat, i: tot.icmsMat, b: tot.baseMat }, ...dest.map((x) => ({ r: `${x.dest} · filial ${x.rot}`, v: x.vendas, i: x.icms, b: x.base })), { r: `${dest.length ? 'Demais filiais' : 'Filiais'} (${filiais.length})`, v: dest.length ? tot.vendasDem : tot.vendasFil, i: dest.length ? tot.icmsDem : tot.icmsFil, b: dest.length ? tot.baseDem : tot.baseFil }]),
     op.receitas.det ? h('div', null, h('h3', null, 'Matriz e indústrias · débitos por CFOP'), T([{ k: 'cfop', t: 'CFOP' }, { k: 'nome', t: 'Descrição' }, { k: 'H', t: 'Valor', m: 1 }, { k: 'J', t: 'ICMS', m: 1 }, { k: 'K', t: 'Base', m: 1 }, { k: 'M', t: 'PIS', m: 1 }, { k: 'O', t: 'COFINS', m: 1 }], K.deb.filter((l) => l.H)),
-      h('h3', null, 'Filiais'), T([{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', m: 1 }, { k: 'icms', t: 'ICMS', m: 1 }, { k: 'base', t: 'Base', m: 1 }, { k: 'pis', t: 'PIS', m: 1 }, { k: 'cof', t: 'COFINS', m: 1 }], filiais.filter((x) => x.vendas), { cls: 'mini' })) : null));
+      h('h3', null, dest.length ? 'Demais filiais' : 'Filiais'), T([{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', m: 1 }, { k: 'icms', t: 'ICMS', m: 1 }, { k: 'base', t: 'Base', m: 1 }, { k: 'pis', t: 'PIS', m: 1 }, { k: 'cof', t: 'COFINS', m: 1 }], filiais.filter((x) => x.vendas), { cls: 'mini' })) : null));
   const credSem = [['energia', 'Energia elétrica (matriz)'], ['aluguel_maq', 'Aluguel de máquinas e equipamentos'], ['servicos_pj', 'Serviços de pessoa jurídica (insumo)'], ['depreciacao', 'Depreciação do ativo imobilizado'], ['estoque', 'Estoque de abertura (0,65% e 3%)']].map(([k, r]) => ({ r, b: P.compCred[k]?.G || 0, p: K.comp[k]?.H || 0, c: K.comp[k]?.I || 0 })).filter((x) => x.b);
   if (op.compras.on) {
     const ordem = ['industrializacao', 'comercializacao', 'insumos', 'fretes', 'dev_ind', 'dev_com'];
     const lin = ordem.filter((k) => K.comp[k]?.G).map((k) => ({ r: P.compCred[k]?.rotulo || k, b: K.comp[k].G, p: K.comp[k].H, c: K.comp[k].I }));
     sec.push(S(++n, 'Compras e créditos', 'Créditos sobre compras, sem IPI e ICMS', T([{ k: 'r', t: 'Composição' }, { k: 'b', t: 'Base', m: 1 }, { k: 'p', t: 'Crédito PIS', m: 1 }, { k: 'c', t: 'Crédito COFINS', m: 1 }], lin),
       op.compras.det ? h('div', null, h('h3', null, 'Matriz e indústrias · por CFOP'), T([{ k: 'cfop', t: 'CFOP' }, { k: 'nome', t: 'Descrição' }, { k: 'H', t: 'Valor', m: 1 }, { k: 'I', t: 'IPI', m: 1 }, { k: 'J', t: 'ICMS', m: 1 }, { k: 'K', t: 'Base', m: 1 }, { k: 'M', t: 'PIS', m: 1 }, { k: 'O', t: 'COFINS', m: 1 }], K.cred.filter((l) => l.H), { cls: 'mini' }),
-        filiais.some((x) => x.compras) ? h('div', null, h('h3', null, 'Filiais com compras'), T([{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'compras', t: 'Compras', m: 1 }, { k: 'ipi', t: 'IPI', m: 1 }, { k: 'icmsC', t: 'ICMS', m: 1 }, { k: 'baseC', t: 'Base', m: 1 }], filiais.filter((x) => x.compras))) : null) : null));
+        todas.some((x) => x.compras) ? h('div', null, h('h3', null, 'Filiais com compras'), T([{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'compras', t: 'Compras', m: 1 }, { k: 'ipi', t: 'IPI', m: 1 }, { k: 'icmsC', t: 'ICMS', m: 1 }, { k: 'baseC', t: 'Base', m: 1 }], todas.filter((x) => x.compras).map((x) => ({ ...x, rot: x.rotDest || x.rot })))) : null) : null));
   }
   if (op.semnota.on && credSem.length) sec.push(S(++n, 'Créditos sem nota', 'Créditos permitidos pela Lei 10.833/2003 que não vêm de nota fiscal de compra', T([{ k: 'r', t: 'Crédito' }, { k: 'b', t: 'Base', m: 1 }, { k: 'p', t: 'PIS', m: 1 }, { k: 'c', t: 'COFINS', m: 1 }], credSem)));
   if (op.energia.on && energia.length) {
@@ -174,7 +201,7 @@ export function relatorioPC({ emp, comp, D, Dant, guias = [], op, quem }) {
   }
   if (op.filiais.on) {
     const top = [...filiais].sort((a, b) => b.saldo - a.saldo);
-    sec.push(S(++n, 'Filiais', op.filiais.det ? 'Débitos, créditos e o PIS + COFINS de cada loja' : 'As 15 filiais com mais PIS + COFINS',
+    sec.push(S(++n, dest.length ? 'Demais filiais' : 'Filiais', op.filiais.det ? 'Débitos, créditos e o PIS + COFINS de cada loja' : 'As 15 filiais com mais PIS + COFINS',
       T([{ k: 'rot', t: 'Filial' }, { k: 'fl', t: 'Loja' }, { k: 'uf', t: 'UF' }, { k: 'vendas', t: 'Vendas', m: 1 }, { k: 'deb', t: 'Débitos', m: 1 }, { k: 'cred', t: 'Créditos', m: 1 }, { k: 'saldo', t: 'PIS + COFINS', m: 1 }], op.filiais.det ? top : top.slice(0, 15), { cls: 'mini', total: op.filiais.det })));
   }
   if (op.comparativo.on && Dant) {

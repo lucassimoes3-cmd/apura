@@ -27,6 +27,7 @@ import { iniciarMovimento, entrada, esqueleto } from './movimento.js';
 import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './views/compras.js';
 import { viewBiblioteca } from './views/biblioteca.js';
 import { viewArquivoNotas } from './views/arquivoNotas.js';
+import { viewCliInicio, viewCliAcessos, viewCliMarca, telaClienteApp } from './views/cliente.js';
 import { obrigacoesDe, REGRAS, ehFilial } from './fiscal/biblioteca.js';
 import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
 import { viewCaptura, cartaoCapturaEmpresa } from './views/captura.js';
@@ -99,6 +100,11 @@ async function entrarNoSistema() {
   aplicarFaixaDemo();
   S.limpouGuias = false;
   await carregarEmpresas();
+  // cliente de um escritório (sem empresas nem escritório próprios): entra direto na área do cliente
+  if (!S.store.demo && !S.todasEmpresas.length && !(S.escritorios || []).length && S.store.clienteEu) {
+    const cli = await S.store.clienteEu().catch(() => []);
+    if (cli.length) { desligarVoltar(); telaClienteApp({ root, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
+  }
   // primeira vez: como quer ser chamado (antes dos departamentos)
   if (!S.store.demo && !S.perfil?.chamar) await perguntarNome();
   // toda entrada começa do zero: tela dos departamentos, com tudo recolhido
@@ -169,11 +175,21 @@ async function voltarPara({ depto, esc, viewEsc, id, view }) {
   if ((esc || null) !== (S.escritorio || null)) { S.escritorio = esc || null; try { sessionStorage.setItem('apura.esc', S.escritorio || ''); } catch { /* */ } }
   await carregarEmpresas(); await abrirEscritorio(viewEsc || 'painel');
 }
+// Área do Cliente na tela inicial: quantos clientes já têm acesso
+async function resumoCliente() {
+  const escs = S.escritorios || [];
+  if (!escs.length) return { texto: 'Crie um escritório para começar', cor: '' };
+  try {
+    const l = (await Promise.all(escs.map((x) => S.store.clienteAcessos(x.id).catch(() => [])))).flat().filter((a) => a.ativo !== false);
+    return l.length ? { texto: `${l.length} cliente${l.length > 1 ? 's' : ''} com acesso`, cor: 'green' } : { texto: 'Nenhum cliente com acesso ainda', cor: '' };
+  } catch { return { texto: '', cor: '' }; }
+}
 // situação de cada departamento na tela inicial (só uma linha)
 // um departamento por vez: cada um carrega as próprias empresas, e nada fica trocado no fim
 let filaResumo = Promise.resolve(); let rodadaResumo = 0;
 function resumoDepto(k) {
   const rodada = rodadaResumo;
+  if (k === 'cliente') return resumoCliente();
   const p = filaResumo.then(async () => {
     if (rodada !== rodadaResumo) return { texto: '', cor: '' }; // já saiu da tela inicial: não carrega mais nada
     const ant = { depto: S.depto, empresas: S.empresas, todas: S.todasEmpresas }; S.depto = k;
@@ -221,6 +237,8 @@ function moldura(...conteudo) {
     h('div', { class: 'afoot' }, 'apura. · acesso somente por convite'));
 }
 
+// endereço da área do cliente: apuraweb.com.br/cliente (nos testes, ?cliente)
+const naAreaCliente = () => location.pathname.replace(/\/+$/, '').endsWith('/cliente') || new URLSearchParams(location.search).has('cliente');
 function telaLogin({ erro, info, aviso }) {
   S.empresa = null; desligarVoltar();
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'username', placeholder: 'seu@email.com', id: 'email' });
@@ -245,7 +263,8 @@ function telaLogin({ erro, info, aviso }) {
   btn,
   h('div', { class: 'alinks' },
     semBanco ? h('span') : h('a', { onclick: telaEsqueci }, 'Esqueci minha senha'),
-    h('a', { onclick: () => { aberturaPendente = true; entrarDemo(); }, id: 'linkdemo' }, 'Modo demonstração')));
+    naAreaCliente() ? h('span') : h('a', { onclick: () => { aberturaPendente = true; entrarDemo(); }, id: 'linkdemo' }, 'Modo demonstração')));
+  if (naAreaCliente()) form.prepend(h('div', { class: 'ca-login', id: 'ca-login' }, h('b', null, 'Área do cliente'), h('small', null, 'Entre com o e-mail que o seu escritório cadastrou.')));
   root.replaceChildren(moldura(form));
   if (!semBanco) email.focus();
 }
@@ -545,7 +564,8 @@ function situacaoEmpresa(emp, D) {
 }
 
 // ============================== CASCA (menu lateral + topo) ==============================
-const NAV_ESC = { painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, agenda: { ic: 'pend', nome: 'Agenda' }, captura: { ic: 'baixar', nome: 'Captura de notas', fiscal: true }, atividades: { ic: 'tarefa', nome: 'Atividades', sub: 'agenda' }, calendario: { ic: 'pend', nome: 'Calendário', sub: 'agenda' }, pendencias: { ic: 'alerta', nome: 'Pendências', sub: 'agenda' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações', oculto: true },
+const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_acessos: { ic: 'users', nome: 'Acessos dos clientes', cli: true }, cli_marca: { ic: 'tag', nome: 'Marca do escritório', cli: true },
+  painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, agenda: { ic: 'pend', nome: 'Agenda' }, captura: { ic: 'baixar', nome: 'Captura de notas', fiscal: true }, atividades: { ic: 'tarefa', nome: 'Atividades', sub: 'agenda' }, calendario: { ic: 'pend', nome: 'Calendário', sub: 'agenda' }, pendencias: { ic: 'alerta', nome: 'Pendências', sub: 'agenda' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações', oculto: true },
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
@@ -554,7 +574,7 @@ const VIEWS = {
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
-const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k)))));
+const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => (S.depto === 'cliente' ? !!d.cli : !d.cli && !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k))))));
 // item do menu que fica aceso (Agenda agrupa Pendências, Calendário e Atividades; Cadastro agrupa Perfil, Regime e Histórico)
 const navAtivoEsc = () => NAV_ESC[S.viewEsc]?.sub || S.viewEsc;
 const CAD = ['config', 'regime', 'historico'];
@@ -612,7 +632,7 @@ function casca(modo) {
     const esc = h('div', { class: 'esc', 'data-menu': '1', id: 'esc-card', onclick: (e) => { e.stopPropagation(); menuEscritorio(esc); } },
       h('div', { class: 'emono' }, iniciais(nomeEscritorio())), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
     topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
-    const rap = S.escritorio ? [] : navRapidas(); // dentro de um escritório não aparecem (são para empresas sem cadastro)
+    const rap = S.escritorio || S.depto === 'cliente' ? [] : navRapidas(); // dentro de um escritório não aparecem (são para empresas sem cadastro)
     navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, navAtivoEsc() === k, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k)))),
       ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Utilizar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastro da empresa')),
         h('nav', { class: 'nav rapidas' }, ...(S.depto === 'fiscal'
@@ -637,7 +657,7 @@ function casca(modo) {
         h('div', { class: 'navsec txt' }, 'Módulos'), h('nav', { class: 'nav' }, ...navModulos(item)), h('nav', { class: 'nav afastado' }, item('auditoria', VIEWS.auditoria, S.view === 'auditoria', () => irPara('auditoria')))];
   }
   const dep = h('div', { class: 'depsel', 'data-menu': '1', id: 'depsel', title: 'Trocar de departamento', onclick: (e) => { e.stopPropagation(); menuDepto(dep); } },
-    icon(S.depto === 'dp' ? 'users' : S.depto === 'compras' ? 'cart' : 'decl', 16), h('span', { class: 'txt' }, DEPTOS[S.depto].curto), h('span', { class: 'ch txt' }, '⇅'));
+    icon(S.depto === 'dp' ? 'users' : S.depto === 'compras' ? 'cart' : S.depto === 'cliente' ? 'celular' : 'decl', 16), h('span', { class: 'txt' }, DEPTOS[S.depto].curto), h('span', { class: 'ch txt' }, '⇅'));
   const side = h('aside', { class: 'side' }, logo, dep, ...topo, h('div', { class: 'sscroll' }, ...navs), h('div', { class: 'sbottom' }, me));
   const busca = h('button', { class: 'srch', onclick: abrirBusca, title: 'Buscar (Ctrl+K)' }, icon('search', 15), h('span', null, 'Buscar no apura.'), h('kbd', null, 'Ctrl K'));
   const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })), h('div', { class: 'verrod', id: 'versao-rodape' }, 'apura. ' + VERSAO));
@@ -753,6 +773,10 @@ function editarEscritorio(x) {
 
 // ============================== ESCRITÓRIO ==============================
 async function abrirEscritorio(view = 'painel') {
+  // Área do Cliente tem as telas dela; os outros departamentos não abrem as telas da Área do Cliente
+  if (S.depto === 'cliente' && !S.escritorio && (S.escritorios || []).length === 1) { S.escritorio = S.escritorios[0].id; try { sessionStorage.setItem('apura.esc', S.escritorio); } catch { /* */ } await carregarEmpresas(); }
+  if (S.depto === 'cliente' && !NAV_ESC[view]?.cli) view = 'cli_inicio';
+  else if (S.depto !== 'cliente' && NAV_ESC[view]?.cli) view = 'painel';
   S.empresa = null; S.viewEsc = view;
   casca('escritorio');
   await desenhaEsc();
@@ -767,6 +791,10 @@ async function desenhaEsc() {
   crumb(...(sub ? [NAV_ESC[sub].nome, NAV_ESC[S.viewEsc].nome] : [NAV_ESC[S.viewEsc].nome]));
   const chave = 'esc:' + S.depto + ':' + S.viewEsc + ':' + S.comp; preparar(c, chave);
   try {
+    if (NAV_ESC[S.viewEsc]?.cli) {
+      const vc = { cli_inicio: viewCliInicio, cli_acessos: viewCliAcessos, cli_marca: viewCliMarca }[S.viewEsc];
+      mostrar(c, chave, await vc({ S, cabecalho, irEsc, recarregar: () => desenhaEsc() })); return;
+    }
     const D = await carregarDados(); S.D = D;
     const atrAtv = D.pend.filter((it) => it.tipo === 'atividade' && it.u.k === 'atrasada').length;
     const urg = D.pend.filter((it) => ['atrasada', 'hoje', 'breve'].includes(it.u.k) && it.u.cor === 'red').length;

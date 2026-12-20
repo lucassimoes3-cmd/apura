@@ -30,6 +30,7 @@ const feito = (r) => { const d = ok(r); if (Array.isArray(d) && !d.length) throw
 const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(String(e?.message || ''));
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
+const PRECISA_V20 = 'Rode o SQL da versão 1.23.5 (schema_v20.sql) no Supabase para usar a Área do Cliente.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
 const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Controle de entradas.';
 export const AVISO_EXCLUIR_NOTA = 'Esse lançamento só pode ser excluído pelo usuário que deu entrada ou pelo gestor do departamento.';
@@ -428,6 +429,14 @@ export class SupabaseStore {
   // ---- 1.21: escritório compartilhado
   async _rpc(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(semTabela(error) || /function .* does not exist|Could not find the function/i.test(error.message || '') ? PRECISA_V18 : msgSql(error)); return data; }
   async conviteEscritorio(esc) { return this._rpc('apura_convite_escritorio', { esc }); }
+  // ---- 1.23.5: Área do Cliente (marca do escritório e acessos dos clientes)
+  async _rpcCli(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V20 : msgSql(error)); return data; }
+  async clienteMarca(esc) { return (await this._rpcCli('apura_cliente_marca', { esc })) || { logo: '', paleta: 'azul' }; }
+  async salvarClienteMarca(esc, logo, paleta) { return this._rpcCli('apura_cliente_marca_salvar', { esc, logo: logo || '', paleta }); }
+  async clienteAcessos(esc) { return (await this._rpcCli('apura_cliente_acessos', { esc })) || []; }
+  async salvarClienteAcesso(esc, a) { return this._rpcCli('apura_cliente_salvar', { esc, aid: a.id || null, p_nome: a.nome, p_email: a.email, p_empresas: a.empresas, p_ativo: a.ativo !== false }); }
+  async removerClienteAcesso(aid) { return this._rpcCli('apura_cliente_remover', { aid }); }
+  async clienteEu() { try { return (await this._rpcCli('apura_cliente_eu', {})) || []; } catch { return []; } }
   async verConvite(c) { return this._rpc('apura_ver_convite', { c }); }
   async entrarEscritorio(c, ids) { return this._rpc('apura_entrar_escritorio', { c, ids }); }
   async moverEmpresas(esc, ids) { return this._rpc('apura_mover_empresas', { esc, ids }); }
@@ -591,6 +600,19 @@ export class DemoStore {
   async usarCodigo() { throw new Error('No modo demonstração não há códigos de outros usuários.'); }
   // ---- 1.21 (demonstração): favoritas, escritório compartilhado e convenções, tudo em memória
   async favoritos() { return [...(this.db.favoritos ||= [])]; }
+  // Área do Cliente (demonstração: tudo fica só nesta aba)
+  async clienteMarca(esc) { return (this.db.cliMarca ||= {})[esc] || { logo: '', paleta: 'azul' }; }
+  async salvarClienteMarca(esc, logo, paleta) { (this.db.cliMarca ||= {})[esc] = { logo: logo || '', paleta }; }
+  async clienteAcessos(esc) { return (this.db.cliAcessos ||= []).filter((a) => a.escritorio_id === esc).map((a) => ({ ...a })).sort((a, b) => a.nome.localeCompare(b.nome)); }
+  async salvarClienteAcesso(esc, a) {
+    const l = (this.db.cliAcessos ||= []); const em = String(a.email || '').trim().toLowerCase();
+    if (!a.empresas?.length) throw new Error('Escolha pelo menos uma empresa');
+    if (l.some((x) => x.escritorio_id === esc && x.email === em && x.id !== a.id)) throw new Error('Este e-mail já tem acesso neste escritório');
+    if (a.id) { const x = l.find((y) => y.id === a.id); Object.assign(x, { nome: a.nome.trim(), email: em, empresas: [...a.empresas], ativo: a.ativo !== false }); return x.id; }
+    const id = 'cli-' + Math.random().toString(36).slice(2); l.push({ id, escritorio_id: esc, nome: a.nome.trim(), email: em, empresas: [...a.empresas], ativo: true, vinculado: false, criado_em: new Date().toISOString() }); return id;
+  }
+  async removerClienteAcesso(id) { this.db.cliAcessos = (this.db.cliAcessos || []).filter((x) => x.id !== id); }
+  async clienteEu() { return []; }
   async salvarFavorito(id, ligar) { this.db.favoritos = (this.db.favoritos || []).filter((x) => x !== id); if (ligar) this.db.favoritos.push(id); }
   _esc(esc) { this.db.escCompart ||= {}; return (this.db.escCompart[esc] ||= { membros: [], deptos: {}, acessos: {} }); }
   async conviteEscritorio() { const L = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const r = () => Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join(''); return `ESC-${r()}-${r()}`; }

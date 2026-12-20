@@ -1,6 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.23.4';
+export const VERSAO = '1.23.5';
 export const NOVIDADES = [
+  { versao: '1.23.5', data: '2026-12-20', itens: [
+    'Novo departamento Área do Cliente: marca do escritório (logo e paleta azul apuraweb, preto e cinza ou cinza e amarelo) com prévia do app ao lado',
+    'Área do Cliente · Acessos dos clientes: cadastre o nome, o e-mail e as empresas que cada cliente vê; o cliente entra em apuraweb.com.br/cliente e cai direto no app dele',
+    'App do cliente no celular: logo do escritório no topo, troca de empresa, pagamentos em aberto, A pagar, A enviar, Recebidos, comunicados, mensagens, arquivo permanente, parcelamentos e “by apuraweb” no rodapé; instala na tela inicial pelo navegador',
+    'PIS e COFINS: filial em destaque (ex.: Galpão) com bloco próprio no painel e no demonstrativo em PDF, como a matriz; a guia continua uma só, pela matriz. Marque no cadastro da filial',
+    'Abertura dos departamentos: os cartões não repetem a entrada no fim da animação (o “chicote”)',
+  ] },
   { versao: '1.23.4', data: '2026-12-18', itens: [
     'Cadastro da empresa: trocar o escritório e salvar não dá mais o erro "deOutro"',
     'Botão voltar do navegador e do celular volta dentro do apura. (fecha a janela aberta, volta o passo ou a tela anterior) em vez de sair do site',
