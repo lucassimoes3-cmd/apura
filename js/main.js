@@ -28,6 +28,7 @@ import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './
 import { viewBiblioteca } from './views/biblioteca.js';
 import { viewArquivoNotas } from './views/arquivoNotas.js';
 import { viewCliInicio, viewCliAcessos, viewCliMarca, telaClienteApp } from './views/cliente.js';
+import { viewCliItens, viewCliMsgs, NAV_CLI } from './views/clienteItens.js';
 import { obrigacoesDe, REGRAS, ehFilial } from './fiscal/biblioteca.js';
 import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
 import { viewCaptura, cartaoCapturaEmpresa } from './views/captura.js';
@@ -103,7 +104,7 @@ async function entrarNoSistema() {
   // cliente de um escritório (sem empresas nem escritório próprios): entra direto na área do cliente
   if (!S.store.demo && !S.todasEmpresas.length && !(S.escritorios || []).length && S.store.clienteEu) {
     const cli = await S.store.clienteEu().catch(() => []);
-    if (cli.length) { desligarVoltar(); telaClienteApp({ root, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
+    if (cli.length) { desligarVoltar(); telaClienteApp({ root, S, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
   }
   // primeira vez: como quer ser chamado (antes dos departamentos)
   if (!S.store.demo && !S.perfil?.chamar) await perguntarNome();
@@ -564,7 +565,8 @@ function situacaoEmpresa(emp, D) {
 }
 
 // ============================== CASCA (menu lateral + topo) ==============================
-const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_acessos: { ic: 'users', nome: 'Acessos dos clientes', cli: true }, cli_marca: { ic: 'tag', nome: 'Marca do escritório', cli: true },
+const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_guias: { ic: 'pagar', nome: 'Guias', cli: true }, cli_honor: { ic: 'tag', nome: 'Honorários', cli: true }, cli_comun: { ic: 'msg', nome: 'Comunicados', cli: true },
+  cli_solic: { ic: 'enviar', nome: 'Solicitações', cli: true }, cli_receb: { ic: 'caixa', nome: 'Recebidos', cli: true }, cli_arq: { ic: 'arquivo', nome: 'Arquivo permanente', cli: true }, cli_parc: { ic: 'parcela', nome: 'Parcelamentos', cli: true }, cli_msgs: { ic: 'msg', nome: 'Mensagens', cli: true }, cli_acessos: { ic: 'users', nome: 'Acessos dos clientes', cli: true }, cli_marca: { ic: 'conf', nome: 'Marca do escritório', cli: true },
   painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, agenda: { ic: 'pend', nome: 'Agenda' }, captura: { ic: 'baixar', nome: 'Captura de notas', fiscal: true }, atividades: { ic: 'tarefa', nome: 'Atividades', sub: 'agenda' }, calendario: { ic: 'pend', nome: 'Calendário', sub: 'agenda' }, pendencias: { ic: 'alerta', nome: 'Pendências', sub: 'agenda' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações', oculto: true },
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
@@ -792,8 +794,9 @@ async function desenhaEsc() {
   const chave = 'esc:' + S.depto + ':' + S.viewEsc + ':' + S.comp; preparar(c, chave);
   try {
     if (NAV_ESC[S.viewEsc]?.cli) {
-      const vc = { cli_inicio: viewCliInicio, cli_acessos: viewCliAcessos, cli_marca: viewCliMarca }[S.viewEsc];
-      mostrar(c, chave, await vc({ S, cabecalho, irEsc, recarregar: () => desenhaEsc() })); return;
+      const vc = { cli_inicio: viewCliInicio, cli_acessos: viewCliAcessos, cli_marca: viewCliMarca, cli_msgs: viewCliMsgs }[S.viewEsc];
+      const arg = { S, cabecalho, irEsc, recarregar: () => desenhaEsc() };
+      mostrar(c, chave, await (vc ? vc(arg) : viewCliItens({ ...arg, tipo: NAV_CLI[S.viewEsc] }))); return;
     }
     const D = await carregarDados(); S.D = D;
     const atrAtv = D.pend.filter((it) => it.tipo === 'atividade' && it.u.k === 'atrasada').length;

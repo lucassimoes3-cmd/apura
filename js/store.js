@@ -30,6 +30,7 @@ const feito = (r) => { const d = ok(r); if (Array.isArray(d) && !d.length) throw
 const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(String(e?.message || ''));
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
+const PRECISA_V21 = 'Rode o SQL da versão 1.24.0 (schema_v21.sql) no Supabase para usar guias, comunicados e mensagens da Área do Cliente.';
 const PRECISA_V20 = 'Rode o SQL da versão 1.23.5 (schema_v20.sql) no Supabase para usar a Área do Cliente.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
 const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Controle de entradas.';
@@ -437,6 +438,23 @@ export class SupabaseStore {
   async salvarClienteAcesso(esc, a) { return this._rpcCli('apura_cliente_salvar', { esc, aid: a.id || null, p_nome: a.nome, p_email: a.email, p_empresas: a.empresas, p_ativo: a.ativo !== false }); }
   async removerClienteAcesso(aid) { return this._rpcCli('apura_cliente_remover', { aid }); }
   async clienteEu() { try { return (await this._rpcCli('apura_cliente_eu', {})) || []; } catch { return []; } }
+  // ---- 1.24.0: Área do Cliente, etapa 2 (itens, mensagens e arquivos no cofre 'cliente')
+  async _rpcCli2(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V21 : msgSql(error)); return data; }
+  async cliItens(esc, tipo, comp = null) { return (await this._rpcCli2('apura_cli_itens', { esc, p_tipo: tipo, p_comp: comp })) || []; }
+  async cliSalvarItem(esc, p) { return this._rpcCli2('apura_cli_item_salvar', { esc, p }); }
+  async cliExcluirItem(id) { const r = await this._rpcCli2('apura_cli_item_excluir', { aid: id }); const l = (r?.arquivos || []).filter(Boolean); if (l.length) await this.sb.storage.from('cliente').remove(l); }
+  async cliResumo(esc) { return this._rpcCli2('apura_cli_resumo', { esc }); }
+  async cliConversas(esc) { return (await this._rpcCli2('apura_cli_conversas', { esc })) || []; }
+  async cliMsgs(emp) { return (await this._rpcCli2('apura_cli_msgs', { emp })) || []; }
+  async cliEnviarMsg(emp, texto, arquivo = '', nome = '') { return this._rpcCli2('apura_cli_msg_enviar', { emp, p_texto: texto, p_arquivo: arquivo, p_nome: nome }); }
+  async cliMeus(emp) { return (await this._rpcCli2('apura_cli_meus', { emp })) || { itens: [], msgs_nao_lidas: 0 }; }
+  async cliVer(ids) { if (ids.length) await this._rpcCli2('apura_cli_ver', { ids }); }
+  async cliPagar(id, arquivo = '', nome = '') { return this._rpcCli2('apura_cli_pagar', { aid: id, p_arquivo: arquivo, p_nome: nome }); }
+  async cliResponder(id, texto, arquivo = '', nome = '') { return this._rpcCli2('apura_cli_responder', { aid: id, p_texto: texto, p_arquivo: arquivo, p_nome: nome }); }
+  async cliMarcaNome(esc, nome) { return this._rpcCli2('apura_cliente_marca_nome', { esc, p_nome: nome }); }
+  async cliWhats(aid, w) { return this._rpcCli2('apura_cliente_whats', { aid, p_whats: w }); }
+  async cliUpload(caminho, arquivo) { const { error } = await this.sb.storage.from('cliente').upload(caminho, arquivo, { contentType: arquivo.type || 'application/octet-stream', upsert: false }); if (error) throw new Error(/bucket/i.test(error.message || '') ? PRECISA_V21 : erroAmigavel(error)); return caminho; }
+  async cliLink(caminho, nome) { const { data, error } = await this.sb.storage.from('cliente').createSignedUrl(caminho, 300, nome ? { download: nome } : undefined); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
   async verConvite(c) { return this._rpc('apura_ver_convite', { c }); }
   async entrarEscritorio(c, ids) { return this._rpc('apura_entrar_escritorio', { c, ids }); }
   async moverEmpresas(esc, ids) { return this._rpc('apura_mover_empresas', { esc, ids }); }
@@ -602,7 +620,7 @@ export class DemoStore {
   async favoritos() { return [...(this.db.favoritos ||= [])]; }
   // Área do Cliente (demonstração: tudo fica só nesta aba)
   async clienteMarca(esc) { return (this.db.cliMarca ||= {})[esc] || { logo: '', paleta: 'azul' }; }
-  async salvarClienteMarca(esc, logo, paleta) { (this.db.cliMarca ||= {})[esc] = { logo: logo || '', paleta }; }
+  async salvarClienteMarca(esc, logo, paleta) { const m = (this.db.cliMarca ||= {}); m[esc] = { ...(m[esc] || {}), logo: logo || '', paleta }; }
   async clienteAcessos(esc) { return (this.db.cliAcessos ||= []).filter((a) => a.escritorio_id === esc).map((a) => ({ ...a })).sort((a, b) => a.nome.localeCompare(b.nome)); }
   async salvarClienteAcesso(esc, a) {
     const l = (this.db.cliAcessos ||= []); const em = String(a.email || '').trim().toLowerCase();
@@ -613,6 +631,28 @@ export class DemoStore {
   }
   async removerClienteAcesso(id) { this.db.cliAcessos = (this.db.cliAcessos || []).filter((x) => x.id !== id); }
   async clienteEu() { return []; }
+  // Área do Cliente, etapa 2 (demonstração: fica só nesta aba)
+  _ci() { return (this.db.cliItens ||= []); }
+  async cliItens(esc, tipo, comp = null) { const emps = Object.fromEntries((this.db.empresas || []).map((e) => [e.id, e])); return this._ci().filter((i) => i.escritorio_id === esc && i.tipo === tipo && (comp == null || i.comp === comp)).map((i) => ({ ...i, ...(i.empresa_id ? { razao: emps[i.empresa_id]?.razao, estabelecimento: emps[i.empresa_id]?.estabelecimento, cnpj: emps[i.empresa_id]?.cnpj } : {}), vistos: 0, visto_em: null })).sort((a, b) => String(b.venc || b.criado_em).localeCompare(String(a.venc || a.criado_em))); }
+  async cliSalvarItem(esc, p) {
+    if (p.tipo !== 'comunicado' && !p.empresa_id) throw new Error('Escolha uma empresa deste escritório');
+    const base = { escritorio_id: esc, empresa_id: p.tipo === 'comunicado' ? null : p.empresa_id, tipo: p.tipo, titulo: String(p.titulo || '').trim(), texto: p.texto || '', comp: p.comp || '', venc: p.venc || null, valor: p.valor === '' || p.valor == null ? null : Number(p.valor), dados: p.dados || {}, arquivo: p.arquivo || '', arquivo_nome: p.arquivo_nome || '', destino: p.destino?.length ? p.destino : null };
+    if (p.id) { const x = this._ci().find((i) => i.id === p.id); Object.assign(x, base, p.status ? { status: p.status, pago_em: p.status === 'pago' ? (x.pago_em || new Date().toISOString()) : p.status === 'aberto' ? null : x.pago_em } : {}); return x.id; }
+    const id = 'ci-' + Math.random().toString(36).slice(2); this._ci().push({ id, ...base, status: 'aberto', criado_em: new Date().toISOString() }); return id;
+  }
+  async cliExcluirItem(id) { this.db.cliItens = this._ci().filter((i) => i.id !== id); }
+  async cliResumo() { return { nao_vistas: 0, vencendo: 0, vencidas: 0, solicitacoes: this._ci().filter((i) => i.tipo === 'solicitacao' && i.status === 'aberto').length, respondidas: 0, mensagens: 0 }; }
+  async cliConversas() { return []; }
+  async cliMsgs(emp) { return (this.db.cliMsgs ||= []).filter((m) => m.empresa_id === emp); }
+  async cliEnviarMsg(emp, texto, arquivo = '', nome = '') { (this.db.cliMsgs ||= []).push({ id: 'cm-' + Math.random().toString(36).slice(2), empresa_id: emp, do_cliente: false, autor_nome: 'Você', texto, arquivo, arquivo_nome: nome, criado_em: new Date().toISOString() }); }
+  async cliMeus() { return { itens: [], msgs_nao_lidas: 0 }; }
+  async cliVer() {}
+  async cliPagar() {}
+  async cliResponder() {}
+  async cliMarcaNome(esc, nome) { ((this.db.cliMarca ||= {})[esc] ||= { logo: '', paleta: 'azul' }).nome = nome; }
+  async cliWhats(aid, w) { const x = (this.db.cliAcessos || []).find((a) => a.id === aid); if (x) x.whatsapp = String(w || '').replace(/\D/g, '').slice(0, 13); }
+  async cliUpload(caminho, arquivo) { (this.db.cliArquivos ||= {})[caminho] = arquivo; return caminho; }
+  async cliLink(caminho) { const f = this.db.cliArquivos?.[caminho]; if (!f) throw new Error('Arquivo não encontrado nesta demonstração'); return URL.createObjectURL(f); }
   async salvarFavorito(id, ligar) { this.db.favoritos = (this.db.favoritos || []).filter((x) => x !== id); if (ligar) this.db.favoritos.push(id); }
   _esc(esc) { this.db.escCompart ||= {}; return (this.db.escCompart[esc] ||= { membros: [], deptos: {}, acessos: {} }); }
   async conviteEscritorio() { const L = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const r = () => Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join(''); return `ESC-${r()}-${r()}`; }

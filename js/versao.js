@@ -1,6 +1,14 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.23.5';
+export const VERSAO = '1.24.0';
 export const NOVIDADES = [
+  { versao: '1.24.0', data: '2026-12-21', itens: [
+    'Área do Cliente · Guias: envie a guia em PDF com valor, competência e vencimento; na própria linha aparece o histórico (enviado, visto, pago) e o comprovante que o cliente anexar',
+    'Aviso no WhatsApp ao enviar: abre com a mensagem pronta (“Bscontabilidadejp acabou de enviar uma guia: ICMS 1101…”) para o número do cliente; é só apertar Enviar',
+    'Honorários (com “Repetir do mês anterior”), Comunicados (todos ou clientes escolhidos), Solicitações (o cliente responde com o arquivo pelo app), Recebidos, Arquivo permanente e Parcelamentos',
+    'Mensagens entre o escritório e o cliente, por empresa, com anexo; Visão geral com guias não vistas, vencendo, respostas recebidas e mensagens novas',
+    'App do cliente com tudo funcionando: baixar a guia, marcar como paga com comprovante, responder pedidos, ler comunicados e conversar com o escritório',
+    'Acesso do cliente com WhatsApp; Marca do escritório com o nome que aparece no app e no aviso',
+  ] },
   { versao: '1.23.5', data: '2026-12-20', itens: [
     'Novo departamento Área do Cliente: marca do escritório (logo e paleta azul apuraweb, preto e cinza ou cinza e amarelo) com prévia do app ao lado',
     'Área do Cliente · Acessos dos clientes: cadastre o nome, o e-mail e as empresas que cada cliente vê; o cliente entra em apuraweb.com.br/cliente e cai direto no app dele',
