@@ -448,10 +448,19 @@ export class SupabaseStore {
   async cliResumo(esc) { return this._rpcCli2('apura_cli_resumo', { esc }); }
   async _rpcCli3(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V23 : msgSql(error)); return data; }
   async _rpcCli5(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V25 : msgSql(error)); return data; }
+  async pushChave() { return this._funcao('apura-push', { acao: 'chave' }).catch((e) => { throw new Error(/ainda não foi publicada/.test(e.message) ? 'A função das notificações (apura-push) ainda não foi publicada no Supabase. Veja o passo a passo da versão 1.26.0.' : e.message); }); }
+  async pushSalvar(endpoint, p256dh, auth, papel) { const { error } = await this.sb.rpc('apura_push_salvar', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_papel: papel }); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? 'Rode o SQL da versão 1.26.0 (schema_v26.sql) no Supabase para usar as notificações.' : msgSql(error)); }
+  async pushEnviar(msg) { return this._funcao('apura-push', { acao: 'enviar', ...msg }); }
+  async cliMarcaHorario(esc, p) { return this._rpcCli5('apura_cliente_marca_horario', { esc, p }); }
   async cliMarcaPix(esc, pix) { return this._rpcCli5('apura_cliente_marca_pix', { esc, p_pix: pix || '' }); }
   async cliCert(emp) { return this._rpcCli5('apura_cli_cert', { emp }); }
   async cliCertSalvar(emp, p) { return this._rpcCli5('apura_cli_cert_salvar', { emp, p }); }
   async cliCopiar(de, para) { const { error } = await this.sb.storage.from('cliente').copy(de, para); if (error) throw new Error(erroAmigavel(error)); return para; }
+  async cliItensEsc(escs = [], emp = null) {
+    if (emp) return this.cliItensEmp(emp).catch(() => []);
+    const l = await Promise.all(escs.flatMap((esc) => ['guia', 'honorario', 'solicitacao', 'certidao'].map((t) => this.cliItens(esc, t).catch(() => []))));
+    return l.flat();
+  }
   async cliItensEmp(emp) { return (await this._rpcCli3('apura_cli_itens_emp', { emp })) || []; }
   async cliEscVer(esc, tipos) { try { await this._rpcCli3('apura_cli_esc_ver', { esc, p_tipos: tipos }); } catch { /* antes do v23: sem aviso */ } }
   async cliAgenda(esc) { return (await this._rpcCli3('apura_cli_agenda', { esc })) || []; }
@@ -663,10 +672,15 @@ export class DemoStore {
     const id = 'ci-' + Math.random().toString(36).slice(2); this._ci().push({ id, ...base, status: 'aberto', criado_em: new Date().toISOString() }); return id;
   }
   async cliExcluirItem(id) { this.db.cliItens = this._ci().filter((i) => i.id !== id); }
+  async pushChave() { throw new Error('Na demonstração não há notificações.'); }
+  async pushSalvar() {}
+  async pushEnviar() {}
+  async cliMarcaHorario(esc, p) { ((this.db.cliMarca ||= {})[esc] ||= { logo: '', paleta: 'azul' }).horario = p; }
   async cliMarcaPix(esc, pix) { ((this.db.cliMarca ||= {})[esc] ||= { logo: '', paleta: 'azul' }).pix = pix; }
   async cliCert(emp) { return (this.db.cliCert ||= {})[emp] || null; }
   async cliCertSalvar(emp, p) { (this.db.cliCert ||= {})[emp] = p; }
   async cliCopiar(de, para) { const f = this.db.cliArquivos?.[de]; if (f) this.db.cliArquivos[para] = f; return para; }
+  async cliItensEsc(escs = [], emp = null) { return this._ci().filter((i) => (emp ? i.empresa_id === emp : escs.includes(i.escritorio_id))); }
   async cliItensEmp(emp) { return this._ci().filter((i) => i.empresa_id === emp); }
   async cliEscVer() {}
   async cliAgenda(esc) { return (this.db.cliAgenda ||= []).filter((a) => a.escritorio_id === esc); }

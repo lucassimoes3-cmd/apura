@@ -1,7 +1,9 @@
 // apura. — Área do Cliente (etapa 1): marca do escritório, acessos dos clientes e o app do cliente (celular)
 import { h, icon, iniciais, fmtCNPJ, toast, confirmar } from '../ui.js';
 import { abrirModal } from './fronteira.js';
-import { pendenciasCli, cobrarHoje } from './clienteItens.js';
+import { pendenciasCli, cobrarHoje, gerarFixas } from './clienteItens.js';
+import { pushParaEscritorio, pushEstado, instalado, ativarPush } from '../push.js';
+import { tutorialInstalar } from './clienteTutorial.js';
 import { anexos, montarAgenda, telaAgenda, telaCertidoes, listaPedidos, detalhePedido, formPedido, formNota, formCertificado, proximos2dias, telaComunicados, telaHonorarios, telaMeusDados, sitTxt } from './clienteServicos.js';
 // troca o conteúdo ignorando os vazios (replaceChildren escreveria “null”)
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
@@ -27,9 +29,19 @@ export function montarDados(itens = [], msgsNaoLidas = 0, agenda = [], empresa =
   return { pagar: [...t('guia'), ...t('honorario')].sort((a, b) => String(b.venc || '').localeCompare(String(a.venc || ''))), enviar: t('solicitacao'), recebidos: t('recebido'), comunicados: t('comunicado'), arquivo: t('arquivo'), parcelamentos: t('parcelamento'),
     certidoes: t('certidao'), pedidosTodos: itens.filter((i) => i.do_cliente && ['pedido', 'nota', 'certidao'].includes(i.tipo)).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))), agenda, empresa, mensagens: msgsNaoLidas };
 }
+// fora do horário de atendimento? devolve o texto do horário (ex.: "seg a sex, 08:00 às 18:00")
+const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+export function foraDoHorario(hz, agora = new Date()) {
+  if (!hz || !hz.ini || !hz.fim || !Array.isArray(hz.dias) || !hz.dias.length) return '';
+  const hm = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+  const ds = [...hz.dias].sort();
+  const seq = ds.every((d, i) => i === 0 || d === ds[i - 1] + 1);
+  const txt = `${ds.length > 2 && seq ? DIAS[ds[0]] + ' a ' + DIAS[ds[ds.length - 1]] : ds.map((d) => DIAS[d]).join(', ')}, ${hz.ini} às ${hz.fim}`;
+  return hz.dias.includes(agora.getDay()) && hm >= hz.ini && hm < hz.fim ? '' : txt;
+}
 const copiar = async (txt, ok) => { try { await navigator.clipboard.writeText(txt); toast(ok); } catch { toast(txt); } };
 // api (cliente logado): { baixar(item, resposta?), ver(ids), abrir(item), verArq, baixarArq, pagar, responder, pedir, msgs, enviarMsg, salvarNome, trocarSenha }
-export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados = null, preview = false, aoTrocar, aoSair, instalar, api = null, recarregar, pc = false, abrirInicial = null }) {
+export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados = null, preview = false, aoTrocar, aoSair, instalar, notificacoes = null, api = null, recarregar, pc = false, abrirInicial = null }) {
   const bAtu = () => h('button', { type: 'button', class: 'ca-atu', id: 'ca-atualizar', title: 'Atualizar', 'aria-label': 'Atualizar', onclick: () => recarregar?.() }, '↻');
   const P = pal(marca?.paleta);
   const emp = empresas.find((e) => e.id === empresaId) || empresas[0] || null;
@@ -61,12 +73,15 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     h('div', { class: 'ca-gl' }, h('b', null, g.titulo, novo(g)), h('span', { class: 'ca-pill ' + sitG(g)[1] }, sitG(g)[0])),
     h('div', { class: 'ca-gl ca-mut' }, h('span', null, [g.venc ? `Venc. ${dmy(g.venc)}` : '', g.comp ? `Comp. ${compTxt(g.comp)}` : ''].filter(Boolean).join(' · ')), g.valor != null ? h('b', { class: 'ca-val' }, brl(g.valor)) : null),
     g.texto ? h('div', { class: 'ca-mut' }, g.texto) : null,
+    g.status !== 'pago' && g.venc && g.venc < hoje && g.tipo === 'guia' ? h('div', { class: 'ca-vencida' }, h('span', null, h('b', null, 'Esta guia venceu.'), ' Pague com a guia atualizada, com juros e multa do dia.'),
+      h('button', { type: 'button', class: 'ca-bt pri', onclick: (ev) => pedirAtualizada(ev.currentTarget, g) }, 'Pedir guia atualizada')) : null,
     g.hist ? h('div', { class: 'ca-hist' }, ...g.hist.map((x) => h('span', null, '✓ ', x))) : null,
     h('div', { class: 'ca-bts' }, g.arquivo ? bVer(g) : null, g.arquivo || preview ? bBaixar(g) : null,
       g.status !== 'pago' && g.dados?.linha ? h('button', { type: 'button', class: 'ca-bt', onclick: () => copiar(g.dados.linha.replace(/\D/g, ''), 'Código de barras copiado. Cole no app do banco.') }, '▥ Copiar código') : null,
       g.status !== 'pago' && g.dados?.pix ? h('button', { type: 'button', class: 'ca-bt', onclick: () => copiar(g.dados.pix, 'Pix copiado. Cole no app do banco (Pix Copia e Cola).') }, '◈ Copiar Pix') : null,
       g.status !== 'pago' && g.tipo === 'honorario' && D.pix ? h('button', { type: 'button', class: 'ca-bt', onclick: () => copiar(D.pix, 'Chave Pix do escritório copiada. Cole no app do banco.') }, '◈ Copiar Pix') : null,
       g.status !== 'pago' ? h('button', { type: 'button', class: 'ca-bt pri', onclick: () => pagar(g) }, '✓ Marcar como paga') : g.resposta_nome ? bBaixar(g, true) : h('small', { class: 'ca-mut' }, g.pago_em ? `Paga em ${dmy(g.pago_em)}` : '')));
+  const pedirAtualizada = (b, g) => { if (!api) { toast('Na prévia o pedido não é enviado.'); return; } acao(b, () => api.pedir({ tipo: 'pedido', titulo: `Guia atualizada: ${g.titulo}`, texto: `Venceu em ${dmy(g.venc)}${g.valor != null ? ' · valor original ' + brl(g.valor) : ''}. Preciso da guia recalculada.`, dados: { assunto: 'Guia atualizada', guia: g.id } }, []), 'Pedido enviado. O escritório manda a guia atualizada.'); };
   const pagar = (g) => {
     if (!api) return;
     let arq = null;
@@ -75,7 +90,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
       h('p', { class: 'ca-mut' }, 'Se tiver o comprovante, anexe: o escritório recebe junto.'),
       h('div', { class: 'ca-anxb' }, h('button', { type: 'button', class: 'ca-bt', id: 'ca-pg-anexo', onclick: async (ev) => { const b = ev.currentTarget; const f = await escolherArquivo('application/pdf,image/*'); if (f) { arq = f; b.textContent = '📎 ' + f.name; } } }, '📎 Anexar comprovante'),
         h('button', { type: 'button', class: 'ca-bt', onclick: async (ev) => { const b = ev.currentTarget; const f = await escolherArquivo('', true); if (f) { arq = f; b.textContent = '📷 ' + f.name; } } }, '📷 Tirar foto')),
-      h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-pg-ok', onclick: (ev) => acao(ev.currentTarget, () => api.pagar(g, arq), 'Guia marcada como paga.') }, 'Confirmar pagamento')));
+      h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-pg-ok', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await api.pagar(g, arq); ov.querySelector('.ca-fcorpo').replaceChildren(h('div', { class: 'ca-pago' }, h('span', { class: 'ca-ok-anim' }, '✓'), h('b', null, 'Pagamento registrado'), h('small', { class: 'ca-mut' }, 'O escritório já foi avisado.'))); setTimeout(() => recarregar?.(), 1300); } catch (e) { toast(e.message || 'Não deu certo. Tente de novo.'); b.disabled = false; } } }, 'Confirmar pagamento')));
     void ov;
   };
   const responder = (it) => {
@@ -101,7 +116,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     h('div', { class: 'ca-gl' }, h('b', null, x.titulo, novo(x)), h('small', { class: 'ca-mut' }, x.tipo === 'arquivo' && x.venc ? `Validade ${dmy(x.venc)}` : dmy(x.criado_em))),
     x.comp ? h('div', { class: 'ca-mut' }, `Competência ${compTxt(x.comp)}`) : null, x.texto ? h('div', { class: 'ca-mut' }, x.texto) : null,
     x.arquivo ? h('div', { class: 'ca-bts' }, bVer(x), bBaixar(x)) : null))) : vazio(txt));
-  const atalho = (k, ic, t, n, abrir) => h('button', { class: 'ca-at', type: 'button', id: 'ca-' + k, onclick: abrir }, h('span', { class: 'ca-ati' }, icon(ic, 20)), n ? h('span', { class: 'ca-n' }, String(n)) : h('span', { class: 'ca-n z' }, '0'), h('span', null, t));
+  const atalho = (k, ic, t, n, abrir) => h('button', { class: 'ca-at', type: 'button', id: 'ca-' + k, onclick: abrir }, h('span', { class: 'ca-ati' }, icon(ic, 20)), n ? h('span', { class: 'ca-n' }, String(n)) : null, h('span', null, t));
   const servico = (k, ic, t, sub, abrir, n = 0) => h('button', { class: 'ca-sv', type: 'button', id: 'ca-sv-' + k, onclick: abrir }, h('span', { class: 'ca-ati' }, icon(ic, 19)), h('span', null, h('b', null, t), h('small', null, sub)), n ? h('span', { class: 'ca-n' }, String(n)) : null);
   const linha = (k, ic, t, n, abrir) => h('button', { class: 'ca-li', type: 'button', id: 'ca-' + k, onclick: abrir }, icon(ic, 20), h('span', null, t), n ? h('span', { class: 'ca-n' }, String(n)) : null, h('span', { class: 'ca-seta' }, '›'));
   const abrirPagar = () => { folha('A pagar', 'pagar', comFiltro([['aberto', 'Em aberto', (g) => g.status !== 'pago'], ['vencidos', 'Vencidos', (g) => g.status !== 'pago' && g.venc && g.venc < hoje], ['pagos', 'Pagos', (g) => g.status === 'pago'], ['todos', 'Todos', () => true]], D.pagar, listaGuias)); ver(D.pagar); };
@@ -140,9 +155,11 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     const carregar = async () => { try { const ms = await api.msgs(); rc(lista, ...(ms.length ? ms.map((m) => h('div', { class: 'ca-bal' + (m.do_cliente ? ' eu' : '') }, m.do_cliente ? null : h('small', null, m.autor_nome || 'Escritório'), m.texto ? h('span', null, m.texto) : null, m.arquivo ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api.baixar({ arquivo: m.arquivo, arquivo_nome: m.arquivo_nome }) }, '📎 ', m.arquivo_nome || 'arquivo') : null, h('small', { class: 'ca-hora' }, new Date(m.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })))) : [vazio('Nenhuma mensagem ainda. Escreva para o escritório.')])); lista.scrollTop = lista.scrollHeight; D.mensagens = 0; } catch (e) { rc(lista, h('small', { class: 'ca-mut' }, e.message)); } };
     const enviar = async () => { const t = txt.value.trim(); if (!t && !arq) return; bEnv.disabled = true; try { await api.enviarMsg(t, arq); txt.value = ''; arq = null; bAnexo.textContent = '📎'; bFoto.textContent = '📷'; await carregar(); } catch (e) { toast(e.message); } finally { bEnv.disabled = false; } };
     const bEnv = h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-msg-env', onclick: enviar }, 'Enviar');
-    folha('Mensagens', 'msg', h('div', { class: 'ca-chatbox' }, lista, h('div', { class: 'ca-envia' }, bAnexo, bFoto, txt, bEnv)));
+    const fora = foraDoHorario(marca?.horario);
+    folha('Mensagens', 'msg', h('div', { class: 'ca-chatbox' }, fora ? h('div', { class: 'ca-aviso ca-fora' }, icon('clock', 16), h('span', null, `Estamos fora do horário de atendimento (${fora}). Sua mensagem fica registrada e respondemos no próximo horário.`)) : null, lista, h('div', { class: 'ca-envia' }, bAnexo, bFoto, txt, bEnv)));
     carregar();
   };
+  const proxG = [...aberto].filter((g) => g.venc && g.venc >= hoje).sort((a, b) => a.venc.localeCompare(b.venc))[0] || null;
   const pedAbertos = D.pedidosTodos.filter((x) => x.status !== 'concluido').length;
   const pedNovos = D.pedidosTodos.filter((x) => !x.visto).length;
   const comNovos = D.comunicados.filter((c) => !c.visto).length;
@@ -169,12 +186,14 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
           caixa('Meus pedidos', abrirPedidos, D.pedidosTodos.length ? h('div', null, ...D.pedidosTodos.slice(0, 4).map((x) => h('button', { type: 'button', class: 'ca-pcl s ca-pclb', onclick: () => ctx.abrirPedido(x) }, h('span', null, h('b', null, x.titulo, novo(x)), h('small', { class: 'ca-mut' }, dmy(x.criado_em))), h('span', { class: 'ca-pill ' + sitTxt(x)[1] }, sitTxt(x)[0])))) : h('small', { class: 'ca-mut' }, 'Nenhum pedido ainda.')),
           caixa('Recebidos', abrirReceb, D.recebidos.length ? h('div', null, ...D.recebidos.slice(0, 4).map((x) => h('div', { class: 'ca-pcl s' }, h('span', null, h('b', null, x.titulo, novo(x)), h('small', { class: 'ca-mut' }, dmy(x.criado_em))), x.arquivo ? bBaixar(x) : null))) : h('small', { class: 'ca-mut' }, 'Nenhum documento ainda.')))));
   };
+  let topoRef = null;
   const corpoApp = h('div', { class: 'ca-corpo' });
   const navInf = h('div', { class: 'ca-nav' });
   const desenha = () => {
     const naoVistos = (l) => l.filter((x) => !x.visto).length;
     const ini = h('div', { class: 'ca-pag' },
-      h('div', { class: 'ca-card ca-total' }, h('small', { class: 'ca-mut' }, 'Pagamentos em aberto'), h('strong', { id: 'ca-aberto' }, brl(soma(aberto))),
+      h('div', { class: 'ca-card ca-total ca-sobe' }, h('small', { class: 'ca-mut' }, 'Pagamentos em aberto'), h('strong', { id: 'ca-aberto' }, brl(soma(aberto))),
+        proxG ? h('button', { type: 'button', class: 'ca-prox', id: 'ca-prox', onclick: () => ctx.abrirGuia(proxG) }, h('i'), h('span', null, `Próximo vencimento: `, h('b', null, `${proxG.titulo} · ${proxG.venc === hoje ? 'hoje' : dmy(proxG.venc).slice(0, 5)}`), proxG.valor != null ? h('span', { class: 'ca-nw' }, ` · ${brl(proxG.valor)}`) : '')) : null,
         h('div', { class: 'ca-tres' },
           h('div', null, h('small', { class: 'ca-mut' }, 'Próximos 7 dias'), h('b', null, brl(soma(aberto.filter((g) => g.venc > hoje && g.venc <= em7))).replace('R$ ', ''))),
           h('div', null, h('small', { class: 'ca-mut' }, 'Hoje'), h('b', null, brl(soma(aberto.filter((g) => g.venc === hoje))).replace('R$ ', ''))),
@@ -196,18 +215,24 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
         h('div', { class: 'ca-li ca-eu' }, h('span', { class: 'ca-av' }, iniciais(nome)), h('span', null, h('b', null, nome || ''), h('small', { class: 'ca-mut' }, escritorio || ''))),
         linha('m-dados', 'users', 'Meus dados', 0, abrirDados),
         instalar ? linha('instalar', 'celular', 'Instalar no celular', 0, instalar) : null,
+        notificacoes ? linha('notif', 'sino', 'Notificações', 0, notificacoes) : null,
         aoSair ? linha('sair', 'sair', 'Sair', 0, aoSair) : null));
     if (pc) { rc(corpoApp, inicioPc()); return; }
     rc(corpoApp, aba === 'inicio' ? ini : menu);
+    topoRef?.classList.toggle('ini', aba === 'inicio');
     rc(navInf, ...[['inicio', 'conf', 'Contador'], ['menu', 'grid', 'Menu']].map(([k, ic, t]) => h('button', { type: 'button', class: aba === k ? 'on' : '', id: 'ca-aba-' + k, onclick: () => { aba = k; desenha(); } }, icon(ic, 18), h('span', null, t))));
   };
   desenha();
   const ABRIR = { certificado: abrirCertDig, pagar: abrirPagar, agenda: abrirAgenda, certidoes: abrirCert, pedidos: abrirPedidos, notas: abrirNotas, comunicados: abrirComs, mensagens: abrirMsg, recebidos: abrirReceb, enviar: abrirEnviar };
   if (abrirInicial && ABRIR[abrirInicial]) setTimeout(() => ABRIR[abrirInicial](), 0);
-  const topo = h('header', { class: 'ca-topo' },
+  const hr = new Date().getHours();
+  const ola = `${hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite'}${nome ? ', ' + String(nome).split(' ')[0] : ''}`;
+  const topo = h('header', { class: 'ca-topo ini' },
     h('div', { class: 'ca-marca' }, marca?.logo ? h('img', { class: 'ca-logo', src: marca.logo, alt: escritorio || 'Logo do escritório' }) : h('span', { class: 'ca-mono' }, iniciais(escritorio)), h('b', null, escritorio || 'Seu escritório'), preview ? null : bAtu()),
+    h('div', { class: 'ca-ola' }, ola),
     emp ? h('button', { class: 'ca-emp', type: 'button', id: 'ca-emp', onclick: () => { if (empresas.length > 1 && aoTrocar) aoTrocar(); } },
       h('span', null, h('b', null, nomeEmp(emp)), h('small', null, fmtCNPJ(emp.cnpj))), empresas.length > 1 ? h('span', { class: 'ca-troca' }, '⇅') : null) : null);
+  topoRef = topo;
   if (pc) {
     const item = (k, ic, t, n, abrir) => h('button', { type: 'button', class: 'ca-sn' + (k === 'inicio' ? ' on' : ''), id: 'ca-pc-' + k, onclick: abrir }, icon(ic, 18), h('span', null, t), n ? h('span', { class: 'ca-n' }, String(n)) : null);
     const side = h('aside', { class: 'ca-side' },
@@ -237,6 +262,7 @@ export async function abrirArquivoCli(store, caminho, nome, verSemBaixar = false
   try { const url = await store.cliLink(caminho, verSemBaixar ? null : nome); if (w) w.location.href = url; else location.href = url; } catch (e) { if (w) w.close(); toast(e.message); }
 }
 export function telaClienteApp({ root, S, acessos, sair }) {
+  const st = S?.store;
   const mqPc = matchMedia('(min-width: 900px)');
   let ai = 0; let ei = 0;
   try { const g = JSON.parse(localStorage.getItem('apura.cli.sel') || 'null'); if (g) { ai = Math.min(g.a || 0, acessos.length - 1); ei = g.e || 0; } } catch { /* */ }
@@ -246,14 +272,10 @@ export function telaClienteApp({ root, S, acessos, sair }) {
     if (!document.querySelector('meta[name=apple-mobile-web-app-title]')) document.head.append(h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Meu contador' })); }
   let pedido = null;
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedido = e; });
-  const instalar = async () => {
-    if (pedido) { pedido.prompt(); try { await pedido.userChoice; } catch { /* */ } pedido = null; return; }
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    abrirModal('Instalar no celular', [h('div', { class: 'ca-inst' },
-      h('p', null, ios ? 'No iPhone, abra este endereço no Safari, toque em Compartilhar (o quadrado com a seta) e depois em “Adicionar à Tela de Início”.' : 'No Android, abra o menu do Chrome (os três pontinhos) e toque em “Instalar app” ou “Adicionar à tela inicial”.'),
-      h('p', { class: 'small muted' }, 'O ícone fica na tela do celular e abre direto na sua área do cliente.'))]);
-  };
-  const st = S?.store;
+  // passo a passo (iPhone ou Android) e, no fim, as notificações
+  const pedidoInstalar = (fazer = false) => { if (!fazer) return !!pedido; if (!pedido) return false; return (async () => { pedido.prompt(); let ok = false; try { ok = (await pedido.userChoice)?.outcome === 'accepted'; } catch { /* */ } pedido = null; return ok; })(); };
+  const tutorial = () => { const a = acessos[ai] || acessos[0]; tutorialInstalar({ root, P: pal(a?.paleta), store: st, pedidoInstalar }); };
+  const instalar = () => tutorial();
   // voltar do celular: fecha a tela aberta (em vez de sair do app)
   addEventListener('popstate', () => { const fs = root.querySelectorAll('.ca-folha'); const f = fs[fs.length - 1]; if (f?._fechar) f._fechar(); });
   // puxar para baixo para atualizar
@@ -267,6 +289,7 @@ export function telaClienteApp({ root, S, acessos, sair }) {
     document.body.classList.add('ca-atualizando');
     try { await desenha0(); } finally { document.body.classList.remove('ca-atualizando'); }
   };
+  const chamarCli = () => String(S?.perfil?.chamar || acessos[ai]?.nome || 'Cliente').split(' ')[0];
   const desenha0 = async () => {
     const a = acessos[ai]; if (ei >= a.empresas.length) ei = 0;
     const emp = a.empresas[ei];
@@ -276,6 +299,7 @@ export function telaClienteApp({ root, S, acessos, sair }) {
     document.title = a.escritorio || 'Área do cliente';
     let dados = null;
     if (st?.cliMeus && emp) { try { const m = await st.cliMeus(emp.id); dados = montarDados(m.itens, m.msgs_nao_lidas, m.agenda || [], m.empresa || null); dados.pix = m.pix || ''; dados.certificado = m.certificado || null; } catch { dados = null; } }
+    const avE = (corpo, abrir) => { if (emp) pushParaEscritorio(st, emp.id, `${chamarCli()} · ${emp.razao}`, corpo, abrir); };
     const up = async (f) => (f ? st.cliUpload(caminhoCli(a.escritorio_id, emp.id, f.name, true), f) : '');
     const api = st?.cliMeus && emp ? {
       baixar: (it, resp) => abrirArquivoCli(st, resp ? it.resposta_arquivo : it.arquivo, resp ? it.resposta_nome : it.arquivo_nome),
@@ -283,22 +307,22 @@ export function telaClienteApp({ root, S, acessos, sair }) {
       verArq: (c, n) => abrirArquivoCli(st, c, n, true),
       baixarArq: (c, n) => abrirArquivoCli(st, c, n),
       ver: (ids) => st.cliVer(ids),
-      pagar: async (it, f) => { const c = await up(f); await st.cliPagar(it.id, c, f?.name || ''); },
+      pagar: async (it, f) => { const c = await up(f); await st.cliPagar(it.id, c, f?.name || ''); avE(`Guia paga: ${it.titulo}${f ? ' · com comprovante' : ''}`, 'guias'); },
       responder: async (it, t, fs = []) => {
         const l = Array.isArray(fs) ? fs : fs ? [fs] : [];
-        const c = await up(l[0]); await st.cliResponder(it.id, t, c, l[0]?.name || '');
+        const c = await up(l[0]); await st.cliResponder(it.id, t, c, l[0]?.name || ''); avE(`Documento enviado: ${it.titulo}`, 'solic');
         for (const f of l.slice(1)) { const c2 = await up(f); await st.cliEnviarMsg(emp.id, `Também para “${it.titulo}”`, c2, f.name); }
       },
-      pedir: async (p, fs = []) => { const anexos = []; for (const f of fs) anexos.push({ a: await up(f), n: f.name, ...(f.compra ? { compra: true } : {}) }); await st.cliPedir(emp.id, { ...p, dados: { ...(p.dados || {}), anexos } }); },
+      pedir: async (p, fs = []) => { const anexos = []; for (const f of fs) anexos.push({ a: await up(f), n: f.name, ...(f.compra ? { compra: true } : {}) }); await st.cliPedir(emp.id, { ...p, dados: { ...(p.dados || {}), anexos } }); avE(`${p.tipo === 'nota' ? 'Pedido de nota fiscal' : p.tipo === 'certidao' ? 'Pedido de certidão' : 'Novo pedido'}: ${p.titulo}`, 'pedidos'); },
       msgs: () => st.cliMsgs(emp.id),
-      enviarMsg: async (t, f) => { const c = await up(f); await st.cliEnviarMsg(emp.id, t, c, f?.name || ''); },
+      enviarMsg: async (t, f) => { const c = await up(f); await st.cliEnviarMsg(emp.id, t, c, f?.name || ''); avE(t ? `Mensagem: ${t.slice(0, 120)}` : `Enviou um arquivo: ${f?.name || ''}`, 'msgs'); },
       salvarNome: async (n) => { await S.real.salvarChamar(n); S.perfil = { ...(S.perfil || {}), chamar: n }; },
       trocarSenha: (s1) => S.real.definirSenha(s1),
     } : null;
     ultimo = Date.now();
     try { if (a.endereco) localStorage.setItem('apura.cli.end', a.endereco); } catch { /* */ }
     const chamar = S?.perfil?.chamar || a.nome;
-    rc(root, h('div', { class: 'ca-tela' + (mqPc.matches ? ' pc' : '') }, appCliente({ marca: { logo: a.logo, paleta: a.paleta }, escritorio: a.escritorio, empresas: a.empresas, empresaId: emp?.id, nome: chamar, dados, api, recarregar: desenha, aoSair: sair, instalar, pc: mqPc.matches,
+    rc(root, h('div', { class: 'ca-tela' + (mqPc.matches ? ' pc' : '') }, appCliente({ marca: { logo: a.logo, paleta: a.paleta, horario: a.horario }, escritorio: a.escritorio, empresas: a.empresas, empresaId: emp?.id, nome: chamar, dados, api, recarregar: desenha, aoSair: sair, instalar: instalado() ? null : instalar, notificacoes: () => tutorialInstalar({ root, P: pal(a.paleta), store: st, pedidoInstalar }), pc: mqPc.matches,
       aoTrocar: () => trocar(), abrirInicial: abrirLink })));
     abrirLink = null;
   };
@@ -314,7 +338,10 @@ export function telaClienteApp({ root, S, acessos, sair }) {
   // link do aviso (…/cliente/escritorio?abrir=notas) abre direto na tela certa
   let abrirLink = (() => { try { return new URLSearchParams(location.search).get('abrir'); } catch { return null; } })();
   // primeiro acesso: como o cliente quer ser chamado
-  if (S?.real && !S.perfil?.chamar) perguntarNomeCli({ root, S, acessos, depois: desenha }); else desenha();
+  // primeira vez no celular: passo a passo para instalar e ligar as notificações (uma vez só)
+  const jaViu = () => { try { return localStorage.getItem('apura.cli.tutorial') === '1'; } catch { return true; } };
+  const depoisNome = async () => { await desenha(); if (!jaViu() && !mqPc.matches && !(instalado() && pushEstado() === 'ligado') && !window.__teste) tutorial(); };
+  if (S?.real && !S.perfil?.chamar) perguntarNomeCli({ root, S, acessos, depois: depoisNome }); else { desenha(); if (S?.real && !jaViu() && instalado() && pushEstado() === 'pedir' && !window.__teste) setTimeout(tutorial, 900); }
 }
 function perguntarNomeCli({ root, S, acessos, depois }) {
   const a = acessos[0]; const P = pal(a.paleta);
@@ -337,8 +364,16 @@ function perguntarNomeCli({ root, S, acessos, depois }) {
 // ------------------------------------------------------------------ escritório: telas do departamento Área do Cliente
 function precisaEscritorio(S, cabecalho, titulo) {
   if (S.escritorio) return null;
-  return h('div', null, cabecalho(titulo, 'Área do Cliente'),
-    h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Escolha um escritório'), h('p', null, 'A marca e os acessos dos clientes são de cada escritório. Escolha o escritório no topo do menu ao lado.')));
+  const escs = S.escritorios || [];
+  if (!escs.length) return h('div', null, cabecalho(titulo, 'Área do Cliente'), h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Nenhum escritório ainda'), h('p', null, 'A Área do Cliente é de cada escritório. Crie o seu escritório no menu do escritório e cadastre as empresas.')));
+  // um cartão por escritório, com o que há de novo em cada um
+  const cartoes = escs.map((e) => {
+    const info = h('small', { class: 'muted' }, 'Carregando…');
+    const qtd = (S.todasEmpresas || []).filter((x) => x.meuEscritorio === e.id).length;
+    S.store.cliResumo?.(e.id).then((r) => { const nv = Object.values(r?.novas || {}).reduce((t, n) => t + (Number(n) || 0), 0); const l = [r?.pedidos ? `${r.pedidos} pedido${r.pedidos > 1 ? 's' : ''}` : '', r?.mensagens ? `${r.mensagens} mensage${r.mensagens > 1 ? 'ns' : 'm'}` : '', nv ? `${nv} novidade${nv > 1 ? 's' : ''}` : ''].filter(Boolean); info.textContent = l.length ? l.join(' · ') : 'Tudo em dia'; info.className = l.length ? 'cli-escnv' : 'muted'; }).catch(() => { info.textContent = ''; });
+    return h('button', { type: 'button', class: 'cli-esc', id: 'cli-esc-' + e.id, onclick: () => S.escolherEscritorio?.(e.id) }, h('span', { class: 'cli-escm' }, iniciais(e.nome)), h('span', null, h('b', null, e.nome), h('small', { class: 'muted' }, `${qtd} empresa${qtd === 1 ? '' : 's'}`), info), h('span', { class: 'cli-ir' }, '›'));
+  });
+  return h('div', null, cabecalho('Área do Cliente', 'Escolha o escritório para atender os clientes dele'), h('div', { class: 'cli-escs' }, ...cartoes));
 }
 const prontoPrevia = montarDados([
   { id: 'p1', tipo: 'guia', titulo: 'DAS · Simples Nacional', venc: '2026-12-22', comp: '2026-11', valor: 544.5, status: 'aberto', visto: true, hist: ['Enviado 15/12', 'Visto 16/12'] },
@@ -349,6 +384,7 @@ const prontoPrevia = montarDados([
 
 export async function viewCliInicio({ S, cabecalho, irEsc }) {
   const sem = precisaEscritorio(S, cabecalho, 'Área do Cliente'); if (sem) return sem;
+  const fixas = await gerarFixas(S).catch(() => 0); if (fixas) toast(`${fixas} pedido${fixas > 1 ? 's' : ''} fixo${fixas > 1 ? 's' : ''} do mês enviado${fixas > 1 ? 's' : ''} aos clientes.`);
   const [marca, acessos] = await Promise.all([S.store.clienteMarca(S.escritorio), S.store.clienteAcessos(S.escritorio)]);
   const esc = (S.escritorios || []).find((x) => x.id === S.escritorio);
   const ativos = acessos.filter((a) => a.ativo !== false);
@@ -366,7 +402,7 @@ export async function viewCliInicio({ S, cabecalho, irEsc }) {
             h('li', null, 'Você manda o convite pelo WhatsApp ou por e-mail, daqui mesmo. O cliente toca no link e cria a senha.'),
             h('li', null, 'No celular, ele instala pelo navegador: o ícone fica na tela inicial.'))),
         h('div', { class: 'card cli-card' }, h('div', { class: 'cli-ch' }, h('h3', null, 'Acompanhamento'),
-          typeof Notification !== 'undefined' && Notification.permission !== 'granted' && S.pedirNotificacoes ? h('button', { class: 'btn ghost sm', id: 'cli-notif-on', onclick: async (e) => { if ((await S.pedirNotificacoes()) === 'granted') e.target.remove(); } }, '🔔 Avisar neste aparelho') : null),
+          pushEstado() !== 'sem' && pushEstado() !== 'instalar' ? h('button', { class: 'btn ghost sm', id: 'cli-notif-on', title: 'Pedidos, mensagens e guias pagas chegam como notificação, no computador e no celular', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await ativarPush(S.store, 'contador'); b.textContent = '✓ Avisos ativados'; toast('Avisos ativados neste aparelho.'); } catch (er) { if (S.pedirNotificacoes && (await S.pedirNotificacoes()) === 'granted') { b.textContent = '✓ Avisos com o apura. aberto'; toast(er.message); } else { toast(er.message); b.disabled = false; } } } }, pushEstado() === 'ligado' ? '🔔 Avisos neste aparelho' : '🔔 Avisar neste aparelho') : null),
           await pendenciasCli(S, irEsc)),
         h('div', { class: 'card cli-card', id: 'cli-cobrar' }, h('h3', null, 'Cobrar hoje'), h('p', { class: 'small muted', style: { margin: '-4px 0 8px' } }, 'Guias e honorários em aberto que vencem em até 2 dias. O botão abre o WhatsApp com o lembrete pronto.'), await cobrarHoje(S))),
       h('div', { class: 'cli-prev' }, h('small', { class: 'muted' }, 'Prévia do app do cliente · dados de exemplo'),
@@ -378,6 +414,8 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
   const atual = await S.store.clienteMarca(S.escritorio);
   const esc = (S.escritorios || []).find((x) => x.id === S.escritorio);
   const st = { logo: atual.logo || '', paleta: atual.paleta || 'azul', nome: atual.nome || '', endereco: atual.endereco || '', pix: atual.pix || '' };
+  const hor = { ini: '08:00', fim: '18:00', dias: [1, 2, 3, 4, 5], ...(atual.horario || {}) };
+  const horAntes = JSON.stringify(atual.horario || {});
   const prev = h('div', { class: 'cli-cel' });
   const opcoes = h('div', { class: 'cli-pals' });
   const fotoBox = h('div');
@@ -398,7 +436,7 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
   } });
   let tNome = null; const nomeT = () => { clearTimeout(tNome); tNome = setTimeout(desenha, 250); };
   desenha();
-  const salvar = async (b) => { b.disabled = true; try { await S.store.salvarClienteMarca(S.escritorio, st.logo, st.paleta); if (S.store.cliMarcaNome && st.nome !== (atual.nome || '')) await S.store.cliMarcaNome(S.escritorio, st.nome); if (S.store.cliEndereco && st.endereco !== (atual.endereco || '')) { await S.store.cliEndereco(S.escritorio, st.endereco); atual.endereco = st.endereco; } if (S.store.cliMarcaPix && st.pix !== (atual.pix || '')) { await S.store.cliMarcaPix(S.escritorio, st.pix); atual.pix = st.pix; } atual.nome = st.nome; toast('Marca salva. O app dos clientes já mostra a nova marca.'); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+  const salvar = async (b) => { b.disabled = true; try { await S.store.salvarClienteMarca(S.escritorio, st.logo, st.paleta); if (S.store.cliMarcaNome && st.nome !== (atual.nome || '')) await S.store.cliMarcaNome(S.escritorio, st.nome); if (S.store.cliEndereco && st.endereco !== (atual.endereco || '')) { await S.store.cliEndereco(S.escritorio, st.endereco); atual.endereco = st.endereco; } if (S.store.cliMarcaHorario && JSON.stringify(hor) !== horAntes) await S.store.cliMarcaHorario(S.escritorio, hor); if (S.store.cliMarcaPix && st.pix !== (atual.pix || '')) { await S.store.cliMarcaPix(S.escritorio, st.pix); atual.pix = st.pix; } atual.nome = st.nome; toast('Marca salva. O app dos clientes já mostra a nova marca.'); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
   const bSalvar = h('button', { class: 'btn primary', id: 'cli-marca-salvar', onclick: () => salvar(bSalvar) }, 'Salvar marca');
   return h('div', null,
     cabecalho('Marca do escritório', 'O que o cliente vê no topo do app. O desenho do app é o mesmo para todos.', [bSalvar]),
@@ -412,6 +450,10 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
           h('small', { class: 'muted' }, 'Mande este link aos clientes: o login já abre com a logo, as cores e o nome do escritório. Só letras minúsculas, números e hífen.')),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Pix do escritório'), h('input', { class: 'input', id: 'cli-pix', maxlength: 140, value: st.pix, placeholder: 'CNPJ, e-mail, telefone ou chave aleatória', oninput: (e) => { st.pix = e.target.value.trim(); } }),
           h('small', { class: 'muted' }, 'Aparece nos honorários do app: o cliente toca em “Copiar Pix” e paga pelo banco.')),
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Horário de atendimento'),
+          h('div', { class: 'cli-dias' }, ...['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d, k) => h('label', { class: 'cli-dia' }, h('input', { type: 'checkbox', checked: hor.dias.includes(k), onchange: (e) => { hor.dias = e.target.checked ? [...new Set([...hor.dias, k])].sort() : hor.dias.filter((x) => x !== k); } }), h('span', null, d)))),
+          h('div', { class: 'cli-agadd' }, h('span', { class: 'small' }, 'das'), h('input', { class: 'input cli-ins', type: 'time', id: 'cli-h-ini', value: hor.ini, style: { width: '110px' }, oninput: (e) => { hor.ini = e.target.value; } }), h('span', { class: 'small' }, 'às'), h('input', { class: 'input cli-ins', type: 'time', id: 'cli-h-fim', value: hor.fim, style: { width: '110px' }, oninput: (e) => { hor.fim = e.target.value; } })),
+          h('small', { class: 'muted' }, 'Fora do horário, o cliente vê nas mensagens que o escritório responde no próximo horário de atendimento.')),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Logo'), fotoBox, input, err),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Paleta de cores'), opcoes),
         h('div', { class: 'small muted' }, 'No rodapé do app aparece sempre “by apuraweb”, pequeno.')),

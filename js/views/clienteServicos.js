@@ -58,6 +58,12 @@ export function montarAgenda(D, hoje = hojeISO()) {
   for (const M of out) {
     for (const p of D.agenda || []) {
       const dia = `${M.iso}-${String(Math.min(p.dia, ultimoDia(M.a, M.m))).padStart(2, '0')}`;
+      // pedido fixo do escritório (todo mês): o cliente vê o prazo de envio
+      if (String(p.chave).startsWith('SOL-')) {
+        const so = (D.enviar || []).find((x) => x.dados?.rec === p.chave && String(x.comp || x.venc || '').slice(0, 7) === M.iso);
+        M.itens.push({ data: so?.venc || dia, titulo: `Enviar: ${p.titulo}`, valor: null, sit: so && so.status !== 'aberto' ? ['Enviado', 'ok'] : ['A enviar', 'ab'], obs: 'Pedido fixo do escritório, todo mês', solic: so || null });
+        continue;
+      }
       const g = guias.find((x) => !usadas.has(x.id) && (x.dados?.chave === p.chave || (p.chave === 'HONOR' && x.tipo === 'honorario')) && String(x.venc || '').slice(0, 7) === M.iso);
       if (g) { usadas.add(g.id); M.itens.push({ data: g.venc, titulo: g.titulo, valor: g.valor, sit: g.status === 'pago' ? ['Paga', 'ok'] : g.venc < hoje ? ['Vencida', 'venc'] : ['Em aberto', 'ab'], guia: g }); }
       else M.itens.push({ data: dia, titulo: p.titulo, valor: null, sit: p.chave === 'HONOR' ? ['A lançar', 'esp'] : ['Aguardando envio', 'esp'], prevista: true, honor: p.chave === 'HONOR' });

@@ -64,7 +64,8 @@ let primeiraTela = true;
 function prepararInstalacao() {
   const cli = naAreaCliente();
   let m = document.querySelector('link[rel=manifest]'); if (!m) { m = h('link', { rel: 'manifest' }); document.head.appendChild(m); }
-  m.setAttribute('href', cli ? '/cliente.webmanifest' : '/apura.webmanifest');
+  m.setAttribute('href', cli ? '/cliente.webmanifest' : naContador() ? '/contador.webmanifest' : '/apura.webmanifest');
+  if (naContador() && !document.querySelector('meta[name=apple-mobile-web-app-title]')) document.head.append(h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Contador' }));
   let t = document.querySelector('link[rel=apple-touch-icon]'); if (!t) { t = h('link', { rel: 'apple-touch-icon' }); document.head.appendChild(t); }
   t.setAttribute('href', cli ? '/assets/cliente-180.png' : '/assets/apura-180.png');
   if ('serviceWorker' in navigator && !window.__teste) navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -144,6 +145,16 @@ async function entrarNoSistema() {
   // toda entrada começa do zero: tela dos departamentos, com tudo recolhido
   zerarEstadoDeNavegacao();
   desligarVoltar(); ligarVoltar();
+  // app do contador (/contador): direto na Área do Cliente; a notificação abre a tela certa
+  if (naContador()) {
+    const qp = new URLSearchParams(location.search); const ab = qp.get('abrir'); const emp = qp.get('emp');
+    if (location.search) history.replaceState(null, '', '/contador');
+    const alvo = S.todasEmpresas.find((e) => e.id === emp);
+    if (alvo?.meuEscritorio) { S.escritorio = alvo.meuEscritorio; S.cliEmp = alvo.id; try { sessionStorage.setItem('apura.esc', S.escritorio); } catch { /* */ } }
+    aberturaPendente = false;
+    await entrarDepto('cliente', alvo && ab !== 'pedidos' && ab !== 'msgs' ? 'cli_empresa' : { pedidos: 'cli_pedidos', msgs: 'cli_msgs', guias: 'cli_guias', solic: 'cli_solic' }[ab] || 'cli_inicio');
+    return;
+  }
   telaInicio();
 }
 // apaga o que ficou aberto da visita anterior (departamento, escritório, grupos do menu, menu recolhido)
@@ -240,13 +251,13 @@ function resumoDepto(k) {
   filaResumo = p.catch(() => {});
   return p;
 }
-async function entrarDepto(k) {
+async function entrarDepto(k, vista = 'painel') {
   rodadaResumo++; await filaResumo;
   S.depto = deptoValido(k); aplicarTema(S.depto);
   try { sessionStorage.setItem('apura.depto', S.depto); } catch { /* */ }
   await carregarEmpresas();
   const veioDoF5 = primeiraTela && !aberturaPendente; aberturaPendente = false; primeiraTela = false;
-  await abrirEscritorio('painel');
+  await abrirEscritorio(vista);
   if (!veioDoF5) document.getElementById('app')?.classList.add('chegando');
 }
 function menuDepto(ancora) {
@@ -307,6 +318,7 @@ function enderecoCliente() {
 }
 
 // endereço da área do cliente: apuraweb.com.br/cliente (nos testes, ?cliente)
+const naContador = () => /^\/contador\/?$/.test(location.pathname);
 const naAreaCliente = () => /^\/(cliente(\/|$)|c\/)/.test(location.pathname) || new URLSearchParams(location.search).has('cliente') || (() => { try { return sessionStorage.getItem('apura.areaCli') === '1'; } catch { return false; } })();
 function telaLogin({ erro, info, aviso }) {
   S.empresa = null; desligarVoltar();
@@ -758,7 +770,17 @@ function casca(modo) {
   const side = h('aside', { class: 'side' }, logo, dep, ...topo, h('div', { class: 'sscroll' }, ...navs), h('div', { class: 'sbottom' }, me));
   const busca = h('button', { class: 'srch', onclick: abrirBusca, title: 'Buscar (Ctrl+K)' }, icon('search', 15), h('span', null, 'Buscar no apura.'), h('kbd', null, 'Ctrl K'));
   const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })), h('div', { class: 'verrod', id: 'versao-rodape' }, 'apura. ' + VERSAO));
-  root.replaceChildren(h('div', { id: 'app' }, side, main));
+  // Área do Cliente no celular (app do contador): barra de abas embaixo e o menu como gaveta
+  let abas = null;
+  if (S.depto === 'cliente' && modo === 'escritorio') {
+    const aba = (k, ic, t, ir) => h('button', { type: 'button', class: navAtivoEsc() === k ? 'on' : '', id: 'tab-' + k, onclick: ir }, h('span', { class: 'tbi' }, icon(ic, 19), h('span', { class: 'badge hide', id: 'badge-tab-' + k })), h('span', null, t));
+    abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' },
+      aba('cli_inicio', 'grid', 'Início', () => irEsc('cli_inicio')), aba('cli_clientes', 'users', 'Clientes', () => irEsc('cli_clientes')), aba('cli_pedidos', 'nfse', 'Pedidos', () => irEsc('cli_pedidos')), aba('cli_msgs', 'msg', 'Mensagens', () => irEsc('cli_msgs')),
+      aba('mais', 'menu', 'Mais', () => { document.body.classList.remove('menu-mini'); document.getElementById('app').classList.toggle('gaveta'); }));
+  }
+  const veu = h('div', { class: 'cveu', onclick: () => document.getElementById('app')?.classList.remove('gaveta') });
+  side.addEventListener('click', (e) => { if (e.target.closest('a[id^="nav-"]:not(.grp)')) document.getElementById('app')?.classList.remove('gaveta'); });
+  root.replaceChildren(h('div', { id: 'app', class: abas ? 'cli-mob' : '' }, side, main, abas, abas ? veu : null));
 }
 function crumb(...partes) {
   const c = document.getElementById('crumb'); if (!c) return;
@@ -873,6 +895,7 @@ async function abrirEscritorio(view = 'painel') {
   // Área do Cliente tem as telas dela; os outros departamentos não abrem as telas da Área do Cliente
   if (S.depto === 'cliente' && !S.escritorio && (S.escritorios || []).length === 1) { S.escritorio = S.escritorios[0].id; try { sessionStorage.setItem('apura.esc', S.escritorio); } catch { /* */ } await carregarEmpresas(); }
   if (S.depto === 'cliente' && !NAV_ESC[view]?.cli) view = 'cli_inicio';
+  if (S.depto === 'cliente' && !S.escritorio) view = 'cli_inicio'; // vários escritórios: primeiro os cartões para escolher
   else if (S.depto !== 'cliente' && NAV_ESC[view]?.cli) view = 'painel';
   S.empresa = null; S.viewEsc = view;
   casca('escritorio');
@@ -942,13 +965,15 @@ S.pedirNotificacoes = async () => {
   return p;
 };
 // Área do Cliente: números no menu (pagas, pedidos, respostas e mensagens novas)
+// Área do Cliente: escolher o escritório pelos cartões (celular e computador)
+S.escolherEscritorio = async (id, vista = 'cli_inicio') => { S.escritorio = id; try { sessionStorage.setItem('apura.esc', id || ''); } catch { /* */ } await carregarEmpresas(); abrirEscritorio(vista); };
 S.atualizarAvisosCli = async () => {
   if (S.depto !== 'cliente' || !S.escritorio || !S.store?.cliResumo) return;
   try { const r = await S.store.cliResumo(S.escritorio); const nv = r.novas || {};
     badge('cli_guias', nv.guia || 0, 'green'); badge('cli_honor', nv.honorario || 0, 'green'); badge('cli_pedidos', r.pedidos || 0, 'amber'); badge('cli_solic', nv.solicitacao || 0, 'green'); badge('cli_msgs', r.mensagens || 0, 'amber');
   } catch { /* sem aviso */ }
 };
-function badge(id, n, cor) { const b = document.getElementById('badge-' + id); if (!b) return; b.textContent = n; b.className = 'badge ' + (cor || '') + (n ? '' : ' hide'); }
+function badge(id, n, cor) { for (const b of [document.getElementById('badge-' + id), document.getElementById('badge-tab-' + id)]) { if (!b) continue; b.textContent = n; b.className = 'badge ' + (cor || '') + (n ? '' : ' hide'); } }
 
 // abrir o lugar certo a partir de um item da agenda
 async function irItem(it) {
@@ -1031,6 +1056,7 @@ async function concluirItem(it, status = 'feita') {
 }
 function botaoItem(it, primario) {
   if (it.tipo === 'atividade' || it.tipo === 'obrigacao') return h('button', { class: 'btn sm so-pc ' + (it.feita ? 'ghost' : primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, it.feita ? 'Reabrir' : '✓ Concluir');
+  if (it.acao === 'cliente') return h('button', { class: 'btn ghost sm', onclick: (e) => { e.stopPropagation(); S.cliEmp = it.emp?.id; if (it.emp?.meuEscritorio) { S.escritorio = it.emp.meuEscritorio; try { sessionStorage.setItem('apura.esc', S.escritorio); } catch { /* */ } } entrarDepto('cliente', 'cli_empresa'); } }, 'Abrir');
   if (it.acao === 'orfa') return h('button', { class: 'btn ghost sm', onclick: (e) => { e.stopPropagation(); resolverOrfa(it); } }, 'Resolver');
   if (it.acao === 'pagar' && !it.feita) return h('button', { class: 'btn ghost sm so-pc', onclick: (e) => { e.stopPropagation(); concluirItem(it); } }, 'Marcar paga');
   return h('button', { class: 'btn sm ' + (primario ? 'primary' : 'ghost'), onclick: (e) => { e.stopPropagation(); irItem(it); } }, it.acao === 'fatura' ? (it.aguardando ? 'Acompanhar' : 'Abrir fatura') : it.acao === 'sped' ? 'Abrir SPED' : it.acao === 'certificado' ? 'Renovar' : it.acao === 'funcionarios' ? (it.tipo === 'rescisao' ? 'Ver rescisão' : 'Ver férias') : it.acao === 'captura' ? 'Baixar .zip' : it.acao === 'convencoes' ? 'Ver convenção' : 'Abrir');
@@ -1432,7 +1458,9 @@ function viewCalendario(D, empFixa = null) {
   const ferias = (a) => (ef ? feriadosDoAno(a, ef.uf, ef.perfil_fiscal?.cidade) : feriadosDoAno(a, (S.empresas?.[0]?.uf) || 'PB', ''));
   const feriadoDe = (s) => ferias(Number(s.slice(0, 4))).find((f) => f.data === s);
   const grade = h('div', { class: 'mg' }); const lado = h('div', { class: 'card dp' });
-  const itens = () => D.todos.filter((it) => it.venc && (filtro === 'tudo' || (filtro === 'guias' ? it.tipo !== 'atividade' : it.tipo === 'atividade')) && (!empF || it.emp?.id === empF));
+  // Área do Cliente: guias enviadas, prazos das solicitações e validade das certidões também entram no calendário
+  let doCli = [];
+  const itens = () => [...D.todos, ...doCli].filter((it) => it.venc && (filtro === 'tudo' || (filtro === 'guias' ? it.tipo !== 'atividade' : it.tipo === 'atividade')) && (!empF || it.emp?.id === empF));
   const desenha = () => {
     const [y, m] = mes.split('-').map(Number); const ini = new Date(y, m - 1, 1); ini.setDate(1 - ini.getDay());
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1457,6 +1485,19 @@ function viewCalendario(D, empFixa = null) {
   const tabs = h('div', { class: 'tabs box' }, ...[['tudo', 'Tudo'], ['guias', 'Guias'], ['atv', 'Atividades']].map(([k, t]) => h('button', { class: filtro === k ? 'on' : '', onclick: (e) => { filtro = k; lembrar('filtroCal', k); [...e.target.parentElement.children].forEach((b) => b.classList.toggle('on', b === e.target)); desenha(); } }, t)));
   const empSel = empFixa ? null : h('select', { class: 'compsel', onchange: (e) => { empF = e.target.value; desenha(); } }, h('option', { value: '' }, 'Todas as empresas'), ...D.emps.map((e) => h('option', { value: e.id }, nomeCurto(e))));
   desenha();
+  if (S.store.cliItensEsc) {
+    const hj = new Date().toISOString().slice(0, 10); const em3 = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10); const em7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    const cor = (v, ok) => (ok ? { cor: 'green', nome: 'Concluída' } : v < hj ? { cor: 'red', nome: 'Atrasada' } : v <= em3 ? { cor: 'red', nome: 'Até 3 dias' } : v <= em7 ? { cor: 'amber', nome: 'Esta semana' } : { cor: 'blue', nome: 'Próxima' });
+    S.store.cliItensEsc([...new Set(D.emps.map((e) => e.meuEscritorio).filter(Boolean))], empFixa).then((l) => {
+      const emps = Object.fromEntries(D.emps.map((e) => [e.id, e]));
+      doCli = l.filter((i) => i.venc && emps[i.empresa_id] && ['guia', 'honorario', 'solicitacao', 'certidao'].includes(i.tipo)).map((i) => {
+        const ok = i.tipo === 'certidao' ? false : ['pago', 'respondido', 'concluido'].includes(i.status);
+        const pre = i.tipo === 'solicitacao' ? 'Cliente envia: ' : i.tipo === 'certidao' ? 'Certidão vence: ' : 'Guia ao cliente: ';
+        return { id: 'cli-' + i.id, tipo: 'cliente', titulo: pre + i.titulo, venc: i.venc, emp: emps[i.empresa_id], valor: i.tipo === 'certidao' ? null : i.valor, comp: i.comp, feita: ok ? { comentario: i.status === 'pago' ? 'paga pelo cliente' : 'enviado pelo cliente' } : null, u: cor(i.venc, ok), acao: 'cliente', cli: i };
+      });
+      if (doCli.length) desenha();
+    }).catch(() => {});
+  }
   const subCal = ef ? `Vencimentos, atividades e feriados de ${nomeCurto(ef)}${ef.perfil_fiscal?.cidade ? ' · ' + ef.perfil_fiscal.cidade + '/' + ef.uf : ''}.${ef.perfil_fiscal?.cidade && !temMunicipais(ef.uf, ef.perfil_fiscal.cidade) ? ' Feriados municipais desta cidade ainda não estão na base do apura.' : ''}${!ef.perfil_fiscal?.cidade ? ' Informe o município no cadastro para ver os feriados municipais.' : ''}` : 'Vencimentos de guias e atividades.';
   return h('div', null, cabecalho(ef ? 'Calendário da empresa' : 'Calendário', subCal, [tabs, empSel, h('button', { class: 'btn ghost so-pc', onclick: () => editarAtividade(null) }, '+ Adicionar atividade')]), h('div', { class: 'calw' }, grade, lado));
 }

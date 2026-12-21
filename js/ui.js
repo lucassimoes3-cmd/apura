@@ -97,6 +97,8 @@ const I = {
   arquivo: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/>',
   parcela: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/>',
   sair: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  sino: '<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>',
 };
 export function icon(name, size = 19, stroke = 'currentColor', sw = 1.9) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

@@ -1,6 +1,17 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.25.2';
+export const VERSAO = '1.26.0';
 export const NOVIDADES = [
+  { versao: '1.26.0', data: '2026-12-21', itens: [
+    'Notificações no celular e no computador, mesmo com o app fechado: o cliente recebe guia nova, pedido do escritório, nota pronta, certidão, comunicado e resposta; o contador recebe pedido novo, guia paga, documento enviado e mensagem. Precisa do schema_v26.sql e da função apura-push',
+    'App do contador no celular: apuraweb.com.br/contador abre direto na Área do Cliente, com abas embaixo (Início, Clientes, Pedidos, Mensagens, Mais) e instala como “apura. Contador”. Com vários escritórios, a escolha é por cartões com as novidades de cada um',
+    'Passo a passo para instalar o app do cliente (iPhone com as telas do Safari, Android com o botão Instalar agora) e, no fim, ativar as notificações. Fica também no Menu › Instalar no celular e Menu › Notificações',
+    'Novo início do app do cliente: saudação, valor em aberto em destaque e o próximo vencimento; sem os “0” nos atalhos; serviços com ícone na cor do escritório; telas que deslizam e ✓ animado ao marcar como paga',
+    'Guia vencida: o cliente vê o aviso e pede a guia atualizada com um toque (o pedido chega ao escritório)',
+    'Horário de atendimento (Marca): fora do horário, o cliente vê o aviso nas mensagens',
+    'Pedidos dos clientes: há quanto tempo cada um espera resposta (âmbar depois de 24 h, vermelho depois de 48 h)',
+    'Pedidos fixos todo mês (Clientes › empresa): extrato, notas de compra, folha… o pedido sai sozinho a cada mês, com o prazo',
+    'Calendário do escritório e da empresa: entram as guias enviadas ao cliente, os prazos do que o cliente deve enviar e a validade das certidões',
+  ] },
   { versao: '1.25.2', data: '2026-12-21', itens: [
     'App do cliente: botão ↻ e “puxar para baixo para atualizar”; o voltar do celular fecha a tela aberta; barra de “atualizando”; palavras não quebram mais no meio',
     'Atalho “Agenda” com o número de vencimentos de hoje até 2 dias (guias, honorários, parcelas, alvará e certificado)',

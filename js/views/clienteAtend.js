@@ -3,8 +3,9 @@
 import { h, icon, fmtCNPJ, toast } from '../ui.js';
 import { abrirModal } from './fronteira.js';
 import { caminhoCli, abrirArquivoCli } from './cliente.js';
-import { TIPOS, formItem, avisoWhats, empsDoEsc } from './clienteItens.js';
+import { TIPOS, formItem, avisoWhats, empsDoEsc, gerarFixas } from './clienteItens.js';
 import { resumoNota, sitTxt, CERTIDOES } from './clienteServicos.js';
+import { pushParaCliente } from '../push.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -17,6 +18,13 @@ const NOME_TIPO = { pedido: 'Pedido', nota: 'Emissão de nota', certidao: 'Certi
 
 // ------------------------------------------------------------------ pedidos dos clientes (atendimento)
 const est = { aba: 'todos', sit: 'abertos', q: '' };
+// prazo de resposta: há quanto tempo o pedido espera (âmbar depois de 24 h, vermelho depois de 48 h)
+export const idade = (i) => {
+  if (!i.do_cliente || !['aberto', 'andamento'].includes(i.status) || !i.criado_em) return null;
+  const hs = (Date.now() - new Date(i.criado_em).getTime()) / 36e5;
+  const t = hs < 1 ? 'agora' : hs < 24 ? `há ${Math.floor(hs)} h` : `há ${Math.floor(hs / 24)} dia${hs >= 48 ? 's' : ''}`;
+  return h('div', { class: 'cli-idade ' + (hs >= 48 ? 'r' : hs >= 24 ? 'a' : ''), title: 'Tempo esperando resposta' }, t);
+};
 export async function viewCliPedidos({ S, cabecalho, recarregar }) {
   if (!S.escritorio) return h('div', null, cabecalho('Pedidos dos clientes', 'Área do Cliente'), h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Escolha um escritório')));
   let itens;
@@ -39,7 +47,7 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
         h('tbody', null, ...l.map((i) => h('tr', { class: 'cli-lin' + (novos.has(i.id) ? ' cli-novo' : ''), 'data-id': i.id },
           h('td', null, h('b', null, i.titulo), novos.has(i.id) ? h('span', { class: 'cli-nv' }, 'novo') : null, h('div', { class: 'small muted' }, `${NOME_TIPO[i.tipo]}${i.do_cliente ? ' · pedido pelo cliente' : ' · enviada pelo escritório'}${i.tipo === 'nota' && i.dados?.total ? ' · ' + brl(i.dados.total) : ''}`)),
           h('td', null, i.razao ? nomeEmp(i) : '—', h('div', { class: 'small muted' }, i.cnpj ? fmtCNPJ(i.cnpj) : '')),
-          h('td', { class: 'nowrap' }, dmy(i.criado_em)),
+          h('td', { class: 'nowrap' }, dmy(i.criado_em), idade(i)),
           h('td', null, chipSit(i)),
           h('td', { class: 'r' }, h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: i, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender')))))))
         : h('div', { class: 'vazio2' }, icon('enviar', 26), h('b', null, itens.length ? 'Nada neste filtro' : 'Nenhum pedido ainda'), h('p', null, itens.length ? 'Troque o filtro acima.' : 'Quando o cliente pedir uma nota, uma certidão ou outro serviço pelo app, aparece aqui.')));
@@ -66,6 +74,7 @@ export function atender({ S, it, depois }) {
           await S.store.cliCopiar(c.arquivo, para);
           const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: '', venc: c.validade || '', valor: '', dados: { ...d, resposta: st.resposta.trim(), senhaCert: c.senha || '' }, arquivo: para, arquivo_nome: c.arquivo_nome || 'certificado.pfx', status: 'concluido' };
           await S.store.cliSalvarItem(S.escritorio, p);
+          pushParaCliente(S, p, S.escritorio, true);
           fechar(); depois?.(); if (st.notificar) avisoWhats(S, { ...p, valor: null }); else toast('Certificado enviado.');
         } catch (er) { err.textContent = er.message; b.disabled = false; }
       } }, 'Enviar o certificado guardado')));
@@ -94,6 +103,7 @@ export function atender({ S, it, depois }) {
       for (const f of st.outros) (dados.entregas ||= []).push({ a: await up(f), n: f.name });
       const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: it.comp || '', venc: it.tipo === 'certidao' || ehCert ? st.venc : it.venc || '', valor: it.valor ?? '', dados, arquivo, arquivo_nome: arquivoNome, status };
       await S.store.cliSalvarItem(S.escritorio, p);
+      if (status === 'concluido' && it.status !== 'concluido') pushParaCliente(S, p, S.escritorio, true);
       fechar(); depois?.();
       if (st.notificar && status !== it.status) avisoWhats(S, { ...p, valor: null }); else toast('Salvo.');
     } catch (e) { err.textContent = e.message; b.disabled = false; }
@@ -174,6 +184,7 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
   // agenda de guias previstas
   const agBox = h('div');
   const pintaAg = () => {
+    const agG = ag.filter((a) => !String(a.chave).startsWith('SOL-'));
     const usadas = new Set(ag.map((a) => a.chave));
     const sugHist = [...new Map(guias.filter((g) => g.tipo === 'guia' && g.dados?.chave && !usadas.has(g.dados.chave)).map((g) => [g.dados.chave, { chave: g.dados.chave, titulo: g.titulo.replace(/ · parcela .*/, ''), dia: Number(String(g.venc || '').slice(8, 10)) || 20 }])).values()];
     const nova = { chave: '', titulo: '', dia: 20 };
@@ -181,7 +192,7 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
     const inDia = h('input', { class: 'input cli-ins', type: 'number', min: 1, max: 31, value: 20, id: 'cli-ag-dia', style: { width: '70px' }, oninput: (ev) => { nova.dia = Number(ev.target.value); } });
     const add = async (p) => { if (!p.chave) { toast('Escolha a guia.'); return; } if (!(p.dia >= 1 && p.dia <= 31)) { toast('Dia de 1 a 31.'); return; } try { await S.store.cliAgendaSalvar(S.escritorio, { empresa_id: e.id, ...p }); const x = ag.find((y) => y.chave === p.chave); if (x) Object.assign(x, p); else ag.push({ id: 'n' + Date.now(), ...p }); const l = await S.store.cliAgenda(S.escritorio).catch(() => null); if (l) { ag.length = 0; ag.push(...l.filter((a) => a.empresa_id === e.id)); } pintaAg(); toast('Incluída na agenda do cliente.'); } catch (er) { toast(er.message); } };
     rc(agBox,
-      ag.length ? h('div', { class: 'cli-elist' }, ...ag.sort((a, b) => a.dia - b.dia).map((a) => h('div', { class: 'cli-eli' }, h('span', null, h('b', null, `Dia ${a.dia}`), ` · ${a.titulo}`), h('button', { class: 'btn ghost sm', title: 'Tirar da agenda', onclick: async () => { try { await S.store.cliAgendaExcluir(a.id); ag.splice(ag.indexOf(a), 1); pintaAg(); } catch (er) { toast(er.message); } } }, '×'))))
+      agG.length ? h('div', { class: 'cli-elist' }, ...agG.sort((a, b) => a.dia - b.dia).map((a) => h('div', { class: 'cli-eli' }, h('span', null, h('b', null, `Dia ${a.dia}`), ` · ${a.titulo}`), h('button', { class: 'btn ghost sm', title: 'Tirar da agenda', onclick: async () => { try { await S.store.cliAgendaExcluir(a.id); ag.splice(ag.indexOf(a), 1); pintaAg(); } catch (er) { toast(er.message); } } }, '×'))))
         : h('p', { class: 'small muted' }, 'Nenhuma guia prevista. Inclua as guias que esta empresa paga todo mês: o cliente vê “aguardando envio” na agenda até a guia chegar.'),
       sugHist.length ? h('div', { class: 'cli-sugs' }, h('small', { class: 'muted' }, 'Pelas guias já enviadas: '), ...sugHist.map((p) => h('button', { class: 'chip', onclick: () => add(p) }, `+ ${p.titulo} (dia ${p.dia})`))) : null,
       h('div', { class: 'cli-agadd' }, selC, h('span', { class: 'small muted' }, 'dia'), inDia, h('button', { class: 'btn ghost sm', id: 'cli-ag-add', onclick: () => add({ ...nova, dia: Number(inDia.value) }) }, 'Incluir')));
@@ -198,6 +209,31 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
       h('small', { class: 'muted' }, 'O cliente vê na agenda e recebe um aviso no app 3 dias antes. O valor vem do honorário lançado no mês.'));
   };
   pintaHon();
+  // pedidos fixos: todo mês o cliente recebe o pedido (extrato, notas, folha…) com o prazo
+  const fixBox = h('div');
+  const pintaFix = () => {
+    const l = ag.filter((a) => String(a.chave).startsWith('SOL-')).sort((a, b) => a.dia - b.dia);
+    const tit = h('input', { class: 'input cli-ins', id: 'cli-fix-tit', placeholder: 'Ex.: Extrato bancário do mês', maxlength: 80, style: { flex: '1 1 180px' } });
+    const dia = h('input', { class: 'input cli-ins', type: 'number', min: 1, max: 31, value: 5, id: 'cli-fix-dia', style: { width: '70px' } });
+    const add = async (b) => {
+      const t = tit.value.trim(); const d2 = Number(dia.value);
+      if (t.length < 3) { toast('Escreva o que o cliente deve enviar.'); return; } if (!(d2 >= 1 && d2 <= 31)) { toast('Dia de 1 a 31.'); return; }
+      b.disabled = true;
+      try {
+        const chave = 'SOL-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+        await S.store.cliAgendaSalvar(S.escritorio, { empresa_id: e.id, chave, titulo: t, dia: d2 });
+        const l2 = await S.store.cliAgenda(S.escritorio).catch(() => null); if (l2) { ag.length = 0; ag.push(...l2.filter((a) => a.empresa_id === e.id)); }
+        try { sessionStorage.removeItem(`apura.cli.fixas.${S.escritorio}.${hoje.slice(0, 7)}`); } catch { /* */ }
+        const n = await gerarFixas(S).catch(() => 0);
+        toast(n ? 'Pedido fixo criado. O deste mês já foi para o cliente.' : 'Pedido fixo criado.'); if (n) recarregar?.(); else pintaFix();
+      } catch (er) { toast(er.message); b.disabled = false; }
+    };
+    rc(fixBox,
+      l.length ? h('div', { class: 'cli-elist' }, ...l.map((a) => h('div', { class: 'cli-eli' }, h('span', null, h('b', null, `Todo dia ${a.dia}`), ` · ${a.titulo}`), h('button', { class: 'btn ghost sm', title: 'Parar de pedir', onclick: async () => { try { await S.store.cliAgendaExcluir(a.id); ag.splice(ag.indexOf(a), 1); pintaFix(); } catch (er) { toast(er.message); } } }, '×'))))
+        : h('p', { class: 'small muted' }, 'Nada fixo ainda. O que o cliente envia todo mês (extrato, notas de compra, folha de ponto) entra aqui: o pedido sai sozinho no começo de cada mês.'),
+      h('div', { class: 'cli-agadd' }, tit, h('span', { class: 'small muted' }, 'até o dia'), dia, h('button', { class: 'btn ghost sm', id: 'cli-fix-add', onclick: (ev) => add(ev.currentTarget) }, 'Incluir')));
+  };
+  pintaFix();
   // cofre do certificado: guardado só para a equipe; sai para o cliente quando ele pedir (com um clique seu)
   const certBox = h('div');
   const pintaCert = async () => {
@@ -238,6 +274,7 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
         h('div', { class: 'card cli-card' }, h('h3', null, 'Honorário'), honBox),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Certificado digital (cofre)'), certBox),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Agenda de guias previstas'), agBox),
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Pedidos fixos todo mês'), fixBox),
         grupo('Documentos', itens.filter((i) => ['recebido', 'arquivo', 'solicitacao', 'parcelamento'].includes(i.tipo)), 'Nenhum documento.', (i) => lin(i, `${TIPOS[i.tipo]?.um || ''} · ${dmy(i.criado_em)}`)))));
 }
 function escolherTipo({ S, e, emps, depois }) {

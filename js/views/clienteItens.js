@@ -5,6 +5,7 @@ import { abrirModal } from './fronteira.js';
 import { caminhoCli, abrirArquivoCli } from './cliente.js';
 import { lerGuia, empresaDaGuia } from '../fiscal/guias.js';
 import { CERTIDOES } from './clienteServicos.js';
+import { pushParaCliente, pushMsgCliente } from '../push.js';
 // troca o conteúdo ignorando os vazios (replaceChildren escreveria “null”)
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 
@@ -101,6 +102,30 @@ export async function avisoLote(S, itens, esc = S.escritorio) {
 // ------------------------------------------------------------------ lista de itens de um tipo
 const estado = { comp: null, filtro: 'todos', q: '' };
 const VER_TIPOS = { guia: ['guia'], honorario: ['honorario'], solicitacao: ['solicitacao'] };
+// pedidos fixos (todo mês): cria a solicitação do mês quando o escritório abre a Área do Cliente
+export async function gerarFixas(S, esc = S.escritorio) {
+  if (!esc || !S.store.cliAgenda) return 0;
+  const comp = new Date().toISOString().slice(0, 7);
+  const marca = `apura.cli.fixas.${esc}.${comp}`;
+  try { if (sessionStorage.getItem(marca)) return 0; } catch { /* */ }
+  const fixas = (await S.store.cliAgenda(esc).catch(() => [])).filter((a) => String(a.chave).startsWith('SOL-'));
+  if (!fixas.length) { try { sessionStorage.setItem(marca, '1'); } catch { /* */ } return 0; }
+  const ja = await S.store.cliItens(esc, 'solicitacao').catch(() => null);
+  if (!ja) return 0;
+  const hojeD = new Date().getDate();
+  const prox = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7); })();
+  const ultDe = (c) => { const [a, m] = c.split('-').map(Number); return new Date(Date.UTC(a, m, 0)).getUTCDate(); };
+  let n = 0;
+  for (const f of fixas) {
+    // o prazo deste mês já passou: o pedido sai para o mês que vem
+    const alvo = f.dia >= hojeD ? comp : prox;
+    if (ja.some((i) => i.empresa_id === f.empresa_id && i.dados?.rec === f.chave && (i.comp === alvo || String(i.venc || '').slice(0, 7) === alvo))) continue;
+    const p = { tipo: 'solicitacao', empresa_id: f.empresa_id, titulo: f.titulo, texto: 'Pedido fixo do mês.', comp: alvo, venc: `${alvo}-${String(Math.min(f.dia, ultDe(alvo))).padStart(2, '0')}`, valor: '', dados: { rec: f.chave }, arquivo: '', arquivo_nome: '' };
+    try { const id = await S.store.cliSalvarItem(esc, p); pushParaCliente(S, { ...p, id }, esc); n++; } catch { /* tenta de novo na próxima abertura */ return n; }
+  }
+  try { sessionStorage.setItem(marca, '1'); } catch { /* */ }
+  return n;
+}
 export const empsDoEsc = (S, esc = S.escritorio) => (S.todasEmpresas || []).filter((e) => (e.meuEscritorio || null) === esc).sort((a, b) => a.razao.localeCompare(b.razao) || String(a.cnpj).localeCompare(String(b.cnpj)));
 // lote enviado há pouco: dá para desfazer por 5 minutos
 const LOTE_MIN = 5;
@@ -301,6 +326,7 @@ export function formItem({ S, tipo, emps, item = null, depois, pre = null, fixa 
       if (item && st.status && st.status !== item.status) p.status = st.status;
       const id = await S.store.cliSalvarItem(esc, p);
       void antigo;
+      if (!item) pushParaCliente(S, { ...p, id }, esc);
       fechar(); depois?.();
       if (notificar) avisoWhats(S, { ...p, id, valor: p.valor === '' ? null : Number(p.valor) }, null, esc); else toast(item ? 'Alterado.' : 'Enviado ao cliente.');
     } catch (e) { err.textContent = e.message; b.disabled = false; }
@@ -392,7 +418,7 @@ async function enviarLote({ S, emps, depois, esc = S.escritorio }) {
         const arq = await S.store.cliUpload(caminhoCli(esc, L.empId, L.f.name), L.f);
         const p = { tipo: 'guia', empresa_id: L.empId, titulo: (L.titulo || L.g.titulo).trim(), texto: '', comp: L.comp || L.g.comp || '', venc: L.g.venc, valor: String(L.g.valor), dados: dadosDaLeitura(L.g), arquivo: arq, arquivo_nome: L.f.name };
         const id = await S.store.cliSalvarItem(esc, p);
-        feitas.push({ ...p, id, valor: L.g.valor }); L.enviada = true;
+        feitas.push({ ...p, id, valor: L.g.valor }); L.enviada = true; pushParaCliente(S, { ...p, id }, esc);
       } catch (e) { L.nivel = 'travada'; L.motivo = 'Não enviada: ' + e.message; L.incluir = false; }
     }
     try { sessionStorage.setItem('apura.cli.lote', JSON.stringify({ ids: feitas.map((x) => x.id), em: Date.now() })); } catch { /* */ }
@@ -451,7 +477,7 @@ export async function viewCliMsgs({ S, cabecalho, recarregar }) {
       const t = txt.value.trim(); if (!t && !arq) return; bEnv.disabled = true;
       try {
         const c = arq ? await S.store.cliUpload(caminhoCli(S.escritorio, atual, arq.name), arq) : '';
-        await S.store.cliEnviarMsg(atual, t, c, arq?.name || ''); txt.value = ''; arq = null; bAnexo.textContent = '📎';
+        await S.store.cliEnviarMsg(atual, t, c, arq?.name || ''); pushMsgCliente(S, atual, t); txt.value = ''; arq = null; bAnexo.textContent = '📎';
         if (!conv.some((x) => x.empresa_id === atual)) { conv = await S.store.cliConversas(S.escritorio); desenhaLista(); }
         await carregar();
       } catch (er) { toast(er.message); } finally { bEnv.disabled = false; }

@@ -9,6 +9,12 @@
   to = "/cliente.html"
   status = 200
 
+# app do contador no celular: abre direto na Área do Cliente (instalável como "apura. Contador")
+[[redirects]]
+  from = "/contador"
+  to = "/index.html"
+  status = 200
+
 # endereço próprio de cada escritório: /cliente/nome-do-escritorio
 [[redirects]]
   from = "/cliente/*"
