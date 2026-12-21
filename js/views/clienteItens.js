@@ -42,22 +42,30 @@ async function contexto(S, esc = S.escritorio) {
 const linkWhats = (num, txt) => { let n = String(num || '').replace(/\D/g, ''); if (n.length <= 11) n = '55' + n; return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`; };
 const ABRIR = { guia: 'pagar', honorario: 'pagar', comunicado: 'comunicados', solicitacao: 'enviar', recebido: 'recebidos', nota: 'notas', pedido: 'pedidos', certidao: 'certidoes' };
 const extraDe = (it) => [it.valor != null && it.valor !== '' && it.tipo !== 'parcelamento' ? brl(it.valor) : '', it.venc && ['guia', 'honorario'].includes(it.tipo) ? `vence ${dmy(it.venc)}` : '', it.venc && it.tipo === 'solicitacao' ? `prazo ${dmy(it.venc)}` : '', it.venc && it.tipo === 'certidao' ? `válida até ${dmy(it.venc)}` : ''].filter(Boolean).join(' · ');
+const semEsquema = (l) => String(l).replace(/^https?:\/\//, '');
+// detalhes em linha própria: "Valor: R$ 544,50 · Vencimento: 22/12/2026"
+const detalheDe = (it) => {
+  const v = it.valor != null && it.valor !== '' ? brl(it.valor) : it.dados?.total ? brl(it.dados.total) : '';
+  if (['guia', 'honorario'].includes(it.tipo)) return [v ? `Valor: ${v}` : '', it.venc ? `Vencimento: ${dmy(it.venc)}` : ''].filter(Boolean).join(' · ');
+  if (it.tipo === 'parcelamento') return [v ? `Parcela: ${v}` : '', it.venc ? `Próximo vencimento: ${dmy(it.venc)}` : ''].filter(Boolean).join(' · ');
+  if (it.tipo === 'solicitacao' && it.venc) return `Prazo para envio: ${dmy(it.venc)}`;
+  if (it.tipo === 'certidao' && it.venc) return `Válida até: ${dmy(it.venc)}`;
+  if (it.tipo === 'nota' && v) return `Valor: ${v}`;
+  return '';
+};
 export function textoAviso(c, it) {
-  const T = TIPOS[it.tipo] || { art: 'um', um: 'item' };
-  const ex = extraDe(it);
-  const link = `${c.url}${ABRIR[it.tipo] ? '?abrir=' + ABRIR[it.tipo] : ''}`;
+  const link = semEsquema(`${c.url}${ABRIR[it.tipo] ? '?abrir=' + ABRIR[it.tipo] : ''}`);
   const frase = {
-    nota: it.status === 'concluido' ? `${c.nomeApp}: sua nota está pronta! ${it.titulo}. Aperte no link para ver e imprimir` : `${c.nomeApp} já está emitindo a sua nota: ${it.titulo}. Aperte no link para acompanhar`,
-    pedido: it.status === 'concluido' ? `${c.nomeApp} concluiu o seu pedido: ${it.titulo}. Aperte no link para ver a resposta` : `${c.nomeApp} já está cuidando do seu pedido: ${it.titulo}. Aperte no link para acompanhar`,
-    solicitacao: `${c.nomeApp} pediu um documento: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para enviar`,
-    comunicado: `${c.nomeApp} publicou um comunicado: ${it.titulo}. Aperte no link para ler`,
-    certidao: `${c.nomeApp} enviou a certidão: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para ver`,
-    honorario: `${c.nomeApp} lançou o honorário: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para acessar`,
-    arquivo: `${c.nomeApp} guardou um documento no seu arquivo: ${it.titulo}. Aperte no link para acessar`,
-    parcelamento: `${c.nomeApp} cadastrou o parcelamento: ${it.titulo}. Aperte no link para acessar`,
-  }[it.tipo] || `${c.nomeApp} acabou de enviar ${T.art} ${T.um}: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para acessar`;
-  return `${frase}: ${link}`;
+    guia: 'Nova guia disponível', honorario: 'Novo honorário disponível', comunicado: 'Novo comunicado', solicitacao: 'O escritório precisa de um documento',
+    recebido: 'Novo documento disponível', arquivo: 'Documento guardado no seu arquivo', parcelamento: 'Parcelamento cadastrado', certidao: 'Certidão disponível',
+    nota: it.status === 'concluido' ? 'Sua nota fiscal está pronta' : 'Sua nota fiscal está em emissão',
+    pedido: it.status === 'concluido' ? 'Seu pedido foi concluído' : 'Seu pedido está em andamento',
+  }[it.tipo] || 'Novidade no aplicativo';
+  const det = detalheDe(it);
+  return `*${c.nomeApp}*\n${frase}: *${it.titulo}*${det ? '\n' + det : ''}\n\nAcesse: ${link}`;
 }
+// prévia como no WhatsApp: *texto* em negrito
+export const comoWhats = (t) => String(t).split(/(\*[^*\n]+\*)/g).filter(Boolean).map((p) => (/^\*[^*]+\*$/.test(p) ? h('b', null, p.slice(1, -1)) : p));
 const alvoDe = (c, it) => c.acessos.filter((a) => a.ativo !== false && (it.tipo === 'comunicado' ? !it.destino?.length || it.destino.includes(a.id) : (a.empresas || []).includes(it.empresa_id)));
 export async function avisoWhats(S, it, ctx = null, esc = S.escritorio) {
   const c = ctx || await contexto(S, esc);
@@ -65,7 +73,7 @@ export async function avisoWhats(S, it, ctx = null, esc = S.escritorio) {
   const comNum = alvo.filter((a) => (a.whatsapp || '').length >= 10);
   const txt = textoAviso(c, it);
   abrirModal('Avisar no WhatsApp', [h('div', { class: 'cli-wz' },
-    h('div', { class: 'cli-wzmsg' }, txt),
+    h('div', { class: 'cli-wzmsg' }, ...comoWhats(txt)),
     comNum.length ? h('div', { class: 'cli-wzl' }, ...comNum.map((a) => h('a', { class: 'btn primary cli-wzb', href: linkWhats(a.whatsapp, txt), target: '_blank', rel: 'noopener', id: 'wz-' + a.id }, icon('msg', 15), ` Enviar para ${a.nome}`)))
       : h('p', { class: 'small muted' }, alvo.length ? 'Os clientes desta empresa ainda não têm WhatsApp cadastrado. Cadastre em Acessos dos clientes.' : 'Nenhum cliente com acesso a esta empresa ainda. Cadastre em Acessos dos clientes.'),
     h('p', { class: 'small muted' }, 'O WhatsApp abre com a mensagem pronta: é só apertar Enviar.'))]);
@@ -76,7 +84,7 @@ export async function avisoLote(S, itens, esc = S.escritorio) {
   const porAcesso = new Map();
   for (const it of itens) for (const a of alvoDe(c, it)) { if (!porAcesso.has(a.id)) porAcesso.set(a.id, { a, l: [] }); porAcesso.get(a.id).l.push(it); }
   const linhas = [...porAcesso.values()];
-  const texto = (l) => (l.length === 1 ? textoAviso(c, l[0]) : `${c.nomeApp} acabou de enviar ${l.length} guias:\n${l.map((it) => `• ${it.titulo}${extraDe(it) ? ` (${extraDe(it)})` : ''}`).join('\n')}\nAperte no link para acessar: ${c.url}?abrir=pagar`);
+  const texto = (l) => (l.length === 1 ? textoAviso(c, l[0]) : `*${c.nomeApp}*\nNovas guias disponíveis:\n${l.map((it) => `• *${it.titulo}* — ${brl(it.valor)} · venc. ${dmy(it.venc)}`).join('\n')}\n\nAcesse: ${semEsquema(c.url)}?abrir=pagar`);
   abrirModal('Avisar os clientes no WhatsApp', [h('div', { class: 'cli-wz' },
     linhas.length ? h('div', { class: 'cli-wzl' }, ...linhas.map(({ a, l }) => (String(a.whatsapp || '').length >= 10
       ? h('a', { class: 'btn primary cli-wzb', href: linkWhats(a.whatsapp, texto(l)), target: '_blank', rel: 'noopener', id: 'wz-' + a.id, onclick: (e) => e.currentTarget.classList.add('feito') }, icon('msg', 15), ` ${a.nome} · ${l.length} guia${l.length > 1 ? 's' : ''}`)

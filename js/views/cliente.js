@@ -483,7 +483,14 @@ function passoConvite({ S, a }) {
   const ja = !!a.vinculado;
   let link = null; let esc = '';
   const gerar = async () => { if (link) return link; const r = await S.store.convidarCliente(a.id, 'link'); link = r.link; esc = r.escritorio || ''; return link; };
-  const texto = (l) => `Olá, ${String(a.nome || '').split(' ')[0]}! ${esc || 'Seu escritório de contabilidade'} ${ja ? 'enviou um link para você criar uma nova senha' : 'liberou o seu acesso ao app do escritório: guias, documentos e mensagens pelo celular'}. Toque no link para ${ja ? 'criar a nova senha' : 'criar a sua senha'}: ${l}`;
+  const semEsquema = (l) => String(l).replace(/^https?:\/\//, '');
+  const texto = (l) => {
+    const primeiro = String(a.nome || '').trim().split(/\s+/)[0] || '';
+    const esc2 = esc || 'Seu escritório de contabilidade';
+    return ja
+      ? `Olá, ${primeiro}!\n\nA *${esc2}* enviou um link para você criar uma nova senha de acesso ao aplicativo do escritório.\n\n*Crie sua nova senha:*\n${semEsquema(l)}\nO link é pessoal e pode ser usado uma única vez.`
+      : `Olá, ${primeiro}!\n\nA *${esc2}* liberou o seu acesso ao aplicativo do escritório.\nPor ele você acompanha guias e documentos, faz suas solicitações e conversa com o escritório, direto pelo celular.\n\n*Crie sua senha:*\n${semEsquema(l)}\nO link é pessoal e pode ser usado uma única vez.`;
+  };
   const erro = (e) => { msg.style.color = '#B42318'; msg.textContent = e.message || String(e); };
   const ok = (t) => { msg.style.color = '#1E7B3C'; msg.textContent = t; };
   const porWhats = async (b) => {

@@ -2140,3 +2140,6 @@ button.ca-eu2 { border: 0; background: none; color: #fff; font: inherit; cursor:
 .ca-topo .ca-logo, .ca-side .ca-logo { background: none; padding: 0; border-radius: 6px; }
 @media (max-width: 760px) { .ca-svs.pc { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .capgo { flex-wrap: wrap; } .capgo > small { flex-basis: 100%; } .cli-ch { flex-wrap: wrap; } }
+/* 1.25.1 */
+.cli-wzmsg { white-space: pre-wrap; }
+.modal:has(.cli-form) { width: 600px; overflow-x: hidden; } .cli-form { min-width: 0; } .cli-emp span { min-width: 0; overflow-wrap: anywhere; }

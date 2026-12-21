@@ -456,6 +456,7 @@ export class SupabaseStore {
     try { return await this._funcao('apura-convite', { acesso_id: acessoId, modo, origem: location.origin }); }
     catch (e) { if (/ainda não foi publicada/.test(e.message)) throw new Error('A função do convite (apura-convite) ainda não foi publicada no Supabase. Veja o passo a passo da versão 1.25.0.'); throw e; }
   }
+  async resgatarConvite(codigo) { const { data, error } = await this.sb.rpc('apura_convite_resgatar', { p_codigo: codigo }); if (error) throw new Error(msgSql(error)); return data || null; }
   async confirmarConvite(tokenHash, tipo) { try { ok(await this.sb.auth.verifyOtp({ token_hash: tokenHash, type: tipo === 's' ? 'recovery' : 'invite' })); } catch (e) { throw new Error(/expired|invalid|not found/i.test(e.message || '') ? 'Este convite expirou ou já foi usado. Peça um novo ao escritório.' : erroAmigavel(e)); } }
   async cliConversas(esc) { return (await this._rpcCli2('apura_cli_conversas', { esc })) || []; }
   async cliMsgs(emp) { return (await this._rpcCli2('apura_cli_msgs', { emp })) || []; }

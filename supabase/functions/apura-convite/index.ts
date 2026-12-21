@@ -49,8 +49,17 @@ Deno.serve(async (req) => {
     let { data: g, error } = await adm.auth.admin.generateLink({ type: 'invite', email: d.email, options: { redirectTo: pagina, data: { nome: d.nome } } });
     if (error && jaExiste(error.message)) { tipo = 'recovery'; ({ data: g, error } = await adm.auth.admin.generateLink({ type: 'recovery', email: d.email, options: { redirectTo: pagina } })); }
     if (error || !g?.properties?.hashed_token) return resp({ erro: 'Não consegui gerar o convite: ' + (error?.message || 'sem resposta') }, 400);
-    const link = `${pagina}?convite=${encodeURIComponent(g.properties.hashed_token)}&t=${tipo === 'invite' ? 'c' : 's'}`;
-    return resp({ ok: true, modo, tipo: tipo === 'invite' ? 'convite' : 'senha', link, email: d.email, escritorio: d.escritorio });
+    // link curto (apuraweb.com.br/c/XXXXXXXX): guarda o convite e devolve só o código
+    const t = tipo === 'invite' ? 'c' : 's';
+    let link = `${pagina}?convite=${encodeURIComponent(g.properties.hashed_token)}&t=${t}`;
+    const ALF = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      const r = crypto.getRandomValues(new Uint8Array(8)); const codigo = Array.from(r, (x) => ALF[x % ALF.length]).join('');
+      const { error: e3 } = await adm.from('cliente_convites').insert({ codigo, token_hash: g.properties.hashed_token, tipo: t, endereco: d.endereco || '' });
+      if (!e3) { link = `${origem}/c/${codigo}`; break; }
+      if (!/duplicate|unique/i.test(e3.message || '')) break; // sem a tabela (schema_v24): fica o link comprido
+    }
+    return resp({ ok: true, modo, tipo: tipo === 'invite' ? 'convite' : 'senha', link, email: d.email, nome: d.nome, escritorio: d.escritorio });
   } catch (e) {
     return resp({ erro: 'Falha no convite: ' + ((e as Error)?.message || e) }, 500);
   }

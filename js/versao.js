@@ -1,6 +1,11 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.25.0';
+export const VERSAO = '1.25.1';
 export const NOVIDADES = [
+  { versao: '1.25.1', data: '2026-12-21', itens: [
+    'Convite do cliente com texto profissional e link curto (apuraweb.com.br/c/…); a prévia do link no WhatsApp mostra só “Área do cliente”, sem a marca apura.',
+    'Avisos prontos do WhatsApp no mesmo padrão: nome do escritório em negrito, o que chegou, valor e vencimento em linha própria e o link de acesso',
+    'Janela “Novo acesso de cliente” sem a barra de rolagem lateral',
+  ] },
   { versao: '1.25.0', data: '2026-12-21', itens: [
     'Área do Cliente · guias: o apura. lê o PDF (DAS, DARF, DCTFWeb, parcelamentos, DAR-PB, DAM/ISS de prefeituras, FGTS Digital), acha a empresa pelo CNPJ ou pela Inscrição Estadual de dentro do PDF e confere o valor com o código de barras; guia de outra empresa ou com valor diferente fica travada',
     'Envio de guias em lote (vários PDFs de uma vez, com revisão por empresa e CNPJ, aviso de guia repetida e “Desfazer” por 5 minutos) e envio individual na página de cada cliente',

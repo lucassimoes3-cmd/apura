@@ -97,6 +97,15 @@ async function iniciar() {
   // convite pelo WhatsApp (…/cliente/escritorio?convite=…): o link só é usado quando o cliente toca em Continuar
   const conv = qp.get('convite');
   if (conv) { history.replaceState(null, '', location.pathname); telaConvite(conv, qp.get('t') === 's' ? 's' : 'c'); return; }
+  // link curto do convite: apuraweb.com.br/c/XXXXXXXX
+  const curto = location.pathname.match(/^\/c\/([A-Za-z0-9]{8,16})\/?$/);
+  if (curto) {
+    let cv = null; try { cv = await S.real.resgatarConvite(curto[1]); } catch { /* */ }
+    if (cv?.endereco) { try { localStorage.setItem('apura.cli.end', cv.endereco); aplicarMarcaCli(await S.real.cliMarcaPublica(cv.endereco)); } catch { /* */ } }
+    history.replaceState(null, '', '/cliente' + (cv?.endereco ? '/' + cv.endereco : ''));
+    if (!cv) { telaLogin({ erro: 'Este convite expirou ou já foi usado. Peça um novo ao escritório.' }); return; }
+    telaConvite(cv.token, cv.tipo === 's' ? 's' : 'c'); return;
+  }
   const sessao = await S.real.sessao();
   if (location.hash || qp.get('error')) history.replaceState(null, '', location.pathname); // limpa tokens da barra
 
@@ -298,7 +307,7 @@ function enderecoCliente() {
 }
 
 // endereço da área do cliente: apuraweb.com.br/cliente (nos testes, ?cliente)
-const naAreaCliente = () => /\/cliente(\/|$)/.test(location.pathname) || new URLSearchParams(location.search).has('cliente') || (() => { try { return sessionStorage.getItem('apura.areaCli') === '1'; } catch { return false; } })();
+const naAreaCliente = () => /^\/(cliente(\/|$)|c\/)/.test(location.pathname) || new URLSearchParams(location.search).has('cliente') || (() => { try { return sessionStorage.getItem('apura.areaCli') === '1'; } catch { return false; } })();
 function telaLogin({ erro, info, aviso }) {
   S.empresa = null; desligarVoltar();
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'username', placeholder: 'seu@email.com', id: 'email' });
