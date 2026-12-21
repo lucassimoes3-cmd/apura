@@ -53,13 +53,14 @@ Deno.serve(async (req) => {
     const t = tipo === 'invite' ? 'c' : 's';
     let link = `${pagina}?convite=${encodeURIComponent(g.properties.hashed_token)}&t=${t}`;
     const ALF = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    let aviso = '';
     for (let tentativa = 0; tentativa < 4; tentativa++) {
       const r = crypto.getRandomValues(new Uint8Array(8)); const codigo = Array.from(r, (x) => ALF[x % ALF.length]).join('');
       const { error: e3 } = await adm.from('cliente_convites').insert({ codigo, token_hash: g.properties.hashed_token, tipo: t, endereco: d.endereco || '' });
       if (!e3) { link = `${origem}/c/${codigo}`; break; }
-      if (!/duplicate|unique/i.test(e3.message || '')) break; // sem a tabela (schema_v24): fica o link comprido
+      if (!/duplicate|unique/i.test(e3.message || '')) { aviso = /cliente_convites|relation|does not exist|schema cache/i.test(e3.message || '') ? 'Link comprido: falta rodar o schema_v24.sql no Supabase.' : 'Link comprido: ' + e3.message; break; }
     }
-    return resp({ ok: true, modo, tipo: tipo === 'invite' ? 'convite' : 'senha', link, email: d.email, nome: d.nome, escritorio: d.escritorio });
+    return resp({ ok: true, modo, tipo: tipo === 'invite' ? 'convite' : 'senha', link, aviso, email: d.email, nome: d.nome, escritorio: d.escritorio });
   } catch (e) {
     return resp({ erro: 'Falha no convite: ' + ((e as Error)?.message || e) }, 500);
   }

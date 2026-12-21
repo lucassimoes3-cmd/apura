@@ -1,6 +1,15 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.25.1';
+export const VERSAO = '1.25.2';
 export const NOVIDADES = [
+  { versao: '1.25.2', data: '2026-12-21', itens: [
+    'App do cliente: botão ↻ e “puxar para baixo para atualizar”; o voltar do celular fecha a tela aberta; barra de “atualizando”; palavras não quebram mais no meio',
+    'Atalho “Agenda” com o número de vencimentos de hoje até 2 dias (guias, honorários, parcelas, alvará e certificado)',
+    'Cofre do certificado digital de cada empresa (Clientes › empresa): arquivo, senha e validade ficam só com o escritório; quando o cliente pede, sai com um clique. A validade aparece no app, na agenda do cliente (com o lembrete de renovar 30 dias antes) e no calendário da empresa',
+    'Honorários: dia de pagamento de cada cliente (entra na agenda e vira aviso no app 3 dias antes) e o Pix do escritório na Marca, com “Copiar Pix” no app',
+    '“Cobrar hoje” na Área do Cliente: guias e honorários vencendo em até 2 dias, com o lembrete pronto no WhatsApp',
+    'Segurança: guia ou documento já enviado não muda de empresa (exclua e envie de novo); o banco recusa arquivo guardado na pasta de outra empresa',
+    'Convite: quando o link sai comprido, a tela mostra o motivo',
+  ] },
   { versao: '1.25.1', data: '2026-12-21', itens: [
     'Convite do cliente com texto profissional e link curto (apuraweb.com.br/c/…); a prévia do link no WhatsApp mostra só “Área do cliente”, sem a marca apura.',
     'Avisos prontos do WhatsApp no mesmo padrão: nome do escritório em negrito, o que chegou, valor e vencimento em linha própria e o link de acesso',

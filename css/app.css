@@ -2143,3 +2143,24 @@ button.ca-eu2 { border: 0; background: none; color: #fff; font: inherit; cursor:
 /* 1.25.1 */
 .cli-wzmsg { white-space: pre-wrap; }
 .modal:has(.cli-form) { width: 600px; overflow-x: hidden; } .cli-form { min-width: 0; } .cli-emp span { min-width: 0; overflow-wrap: anywhere; }
+/* 1.25.2 · app do cliente: atualizar, puxar para baixo, avisos */
+.ca-atu { margin-left: auto; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(255,255,255,.12); color: #fff; font-size: 17px; line-height: 1; cursor: pointer; display: grid; place-items: center; flex: none; }
+.ca-ptopo .ca-atu { background: #fff; color: #3B4150; border: 1px solid #E3E5EA; margin-left: 10px; vertical-align: middle; display: inline-grid; }
+body.ca-atualizando .ca-atu { animation: caGira .9s linear infinite; }
+@keyframes caGira { to { transform: rotate(360deg); } }
+body.ca-atualizando::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; background: linear-gradient(90deg, transparent, #2E7DD7, transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: caBarra 1s linear infinite; }
+@keyframes caBarra { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+.ca-ptr { position: fixed; top: 0; left: 0; right: 0; height: 0; overflow: hidden; display: grid; place-items: center; z-index: 50; transition: height .15s ease; pointer-events: none; }
+.ca-ptr span { width: 34px; height: 34px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(16,24,40,.18); display: grid; place-items: center; font-size: 18px; color: #3B4150; transition: transform .2s; }
+.ca-ptr.pronto span { transform: rotate(180deg); color: #2E7DD7; }
+.ca-sv { position: relative; } .ca-sv .ca-n { top: 8px; right: 8px; }
+.ca-honav { color: #1F3A68; background: #EEF1F7; }
+.ca-pixc { margin-bottom: 10px; } .ca-pixk { overflow-wrap: anywhere; font-size: 13.5px; }
+.ca-certv { margin-bottom: 4px; }
+.ca-agt b, .ca-sv b, .ca-li span, .ca-card b { overflow-wrap: break-word; word-break: normal; hyphens: manual; }
+/* escritório */
+.cli-cofre { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); } .cli-cofre > span { display: flex; flex-direction: column; flex: 1; min-width: 0; } .cli-cofre svg { color: var(--blue); flex: none; }
+.cli-cobrar { display: flex; flex-direction: column; } .cli-cob { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.cli-cob > span { display: flex; flex-direction: column; min-width: 0; }
+.small.ok { color: #1E7B3C; } .small.warn { color: #9A5B00; } .small.err { color: #B42318; }
+.ca-sv:has(.ca-n) { padding-right: 34px; }

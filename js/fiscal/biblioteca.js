@@ -276,5 +276,15 @@ export function obrigacoesDe(emp, comp) {
     const ult = new Date(a, m, 0).getDate();
     out.push({ id: 'alvara', nome: `Alvará · ${alv.nome || 'taxa de funcionamento'}`, venc: `${a}-${String(m).padStart(2, '0')}-${String(Math.min(Number(alv.dia), ult)).padStart(2, '0')}`, ref: String(a), base: alv.obs || 'Prazo da prefeitura (cadastro da empresa)', confirmado: false });
   }
+  // honorário do escritório (dia de cada empresa, cadastrado na Área do Cliente)
+  const hd = Number(emp?.perfil_fiscal?.honor_dia);
+  if (hd >= 1 && hd <= 31 && !off.includes('honorario')) out.push({ id: 'honorario', nome: 'Honorário do escritório', venc: `${a}-${String(m).padStart(2, '0')}-${String(Math.min(hd, new Date(a, m, 0).getDate())).padStart(2, '0')}`, ref: comp, base: 'Dia de pagamento cadastrado na Área do Cliente', confirmado: true });
+  // certificado digital guardado no cofre da Área do Cliente: vencimento e lembrete de renovar 30 dias antes
+  const cv = emp?.perfil_fiscal?.cert_validade;
+  if (cv && !off.includes('certificado')) {
+    const ren = new Date(cv + 'T12:00:00'); ren.setDate(ren.getDate() - 30); const ri = iso(ren);
+    if (cv.slice(0, 7) === comp) out.push({ id: 'certificado', nome: 'Certificado digital vence', venc: cv, ref: cv.slice(0, 4), base: 'Validade do certificado guardado na Área do Cliente', confirmado: true });
+    if (ri.slice(0, 7) === comp) out.push({ id: 'certificado_renovar', nome: 'Renovar certificado digital', venc: ri, ref: ri.slice(0, 4), base: '30 dias antes do vencimento do certificado', confirmado: true });
+  }
   return out;
 }

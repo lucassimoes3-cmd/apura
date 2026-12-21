@@ -31,6 +31,7 @@ const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(Stri
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
 const PRECISA_V23 = 'Rode o SQL da versão 1.25.0 (schema_v23.sql) no Supabase para usar pedidos, notas, certidões e a agenda da Área do Cliente.';
+const PRECISA_V25 = 'Rode o SQL da versão 1.25.2 (schema_v25.sql) no Supabase para usar o Pix e o cofre do certificado.';
 const PRECISA_V21 = 'Rode o SQL da versão 1.24.0 (schema_v21.sql) no Supabase para usar guias, comunicados e mensagens da Área do Cliente.';
 const PRECISA_V20 = 'Rode o SQL da versão 1.23.5 (schema_v20.sql) no Supabase para usar a Área do Cliente.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
@@ -446,6 +447,11 @@ export class SupabaseStore {
   async cliExcluirItem(id) { const r = await this._rpcCli2('apura_cli_item_excluir', { aid: id }); const l = (r?.arquivos || []).filter(Boolean); if (l.length) await this.sb.storage.from('cliente').remove(l); }
   async cliResumo(esc) { return this._rpcCli2('apura_cli_resumo', { esc }); }
   async _rpcCli3(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V23 : msgSql(error)); return data; }
+  async _rpcCli5(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V25 : msgSql(error)); return data; }
+  async cliMarcaPix(esc, pix) { return this._rpcCli5('apura_cliente_marca_pix', { esc, p_pix: pix || '' }); }
+  async cliCert(emp) { return this._rpcCli5('apura_cli_cert', { emp }); }
+  async cliCertSalvar(emp, p) { return this._rpcCli5('apura_cli_cert_salvar', { emp, p }); }
+  async cliCopiar(de, para) { const { error } = await this.sb.storage.from('cliente').copy(de, para); if (error) throw new Error(erroAmigavel(error)); return para; }
   async cliItensEmp(emp) { return (await this._rpcCli3('apura_cli_itens_emp', { emp })) || []; }
   async cliEscVer(esc, tipos) { try { await this._rpcCli3('apura_cli_esc_ver', { esc, p_tipos: tipos }); } catch { /* antes do v23: sem aviso */ } }
   async cliAgenda(esc) { return (await this._rpcCli3('apura_cli_agenda', { esc })) || []; }
@@ -657,6 +663,10 @@ export class DemoStore {
     const id = 'ci-' + Math.random().toString(36).slice(2); this._ci().push({ id, ...base, status: 'aberto', criado_em: new Date().toISOString() }); return id;
   }
   async cliExcluirItem(id) { this.db.cliItens = this._ci().filter((i) => i.id !== id); }
+  async cliMarcaPix(esc, pix) { ((this.db.cliMarca ||= {})[esc] ||= { logo: '', paleta: 'azul' }).pix = pix; }
+  async cliCert(emp) { return (this.db.cliCert ||= {})[emp] || null; }
+  async cliCertSalvar(emp, p) { (this.db.cliCert ||= {})[emp] = p; }
+  async cliCopiar(de, para) { const f = this.db.cliArquivos?.[de]; if (f) this.db.cliArquivos[para] = f; return para; }
   async cliItensEmp(emp) { return this._ci().filter((i) => i.empresa_id === emp); }
   async cliEscVer() {}
   async cliAgenda(esc) { return (this.db.cliAgenda ||= []).filter((a) => a.escritorio_id === esc); }

@@ -55,6 +55,21 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
 export function atender({ S, it, depois }) {
   const d = it.dados || {};
   const ehCert = d.assunto === 'Certificado digital';
+  const cofreBox = h('div');
+  if (ehCert && it.status !== 'concluido' && S.store.cliCert) S.store.cliCert(it.empresa_id).then((c) => {
+    if (!c?.arquivo) { rc(cofreBox, h('div', { class: 'small muted' }, 'Nenhum certificado guardado para esta empresa. Anexe abaixo (e guarde no cofre, em Clientes › empresa, para a próxima vez).')); return; }
+    rc(cofreBox, h('div', { class: 'cli-cofre' }, icon('lock', 16), h('span', null, h('b', null, 'Certificado guardado no cofre'), h('small', { class: 'muted' }, `${c.arquivo_nome || 'certificado'}${c.validade ? ' · válido até ' + dmy(c.validade) : ''}`)),
+      h('button', { class: 'btn primary', id: 'cli-at-cofre', onclick: async (e) => {
+        const b = e.currentTarget; b.disabled = true; err.textContent = '';
+        try {
+          const para = caminhoCli(S.escritorio, it.empresa_id, c.arquivo_nome || 'certificado.pfx');
+          await S.store.cliCopiar(c.arquivo, para);
+          const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: '', venc: c.validade || '', valor: '', dados: { ...d, resposta: st.resposta.trim(), senhaCert: c.senha || '' }, arquivo: para, arquivo_nome: c.arquivo_nome || 'certificado.pfx', status: 'concluido' };
+          await S.store.cliSalvarItem(S.escritorio, p);
+          fechar(); depois?.(); if (st.notificar) avisoWhats(S, { ...p, valor: null }); else toast('Certificado enviado.');
+        } catch (er) { err.textContent = er.message; b.disabled = false; }
+      } }, 'Enviar o certificado guardado')));
+  }).catch(() => {});
   const st = { pdf: null, xml: null, outros: [], venc: it.venc || '', resposta: d.resposta || '', notificar: true, senhaCert: d.senhaCert || '' };
   const err = h('div', { class: 'small', style: { color: '#B42318', minHeight: '16px' }, id: 'cli-at-err' });
   const arqBt = (id, rot, aceita, k) => { const nome = h('span', { class: 'small' }, '—'); const fi = h('input', { type: 'file', id, accept: aceita, style: { display: 'none' }, onchange: (e) => { const f = e.target.files?.[0]; if (f) { st[k] = f; nome.textContent = f.name; } } }); return h('div', { class: 'cli-arq' }, h('label', { class: 'btn ghost sm', for: id }, rot), nome, fi); };
@@ -67,6 +82,7 @@ export function atender({ S, it, depois }) {
     if (concluir && it.tipo === 'certidao' && !st.pdf && !it.arquivo) { err.textContent = 'Anexe o PDF da certidão.'; return; }
     if (concluir && it.tipo === 'certidao' && !st.venc) { err.textContent = 'Informe a validade da certidão.'; return; }
     if (concluir && it.tipo === 'pedido' && !st.pdf && !st.resposta.trim() && !it.arquivo) { err.textContent = 'Escreva a resposta ou anexe um arquivo.'; return; }
+    if (concluir && ehCert && !st.venc) { err.textContent = 'Informe a validade do certificado.'; return; }
     if (concluir && ehCert && (!st.pdf && !it.arquivo)) { err.textContent = 'Anexe o arquivo do certificado (.pfx ou .p12). Se for A3, anexe o comprovante e escreva a orientação.'; return; }
     b.disabled = true;
     try {
@@ -76,7 +92,7 @@ export function atender({ S, it, depois }) {
       if (st.pdf) { arquivo = await up(st.pdf); arquivoNome = st.pdf.name; }
       if (st.xml) dados.xml = { a: await up(st.xml), n: st.xml.name };
       for (const f of st.outros) (dados.entregas ||= []).push({ a: await up(f), n: f.name });
-      const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: it.comp || '', venc: it.tipo === 'certidao' ? st.venc : it.venc || '', valor: it.valor ?? '', dados, arquivo, arquivo_nome: arquivoNome, status };
+      const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: it.comp || '', venc: it.tipo === 'certidao' || ehCert ? st.venc : it.venc || '', valor: it.valor ?? '', dados, arquivo, arquivo_nome: arquivoNome, status };
       await S.store.cliSalvarItem(S.escritorio, p);
       fechar(); depois?.();
       if (st.notificar && status !== it.status) avisoWhats(S, { ...p, valor: null }); else toast('Salvo.');
@@ -86,12 +102,14 @@ export function atender({ S, it, depois }) {
   const partes = [
     h('div', { class: 'cli-dcab' }, h('div', null, h('b', null, it.titulo), h('div', { class: 'small muted' }, `${it.razao ? nomeEmp(it) + ' · ' : ''}${it.cnpj ? fmtCNPJ(it.cnpj) + ' · ' : ''}pedido em ${dmy(it.criado_em)}`)), chipSit(it)),
     it.tipo === 'nota' ? h('div', { class: 'cli-dped' }, resumoNota(d)) : it.tipo === 'certidao' ? h('p', null, `Modelo: ${(CERTIDOES.find((c) => c.k === d.modelo) || {}).nome || it.titulo}`) : it.texto ? h('div', { class: 'cli-ptxt' }, it.texto) : null,
+    ehCert ? cofreBox : null,
     anexosCli,
     entregue.length ? h('div', { class: 'cli-anxs' }, h('small', { class: 'muted' }, 'Já entregue ao cliente'), ...entregue.map((f) => h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, f.a, f.n) }, '📄 ', f.n))) : null,
     h('div', { class: 'cli-resp2' }, h('b', null, concluido ? 'Atualizar a entrega' : 'Responder ao cliente'),
       it.tipo === 'nota' ? h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'PDF da nota (DANFE / DANFSe)'), arqBt('cli-at-pdf', 'Escolher PDF', 'application/pdf', 'pdf')), h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'XML da nota'), arqBt('cli-at-xml', 'Escolher XML', '.xml,application/xml,text/xml', 'xml')))
         : h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, it.tipo === 'certidao' ? 'PDF da certidão' : ehCert ? 'Arquivo do certificado (.pfx)' : 'Arquivo (opcional)'), arqBt('cli-at-pdf', 'Escolher arquivo', it.tipo === 'certidao' ? 'application/pdf' : '', 'pdf')),
           it.tipo === 'certidao' ? h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Validade'), h('input', { class: 'input', type: 'date', id: 'cli-at-venc', value: st.venc, oninput: (e) => { st.venc = e.target.value; } })) : null,
+          ehCert ? h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Validade do certificado'), h('input', { class: 'input', type: 'date', id: 'cli-at-validade', value: st.venc, oninput: (e) => { st.venc = e.target.value; } })) : null,
           ehCert ? h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Senha do certificado'), h('input', { class: 'input', type: 'password', id: 'cli-at-senha', autocomplete: 'new-password', value: st.senhaCert, oninput: (e) => { st.senhaCert = e.target.value; } }), h('small', { class: 'muted' }, 'Só o cliente desta empresa e a equipe do escritório veem.')) : null),
       h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Mensagem para o cliente (opcional)'), h('textarea', { class: 'input', rows: 2, id: 'cli-at-resp', oninput: (e) => { st.resposta = e.target.value; } }, st.resposta)),
       h('label', { class: 'cli-at cli-notif' }, h('input', { type: 'checkbox', id: 'cli-at-notif', checked: true, onchange: (e) => { st.notificar = e.target.checked; } }), h('span', null, icon('msg', 14), ' Notificar o cliente pelo WhatsApp'))),
@@ -169,6 +187,44 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
       h('div', { class: 'cli-agadd' }, selC, h('span', { class: 'small muted' }, 'dia'), inDia, h('button', { class: 'btn ghost sm', id: 'cli-ag-add', onclick: () => add({ ...nova, dia: Number(inDia.value) }) }, 'Incluir')));
   };
   pintaAg();
+  // honorário: dia de pagamento (entra na agenda do cliente todo mês)
+  const honBox = h('div');
+  const pintaHon = () => {
+    const x = ag.find((a) => a.chave === 'HONOR');
+    const dia = h('input', { class: 'input cli-ins', type: 'number', min: 1, max: 31, id: 'cli-hon-dia', value: x?.dia || '', placeholder: 'dia', style: { width: '80px' } });
+    rc(honBox, h('div', { class: 'cli-agadd' }, h('span', { class: 'small' }, 'Vence todo dia'), dia,
+      h('button', { class: 'btn ghost sm', id: 'cli-hon-ok', onclick: async () => { const d2 = Number(dia.value); if (!(d2 >= 1 && d2 <= 31)) { toast('Dia de 1 a 31.'); return; } try { await S.store.cliAgendaSalvar(S.escritorio, { empresa_id: e.id, chave: 'HONOR', titulo: 'Honorário mensal', dia: d2 }); try { await S.store.salvarEmpresa({ ...e, perfil_fiscal: { ...(e.perfil_fiscal || {}), honor_dia: d2 } }); e.perfil_fiscal = { ...(e.perfil_fiscal || {}), honor_dia: d2 }; } catch { /* */ } const l = await S.store.cliAgenda(S.escritorio).catch(() => null); if (l) { ag.length = 0; ag.push(...l.filter((a) => a.empresa_id === e.id)); } pintaHon(); pintaAg(); toast('Dia do honorário salvo: aparece na agenda do cliente e no aviso do app.'); } catch (er) { toast(er.message); } } }, 'Salvar'),
+      x ? h('button', { class: 'btn ghost sm', onclick: async () => { try { await S.store.cliAgendaExcluir(x.id); ag.splice(ag.indexOf(x), 1); try { const pf = { ...(e.perfil_fiscal || {}) }; delete pf.honor_dia; await S.store.salvarEmpresa({ ...e, perfil_fiscal: pf }); e.perfil_fiscal = pf; } catch { /* */ } pintaHon(); pintaAg(); } catch (er) { toast(er.message); } } }, 'Tirar') : null),
+      h('small', { class: 'muted' }, 'O cliente vê na agenda e recebe um aviso no app 3 dias antes. O valor vem do honorário lançado no mês.'));
+  };
+  pintaHon();
+  // cofre do certificado: guardado só para a equipe; sai para o cliente quando ele pedir (com um clique seu)
+  const certBox = h('div');
+  const pintaCert = async () => {
+    let c = null; try { c = await S.store.cliCert(e.id); } catch (er) { rc(certBox, h('small', { class: 'muted' }, er.message)); return; }
+    const st2 = { arq: null, senha: c?.senha || '', validade: c?.validade || '' };
+    const nome = h('span', { class: 'small' }, c?.arquivo_nome || 'Nenhum arquivo');
+    const fi = h('input', { type: 'file', id: 'cli-cofre-arq', accept: '.pfx,.p12,application/x-pkcs12', style: { display: 'none' }, onchange: (ev) => { const f = ev.target.files?.[0]; if (f) { st2.arq = f; nome.textContent = f.name; } } });
+    const hoje = hojeISO(); const em30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+    rc(certBox,
+      c?.validade ? h('div', { class: 'small ' + (c.validade < hoje ? 'err' : c.validade <= em30 ? 'warn' : 'ok') }, c.validade < hoje ? `Vencido em ${dmy(c.validade)}` : `Válido até ${dmy(c.validade)}`) : null,
+      h('div', { class: 'cli-arq' }, h('label', { class: 'btn ghost sm', for: 'cli-cofre-arq' }, c ? 'Trocar arquivo' : 'Escolher .pfx'), nome, fi),
+      h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Senha'), h('input', { class: 'input', type: 'password', id: 'cli-cofre-senha', autocomplete: 'new-password', value: st2.senha, oninput: (ev) => { st2.senha = ev.target.value; } })),
+        h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Validade'), h('input', { class: 'input', type: 'date', id: 'cli-cofre-validade', value: st2.validade, oninput: (ev) => { st2.validade = ev.target.value; } }))),
+      h('div', { class: 'cli-agadd' }, h('button', { class: 'btn primary sm', id: 'cli-cofre-ok', onclick: async (ev) => {
+        const b = ev.currentTarget; if (!c && !st2.arq) { toast('Escolha o arquivo do certificado.'); return; } if (!st2.validade) { toast('Informe a validade.'); return; }
+        b.disabled = true;
+        try {
+          let arquivo = c?.arquivo || ''; let arquivoNome = c?.arquivo_nome || '';
+          if (st2.arq) { arquivo = await S.store.cliUpload(caminhoCli(S.escritorio, 'cofre', st2.arq.name).replace(`${S.escritorio}/cofre/`, `${S.escritorio}/cofre/${e.id}/`), st2.arq); arquivoNome = st2.arq.name; }
+          await S.store.cliCertSalvar(e.id, { arquivo, arquivo_nome: arquivoNome, senha: st2.senha, validade: st2.validade });
+          try { await S.store.salvarEmpresa({ ...e, perfil_fiscal: { ...(e.perfil_fiscal || {}), cert_validade: st2.validade } }); e.perfil_fiscal = { ...(e.perfil_fiscal || {}), cert_validade: st2.validade }; } catch { /* só o calendário do escritório fica sem a data */ }
+          toast('Certificado guardado no cofre.'); pintaCert();
+        } catch (er) { toast(er.message); b.disabled = false; }
+      } }, 'Guardar no cofre'), c ? h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, c.arquivo, c.arquivo_nome) }, 'Baixar') : null),
+      h('small', { class: 'muted' }, 'O cliente vê só a validade (no app e na agenda). Quando ele pedir o certificado, você envia com um clique.'));
+  };
+  pintaCert();
   return h('div', null,
     cabecalho(nomeEmp(e), `CNPJ ${fmtCNPJ(e.cnpj)} · ${ac.length ? 'clientes: ' + ac.map((a) => a.nome).join(', ') : 'nenhum cliente com acesso ainda'}`, [
       h('button', { class: 'btn ghost', onclick: () => irEsc('cli_clientes') }, '← Clientes'),
@@ -179,6 +235,8 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
         grupo('Guias e honorários', guias, 'Nenhuma guia enviada ainda.', (g) => h('div', { class: 'cli-eli' + (g.novo ? ' cli-novo' : '') }, h('span', null, h('b', null, g.titulo), h('small', { class: 'muted' }, ` vence ${dmy(g.venc)} · ${brl(g.valor)}`)), h('span', { class: 'cli-elr' }, sitG(g), g.resposta_arquivo ? h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, g.resposta_arquivo, g.resposta_nome) }, 'Comprovante') : null, h('button', { class: 'btn ghost sm', onclick: () => formItem({ S, tipo: g.tipo, emps, item: { ...g, razao: e.razao }, depois: recarregar }) }, 'Alterar')))),
         grupo('Pedidos, notas e certidões', itens.filter((i) => ['pedido', 'nota', 'certidao'].includes(i.tipo)), 'Nenhum pedido.', (i) => h('div', { class: 'cli-eli' + (i.novo ? ' cli-novo' : '') }, h('span', null, h('b', null, i.titulo), ' ', chipSit(i)), h('span', { class: 'cli-elr' }, h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: { ...i, razao: e.razao, estabelecimento: e.estabelecimento, cnpj: e.cnpj }, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender'))))),
       h('div', null,
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Honorário'), honBox),
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Certificado digital (cofre)'), certBox),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Agenda de guias previstas'), agBox),
         grupo('Documentos', itens.filter((i) => ['recebido', 'arquivo', 'solicitacao', 'parcelamento'].includes(i.tipo)), 'Nenhum documento.', (i) => lin(i, `${TIPOS[i.tipo]?.um || ''} · ${dmy(i.criado_em)}`)))));
 }

@@ -67,11 +67,16 @@ export function textoAviso(c, it) {
 // prévia como no WhatsApp: *texto* em negrito
 export const comoWhats = (t) => String(t).split(/(\*[^*\n]+\*)/g).filter(Boolean).map((p) => (/^\*[^*]+\*$/.test(p) ? h('b', null, p.slice(1, -1)) : p));
 const alvoDe = (c, it) => c.acessos.filter((a) => a.ativo !== false && (it.tipo === 'comunicado' ? !it.destino?.length || it.destino.includes(a.id) : (a.empresas || []).includes(it.empresa_id)));
-export async function avisoWhats(S, it, ctx = null, esc = S.escritorio) {
+export function textoLembrete(c, it) {
+  const hoje = hojeISO(); const am = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  const quando = it.venc < hoje ? `venceu em ${dmy(it.venc)}` : it.venc === hoje ? 'vence hoje' : it.venc === am ? `vence amanhã (${dmy(it.venc)})` : `vence em ${dmy(it.venc)}`;
+  return `*${c.nomeApp}*\nLembrete: *${it.titulo}* ${quando}.${it.valor != null ? `\nValor: ${brl(it.valor)}` : ''}\n\nAcesse: ${semEsquema(c.url)}?abrir=pagar`;
+}
+export async function avisoWhats(S, it, ctx = null, esc = S.escritorio, lembrete = false) {
   const c = ctx || await contexto(S, esc);
   const alvo = alvoDe(c, it);
   const comNum = alvo.filter((a) => (a.whatsapp || '').length >= 10);
-  const txt = textoAviso(c, it);
+  const txt = lembrete ? textoLembrete(c, it) : textoAviso(c, it);
   abrirModal('Avisar no WhatsApp', [h('div', { class: 'cli-wz' },
     h('div', { class: 'cli-wzmsg' }, ...comoWhats(txt)),
     comNum.length ? h('div', { class: 'cli-wzl' }, ...comNum.map((a) => h('a', { class: 'btn primary cli-wzb', href: linkWhats(a.whatsapp, txt), target: '_blank', rel: 'noopener', id: 'wz-' + a.id }, icon('msg', 15), ` Enviar para ${a.nome}`)))
@@ -237,8 +242,9 @@ export function formItem({ S, tipo, emps, item = null, depois, pre = null, fixa 
   };
   for (const c of T.campos) {
     if (c === 'empresa') {
-      els.empresa = h('select', { class: 'input', id: 'cli-it-emp', disabled: !!fixa, onchange: (e) => { st.empresa_id = e.target.value; if (leitura) { leitura.emp = empresaDaGuia(leitura.g, emps, emps.find((x) => x.id === st.empresa_id) || null); pintaLeitura(); } } }, h('option', { value: '' }, 'Escolha a empresa'), ...emps.map((e) => h('option', { value: e.id, selected: st.empresa_id === e.id }, `${nomeEmp(e)} · ${fmtCNPJ(e.cnpj)}`)));
-      partes.push(campo('Empresa', els.empresa));
+      const travaEmp = !!fixa || !!(item && item.arquivo);
+      els.empresa = h('select', { class: 'input', id: 'cli-it-emp', disabled: travaEmp, title: item && item.arquivo ? 'Para mandar para outra empresa, exclua e envie de novo' : '', onchange: (e) => { st.empresa_id = e.target.value; if (leitura) { leitura.emp = empresaDaGuia(leitura.g, emps, emps.find((x) => x.id === st.empresa_id) || null); pintaLeitura(); } } }, h('option', { value: '' }, 'Escolha a empresa'), ...emps.map((e) => h('option', { value: e.id, selected: st.empresa_id === e.id }, `${nomeEmp(e)} · ${fmtCNPJ(e.cnpj)}`)));
+      partes.push(campo('Empresa', h('div', null, els.empresa, item && item.arquivo ? h('small', { class: 'muted' }, 'A empresa não muda depois do envio. Se foi para a empresa errada, exclua e envie de novo.') : null)));
     } else if (c === 'titulo') {
       const dl = T.sug ? h('datalist', { id: 'cli-sug-' + tipo }, ...T.sug.map((x) => h('option', { value: x }))) : null;
       partes.push(campo(tipo === 'comunicado' ? 'Título' : tipo === 'parcelamento' ? 'Descrição (órgão e número)' : 'Nome', h('div', null, inp('titulo', { id: 'cli-it-titulo', list: dl ? 'cli-sug-' + tipo : null, maxlength: 160, placeholder: T.sug ? 'Escolha ou escreva' : '' }), dl)));
@@ -289,7 +295,7 @@ export function formItem({ S, tipo, emps, item = null, depois, pre = null, fixa 
     try {
       const antigo = item?.arquivo || '';
       if (novoArq) { st.arquivo = await S.store.cliUpload(caminhoCli(esc, tipo === 'comunicado' ? null : st.empresa_id, novoArq.name), novoArq); st.arquivo_nome = novoArq.name; }
-      const dados = { ...st.dados }; delete dados.esperado; if (esperado) dados.apurado = esperado.valor;
+      const dados = { ...st.dados }; delete dados.esperado; if (esperado) dados.apurado = esperado.valor; if (tipo === 'honorario') dados.chave = 'HONOR';
       const p = { id: item?.id || null, tipo, empresa_id: st.empresa_id || null, titulo: st.titulo, texto: st.texto || '', comp: st.comp || '', venc: st.venc || '', valor: st.valor === '' || st.valor == null ? '' : String(st.valor), dados, arquivo: st.arquivo || '', arquivo_nome: st.arquivo_nome || '', destino: tipo === 'comunicado' ? st.destino : null };
       if (tipo === 'certidao' && !item) p.status = 'concluido';
       if (item && st.status && st.status !== item.status) p.status = st.status;
@@ -408,7 +414,7 @@ async function repetirHonorarios({ S, comp, depois }) {
   if (!faltam.length) { toast(velhos.length ? 'Os honorários desta competência já estão lançados.' : `Nenhum honorário em ${compTxt(ant)} para repetir.`); return; }
   const mais1 = (d) => { if (!d) return ''; const [y, mm, dd] = d.split('-').map(Number); const n = new Date(Date.UTC(y, mm, 1)); const ult = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 0)).getUTCDate(); return `${n.getUTCFullYear()}-${String(n.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(dd, ult)).padStart(2, '0')}`; };
   if (!(await confirmar({ titulo: `Lançar ${faltam.length} honorário${faltam.length > 1 ? 's' : ''}?`, texto: `Copia os honorários de ${compTxt(ant)} para ${compTxt(comp)}, com o mesmo valor e o vencimento um mês depois. O boleto não é copiado.`, ok: 'Lançar' }))) return;
-  for (const v of faltam) await S.store.cliSalvarItem(S.escritorio, { tipo: 'honorario', empresa_id: v.empresa_id, titulo: v.titulo, texto: '', comp, venc: mais1(v.venc), valor: String(v.valor ?? ''), dados: {}, arquivo: '', arquivo_nome: '' });
+  for (const v of faltam) await S.store.cliSalvarItem(S.escritorio, { tipo: 'honorario', empresa_id: v.empresa_id, titulo: v.titulo, texto: '', comp, venc: mais1(v.venc), valor: String(v.valor ?? ''), dados: { chave: 'HONOR' }, arquivo: '', arquivo_nome: '' });
   toast(`${faltam.length} honorário${faltam.length > 1 ? 's' : ''} lançado${faltam.length > 1 ? 's' : ''}.`); depois?.();
 }
 
@@ -473,4 +479,16 @@ export async function pendenciasCli(S, irEsc) {
     caixa(r.vencendo + r.vencidas, 'Vencendo ou vencidas', 'em aberto, até 3 dias', 'cli_guias', r.vencidas ? 'err' : 'warn'),
     caixa(r.respondidas, 'Respostas recebidas', `${r.solicitacoes} pedido${r.solicitacoes === 1 ? '' : 's'} aguardando`, 'cli_solic', 'ok'),
     caixa(r.mensagens, 'Mensagens novas', 'dos clientes', 'cli_msgs', 'ok'));
+}
+
+// ------------------------------------------------------------------ cobrar hoje: em aberto, vencendo em até 2 dias (ou vencidas)
+export async function cobrarHoje(S) {
+  const hoje = hojeISO(); const lim = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+  let l = [];
+  try { l = (await Promise.all(['guia', 'honorario'].map((t) => S.store.cliItens(S.escritorio, t, null)))).flat(); } catch { return null; }
+  l = l.filter((i) => i.status === 'aberto' && i.venc && i.venc <= lim && i.venc >= new Date(Date.now() - 15 * 864e5).toISOString().slice(0, 10)).sort((a, b) => String(a.venc).localeCompare(String(b.venc)));
+  if (!l.length) return h('p', { class: 'small muted' }, 'Nada vencendo nos próximos 2 dias. Tudo em dia.');
+  return h('div', { class: 'cli-cobrar' }, ...l.map((i) => h('div', { class: 'cli-cob' + (!i.visto_em ? ' nv' : '') },
+    h('span', null, h('b', null, i.titulo), h('small', { class: 'muted' }, `${i.razao ? nomeEmp(i) + ' · ' : ''}${brl(i.valor)} · ${i.venc < hoje ? 'venceu' : i.venc === hoje ? 'vence hoje' : 'vence'} ${dmy(i.venc)}${!i.visto_em ? ' · o cliente ainda não abriu' : ''}`)),
+    h('button', { class: 'btn ghost sm', onclick: () => avisoWhats(S, i, null, S.escritorio, true) }, icon('msg', 14), ' Lembrar'))));
 }

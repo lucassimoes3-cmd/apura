@@ -58,18 +58,29 @@ export function montarAgenda(D, hoje = hojeISO()) {
   for (const M of out) {
     for (const p of D.agenda || []) {
       const dia = `${M.iso}-${String(Math.min(p.dia, ultimoDia(M.a, M.m))).padStart(2, '0')}`;
-      const g = guias.find((x) => !usadas.has(x.id) && x.dados?.chave === p.chave && String(x.venc || '').slice(0, 7) === M.iso);
+      const g = guias.find((x) => !usadas.has(x.id) && (x.dados?.chave === p.chave || (p.chave === 'HONOR' && x.tipo === 'honorario')) && String(x.venc || '').slice(0, 7) === M.iso);
       if (g) { usadas.add(g.id); M.itens.push({ data: g.venc, titulo: g.titulo, valor: g.valor, sit: g.status === 'pago' ? ['Paga', 'ok'] : g.venc < hoje ? ['Vencida', 'venc'] : ['Em aberto', 'ab'], guia: g }); }
-      else M.itens.push({ data: dia, titulo: p.titulo, valor: null, sit: ['Aguardando envio', 'esp'], prevista: true });
+      else M.itens.push({ data: dia, titulo: p.titulo, valor: null, sit: p.chave === 'HONOR' ? ['A lançar', 'esp'] : ['Aguardando envio', 'esp'], prevista: true, honor: p.chave === 'HONOR' });
     }
     for (const g of guias) if (!usadas.has(g.id) && String(g.venc || '').slice(0, 7) === M.iso) { usadas.add(g.id); M.itens.push({ data: g.venc, titulo: g.titulo, valor: g.valor, sit: g.status === 'pago' ? ['Paga', 'ok'] : g.venc < hoje ? ['Vencida', 'venc'] : ['Em aberto', 'ab'], guia: g }); }
     for (const p of D.parcelamentos || []) if (String(p.venc || '').slice(0, 7) === M.iso) M.itens.push({ data: p.venc, titulo: p.titulo, valor: p.valor, sit: ['Parcela', 'ab'] });
     const E = D.empresa || {};
     for (const f of feriadosDoAno(M.a, E.uf || '', E.cidade || '')) if (f.data.slice(0, 7) === M.iso) M.itens.push({ data: f.data, titulo: f.nome, sit: [f.tipo === 'facultativo' ? 'Ponto facultativo' : `Feriado ${f.tipo}`, 'fer'], feriado: true });
+    const cv = D.certificado?.validade;
+    if (cv) {
+      const ren = new Date(cv + 'T12:00:00'); ren.setDate(ren.getDate() - 30); const ri = ren.toISOString().slice(0, 10);
+      if (cv.slice(0, 7) === M.iso) M.itens.push({ data: cv, titulo: 'Certificado digital vence', sit: ['Certificado', 'venc'], obs: 'Peça a renovação ao escritório' });
+      if (ri.slice(0, 7) === M.iso) M.itens.push({ data: ri, titulo: 'Renovar certificado digital', sit: ['Faltam 30 dias', 'ab'], obs: 'Toque em Certificado digital para pedir a renovação' });
+    }
     const al = E.alvara; if (al?.mes && al?.dia && Number(al.mes) === M.m) M.itens.push({ data: `${M.iso}-${String(Math.min(Number(al.dia), ultimoDia(M.a, M.m))).padStart(2, '0')}`, titulo: `Alvará · ${al.nome || 'taxa de funcionamento'}`, sit: ['Prazo anual', 'ab'], obs: al.obs || '' });
     M.itens.sort((x, y) => String(x.data).localeCompare(String(y.data)));
   }
   return out;
+}
+// vencimentos de hoje até 2 dias (para o número no atalho "Agenda")
+export function proximos2dias(D) {
+  const hoje = hojeISO(); const lim = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+  return montarAgenda(D).flatMap((M) => M.itens).filter((x) => !x.feriado && x.sit[1] !== 'ok' && x.data >= hoje && x.data <= lim).length;
 }
 export function telaAgenda(ctx) {
   const { D, abrirGuia } = ctx;
@@ -81,7 +92,7 @@ export function telaAgenda(ctx) {
     ...ms.map((M) => h('div', null, h('div', { class: 'ca-sec' }, M.nome),
       M.itens.length ? h('div', { class: 'ca-card ca-agl' }, ...M.itens.map((x) => h('button', { type: 'button', class: 'ca-agi' + (x.feriado ? ' fer' : '') + (x.data < hoje && x.sit[1] !== 'ok' ? ' passou' : ''), onclick: () => (x.guia && abrirGuia ? abrirGuia(x.guia) : null) },
         h('span', { class: 'ca-agd' }, h('b', null, String(x.data).slice(8, 10)), h('small', null, MESES[Number(String(x.data).slice(5, 7)) - 1].slice(0, 3))),
-        h('span', { class: 'ca-agt' }, h('b', null, x.titulo), x.prevista ? h('small', { class: 'ca-mut' }, 'O escritório ainda vai enviar esta guia') : x.valor != null ? h('small', { class: 'ca-mut' }, brl(x.valor)) : x.obs ? h('small', { class: 'ca-mut' }, x.obs) : null),
+        h('span', { class: 'ca-agt' }, h('b', null, x.titulo), x.prevista ? h('small', { class: 'ca-mut' }, x.honor ? 'Vencimento do honorário' : 'O escritório ainda vai enviar esta guia') : x.valor != null ? h('small', { class: 'ca-mut' }, brl(x.valor)) : x.obs ? h('small', { class: 'ca-mut' }, x.obs) : null),
         pill(x.sit))))
         : h('div', { class: 'ca-card ca-mut' }, 'Nenhum vencimento neste mês.'))));
 }
@@ -162,12 +173,14 @@ export function formCertificado(ctx) {
   const { api, recarregar, fechar } = ctx;
   const st = { modelo: 'A1 (arquivo)', titular: 'Da empresa (e-CNPJ)', obs: '' };
   const err = h('small', { class: 'ca-err' });
+  const cv = ctx.D?.certificado?.validade; const hoje = hojeISO(); const em30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
   return h('div', { class: 'ca-form' },
+    cv ? h('div', { class: 'ca-card ca-certv' }, h('small', { class: 'ca-mut' }, 'Seu certificado digital'), h('div', { class: 'ca-gl' }, h('b', null, cv < hoje ? `Venceu em ${dmy(cv)}` : `Válido até ${dmy(cv)}`), h('span', { class: 'ca-pill ' + (cv < hoje ? 'venc' : cv <= em30 ? 'ab' : 'ok') }, cv < hoje ? 'Vencido' : cv <= em30 ? 'Renovar' : 'Em dia'))) : null,
     h('div', { class: 'ca-aviso' }, icon('cert', 16), h('span', null, 'O escritório providencia o certificado e envia o arquivo e a senha aqui no app, só para você.')),
     campo('Tipo', 'A1 é um arquivo instalado no computador (vale 1 ano). A3 fica num cartão ou token (vale até 3 anos).', sel(st, 'modelo', ['A1 (arquivo)', 'A3 (cartão ou token)', 'Não sei'], { id: 'ca-cd-modelo' })),
     campo('Para quem', 'e-CNPJ é o certificado da empresa. e-CPF é o certificado de uma pessoa (sócio).', sel(st, 'titular', ['Da empresa (e-CNPJ)', 'De um sócio (e-CPF)'], { id: 'ca-cd-titular' })),
     campo('Observação', 'Ex.: o certificado atual vence em março; prefiro atendimento por vídeo.', h('textarea', { class: 'ca-ta', rows: 2, id: 'ca-cd-obs', oninput: (e) => { st.obs = e.target.value; } })),
-    err, h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-cd-ok', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await api.pedir({ tipo: 'pedido', titulo: 'Certificado digital', texto: [st.modelo, st.titular, st.obs.trim()].filter(Boolean).join(' · '), dados: { assunto: 'Certificado digital', certificado: { modelo: st.modelo, titular: st.titular } } }, []); toast('Pedido de certificado enviado ao escritório.'); fechar?.(); recarregar?.(); } catch (er) { err.textContent = er.message; b.disabled = false; } } }, 'Solicitar certificado'));
+    err, h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-cd-ok', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await api.pedir({ tipo: 'pedido', titulo: 'Certificado digital', texto: [st.modelo, st.titular, st.obs.trim()].filter(Boolean).join(' · '), dados: { assunto: 'Certificado digital', certificado: { modelo: st.modelo, titular: st.titular } } }, []); toast('Pedido de certificado enviado ao escritório.'); fechar?.(); recarregar?.(); } catch (er) { err.textContent = er.message; b.disabled = false; } } }, (cv && cv <= em30) ? 'Pedir renovação' : 'Solicitar certificado'));
 }
 
 // ------------------------------------------------------------------ solicitação de emissão de nota
@@ -349,10 +362,11 @@ export function telaComunicados(ctx) {
 export function telaHonorarios(ctx) {
   const { D, cartao } = ctx;
   const l = (D.pagar || []).filter((g) => g.tipo === 'honorario');
-  if (!l.length) return h('div', { class: 'ca-vazio' }, icon('pagar', 22), h('p', null, 'Nenhum honorário lançado ainda.'));
+  const pixTopo = D.pix ? h('div', { class: 'ca-card ca-pixc' }, h('small', { class: 'ca-mut' }, 'Pix do escritório'), h('div', { class: 'ca-gl' }, h('b', { class: 'ca-pixk' }, D.pix), h('button', { type: 'button', class: 'ca-bt pri', onclick: async () => { try { await navigator.clipboard.writeText(D.pix); toast('Chave Pix copiada. Cole no app do banco.'); } catch { toast(D.pix); } } }, 'Copiar Pix'))) : null;
+  if (!l.length) return h('div', null, pixTopo, h('div', { class: 'ca-vazio' }, icon('pagar', 22), h('p', null, 'Nenhum honorário lançado ainda.')));
   const porAno = {};
   for (const g of l) (porAno[String(g.comp || g.venc || '').slice(0, 4) || '—'] ||= []).push(g);
-  return h('div', null, ...Object.keys(porAno).sort().reverse().map((a) => {
+  return h('div', null, pixTopo, ...Object.keys(porAno).sort().reverse().map((a) => {
     const gs = porAno[a].sort((x, y) => String(y.comp || y.venc).localeCompare(String(x.comp || x.venc)));
     const pago = gs.filter((g) => g.status === 'pago').reduce((t, g) => t + (Number(g.valor) || 0), 0);
     return h('div', null, h('div', { class: 'ca-gl ca-sec' }, h('span', null, a), h('span', null, `pago ${brl(pago)}`)), ...gs.map(cartao));
