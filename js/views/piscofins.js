@@ -1,5 +1,6 @@
 // apura. — PIS e COFINS · Apuração (não cumulativo): matriz (com as indústrias), filiais e consolidação, no layout da planilha.
 // A planilha manda: o apura. refaz a conta, segue a planilha onde ela usou outra fórmula e mostra a diferença.
+import { enviarGuiaModulo } from './clienteItens.js';
 import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerZip, textoDoPdf } from '../fiscal/leitura.js';
 import { lerFatura, linhasDasPaginas, conferirEnergia, energiaParaPlanilha } from '../fiscal/energia.js';
@@ -80,7 +81,7 @@ export async function viewPisCofins({ S, cabecalho }) {
     if (!guias?.length) return null;
     const per = comp ? comp.split('-').reverse().join('/') : '';
     return h('div', { class: 'card cxguias' }, h('b', null, 'Guias a pagar (DARF)'),
-      ...guias.map((g) => h('div', { class: 'cxg' }, h('div', { class: 'cxgc' }, h('span', { class: 'cod' }, g.receita + '-01'), h('div', null, h('b', null, g.nome), h('small', null, `Código ${g.receita}-01 · PA ${per} · vence ${dataBR(g.venc)}`))), h('div', { class: 'cxgv' }, h('b', { class: 'num' }, brl(g.valor)), h('button', { class: 'lnk', type: 'button', onclick: () => { try { navigator.clipboard.writeText(g.valor.toFixed(2).replace('.', ',')); toast('Copiado'); } catch { /* */ } } }, 'copiar valor')))),
+      ...guias.map((g) => h('div', { class: 'cxg' }, h('div', { class: 'cxgc' }, h('span', { class: 'cod' }, g.receita + '-01'), h('div', null, h('b', null, g.nome), h('small', null, `Código ${g.receita}-01 · PA ${per} · vence ${dataBR(g.venc)}`))), h('div', { class: 'cxgv' }, h('b', { class: 'num' }, brl(g.valor)), h('button', { class: 'lnk', type: 'button', onclick: () => { try { navigator.clipboard.writeText(g.valor.toFixed(2).replace('.', ',')); toast('Copiado'); } catch { /* */ } } }, 'copiar valor'), h('button', { class: 'lnk', type: 'button', onclick: () => enviarGuiaModulo(S, { empresa: emp, titulo: `DARF ${g.receita}-01 · ${g.nome}`, comp, venc: g.venc, valor: g.valor, codigos: [g.receita] }) }, 'enviar ao cliente')))),
       h('ol', { class: 'cxpassos' }, h('li', null, 'No MIT (DCTFWeb), informe o PIS/Pasep não cumulativo (6912-01) e a COFINS não cumulativa (5856-01) do período.'), h('li', null, 'Transmita a DCTFWeb do mês.'), h('li', null, `Emita o DARF pela própria DCTFWeb e pague até ${dataBR(guias[0].venc)}.`)));
   }
   function cartaoConsolidacao(c) {

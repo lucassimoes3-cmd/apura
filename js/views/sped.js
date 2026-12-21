@@ -92,6 +92,14 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       garantidoDisponivel: Math.round(garantidosDoMes().reduce((t, g) => t + (g.credito || 0), 0) * 100), garantidoRecusado: F.resp.garantido === false };
   }
 
+  // saída com CFOP de produção própria (5101/6101) em empresa que não está marcada como indústria
+  function avisoIndustria() {
+    if (!F.sp || (emp.tipos || []).includes('industria')) return null;
+    const cf = new Set();
+    for (const dd of F.sp.docs || []) { if (dd.r[2] !== '1') continue; for (const i of dd.c190 || []) { const c = String(F.sp.L[i]?.[3] || ''); if (/^[56]10[15]$/.test(c)) cf.add(c); } }
+    if (!cf.size) return null;
+    return h('div', { class: 'msg warn slim', id: 'sp-aviso-ind' }, h('b', null, 'Atenção: '), `a empresa emitiu notas com CFOP ${[...cf].sort().join(', ')} (venda de produção própria), mas não está marcada como Indústria no cadastro. Indústria muda o ICMS, o Fronteira, os prazos e os créditos. Confira o cadastro.`);
+  }
   function tela() {
     const cab = h('div', { class: 'head' }, h('div', null, h('h1', null, 'SPED Fiscal · ' + compLonga(S.comp)),
       h('div', { class: 'sub' }, 'Ajuste das entradas da EFD ICMS/IPI. Saídas e demais registros não são alterados.')),
@@ -102,7 +110,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
         h('span', { class: 'n' }, F.passo > i + 1 ? '✓' : String(i + 1)), t)),
       F.sp ? h('button', { class: 'btn ghost sm recomecar', id: 'sp-recomecar', title: 'Descartar o arquivo importado e começar de novo', onclick: recomecar }, '↺ Recomeçar') : null);
     const corpo = [passo1, passo2, passo3, passo4][F.passo - 1]();
-    return [cab, aviso, transfAviso(), passos, corpo];
+    return [cab, aviso, avisoIndustria(), transfAviso(), passos, corpo];
   }
   // descarta o SPED importado e as escolhas desta tela; o que foi aprendido de classificação continua guardado
   async function recomecar() {
@@ -463,6 +471,26 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
   async function abrirReg(reg, { continuar } = {}) {
     const comp = String(reg.competencia).slice(0, 7);
     if (reg.status === 'concluida' && !continuar) {
+      // competência concluída antes do detalhe por classificação: refaz o detalhe a partir do TXT guardado e das classificações salvas
+      if (reg.resultado?.demo?.grafico && !reg.resultado.demo.grafico.detalhes) {
+        try {
+          const bytes = await store.lerArquivo(emp.id, 'sped', comp);
+          if (bytes) {
+            const est = reg.dados?.estado || {};
+            Object.assign(F, { sp: lerSpedEfd(bytesParaTexto(bytes)), cls: {}, periodo: new Set(est.periodo || []), resp: est.resp || {}, res: null });
+            F.diag = diagnostico(F.sp);
+            for (const [kk, c] of Object.entries(est.cls || {})) F.cls[kk] = { tipo: c.tipo, ok: !!c.ok, por: c.por || 'salvo' };
+            sugerir();
+            const g = demoSped().grafico;
+            F.sp = null; F.cls = {};
+            if (g?.detalhes && Object.keys(g.detalhes).length) {
+              const resultado = { ...reg.resultado, demo: { ...reg.resultado.demo, grafico: { ...reg.resultado.demo.grafico, detalhes: g.detalhes } } };
+              reg = { ...reg, resultado };
+              store.salvarApuracao({ id: reg.id, resultado }).catch(() => {});
+            }
+          }
+        } catch { F.sp = null; /* sem o TXT: fica o demonstrativo sem o detalhe */ }
+      }
       raiz.replaceChildren(demonstrativo({ emp, comp, modulo: 'SPED Fiscal', reg, voltar: entrada, continuar: () => abrirReg(reg, { continuar: true }), excluir: () => excluirCompetencia({ S, emp, comp, chave: 'sped', nome: 'SPED Fiscal', depois: entrada }),
         arquivos: [['TXT original', async () => { const b = await store.lerArquivo(emp.id, 'sped', comp); if (b) baixar(new Blob([b]), reg.dados?.arquivo || 'sped.txt'); else toast('O arquivo desta competência não está mais disponível (são mantidas as 3 últimas).'); }]] }));
       return;

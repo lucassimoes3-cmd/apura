@@ -5,6 +5,7 @@ import { abrirModal } from './fronteira.js';
 import { aPagarGuia } from '../painel.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { csrfDe, normalizarRetencoes, resumoGuias } from '../fiscal/nfse.js';
+import { enviarGuiaModulo } from './clienteItens.js';
 
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const FEDERAIS = ['1708', '5952', '1162'];
@@ -132,7 +133,7 @@ export function blocoImpostos({ S, D, abrirEmpresa }) {
   async function detalhe(g, e, c) {
     const x = vals.get(e.id)?.[c];
     if (!x) return;
-    if (!x.fontes.includes('nfse')) { abrirModal(`${nomeRec(c, x.desc)} · ${estab(e)}`, [h('p', null, `${fmtMoeda(x.valor)} — vem ${x.fontes.includes('sped') ? 'da apuração do SPED Fiscal' : 'das guias do Fronteira'} de ${compLonga(comp)}.`), h('button', { class: 'btn ghost sm', onclick: () => abrirEmpresa(e.id) }, 'Abrir a empresa')]); return; }
+    if (!x.fontes.includes('nfse')) { abrirModal(`${nomeRec(c, x.desc)} · ${estab(e)}`, [h('p', null, `${fmtMoeda(x.valor)} — vem ${x.fontes.includes('sped') ? 'da apuração do SPED Fiscal' : 'das guias do Fronteira'} de ${compLonga(comp)}.`), h('button', { class: 'btn ghost sm', onclick: () => abrirEmpresa(e.id) }, 'Abrir a empresa')], [['Enviar ao cliente', () => paraCliente(g, e, c, x), 'primary']]); return; }
     const regs = await S.store.faturas(e.id, comp + '-01').catch(() => []);
     const notas = (regs.find((a) => a.dados?.modulo === 'nfse')?.dados?.notas || []).map(normalizarRetencoes).filter((n) => n.tipo === 'tomada');
     const val = (n) => (c === '1708' ? n.irrf : c === '5952' ? csrfDe(n) : c === '1162' ? n.inss : c === 'ISS' ? (n.issRetido ? n.vISS : 0) : 0) || 0;
@@ -144,7 +145,15 @@ export function blocoImpostos({ S, D, abrirEmpresa }) {
         h('thead', null, h('tr', null, h('th', null, 'Nota'), h('th', null, 'Prestador'), h('th', { class: 'r' }, 'Serviço'), h('th', { class: 'r' }, 'Retido'))),
         h('tbody', null, ...l.map((n) => h('tr', null, h('td', { class: 'num' }, n.numero || '—'), h('td', null, h('b', null, n.prest?.nome || '—'), h('div', { class: 'small muted' }, n.prest?.cnpj ? fmtCNPJ(n.prest.cnpj) : '')), h('td', { class: 'r num' }, fmtMoeda(n.vServ || 0)), h('td', { class: 'r num' }, fmtMoeda(val(n)))))),
         h('tfoot', null, h('tr', null, h('td', { colspan: 3 }, h('b', null, `${l.length} nota(s)`)), h('td', { class: 'r num' }, h('b', null, fmtMoeda(soma))))))),
-    ], [['Abrir a NFS-e', () => { S.comp = comp; abrirEmpresa(e.id, 'nfse'); }]], true);
+    ], [['Abrir a NFS-e', () => { S.comp = comp; abrirEmpresa(e.id, 'nfse'); }], ['Enviar ao cliente', () => paraCliente(g, e, c, x), 'primary']], true);
+  }
+  // guia do módulo → Área do Cliente: retenções federais saem num DARF só, pela matriz (total do grupo)
+  function paraCliente(g, e, c, x) {
+    const fed = FEDERAIS.includes(c);
+    const emp = fed ? g.cab : e;
+    const valor = fed ? totG(g, c) : x.valor;
+    const titulo = c === 'ISS' ? `ISS${e.cidade ? ' · ' + e.cidade : ''}` : fed ? `DARF ${c} · ${nomeRec(c)}` : /^\d{4}$/.test(c) && ['6912', '5856', '8109', '2172'].includes(c) ? `DARF ${c}-01 · ${nomeRec(c)}` : `ICMS ${c} · ${nomeRec(c, x.desc)}`.replace(/ICMS (\d+) · ICMS \1/, 'ICMS $1');
+    enviarGuiaModulo(S, { empresa: emp, titulo, comp, venc: x.venc || '', valor, codigos: /^\d{4}$/.test(c) ? [c] : [] });
   }
   function conferirDctf() {
     if (!grupos.length) { toast('Nenhum imposto apurado no mês para conferir.'); return; }

@@ -1,11 +1,12 @@
 // apura. — formulário de cadastro/edição da empresa
 import { SEGMENTOS, segmento, perguntasDe, PRAZOS, regimeDe } from '../fiscal/biblioteca.js';
+import { alvaraConhecido } from '../feriados.js';
 import { h, soDigitos, fmtCNPJ, cnpjValido, toast, confirmar } from '../ui.js';
 import { textoDoPdf } from '../fiscal/leitura.js';
 import { lerCartaoCnpj } from '../fiscal/documentos.js';
 
 const TIPOS = [['industria', 'Indústria'], ['comercio', 'Comércio'], ['servicos', 'Serviços']];
-const REGIMES = ['Lucro Real', 'Lucro Presumido', 'Simples Nacional', 'Outro'];
+const REGIMES = ['Lucro Real', 'Lucro Presumido', 'Simples Nacional', 'MEI', 'Outro'];
 const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
 
 export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, regimes, abrirRegime, escritorios = [], escritorioPadrao = null, depto = 'fiscal', empresas = [] }) {
@@ -33,7 +34,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
   const estIn = inp('estabelecimento', 'Ex.: Matriz, Filial 02');
   const cnaeIn = inp('cnae', '0000-0/00', { maxlength: 9, oninput: (ev) => { const d = soDigitos(ev.target.value).slice(0, 7); e.cnae = d.length > 5 ? `${d.slice(0, 4)}-${d.slice(4, 5)}/${d.slice(5)}` : d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d; ev.target.value = e.cnae; } });
   const ufSel = h('select', { class: 'input', onchange: (ev) => { e.uf = ev.target.value; } }, UFS.map((u) => h('option', { value: u, selected: u === e.uf }, u)));
-  const regSel = h('select', { class: 'input', onchange: (ev) => { e.regime = ev.target.value; } }, REGIMES.map((r) => h('option', { value: r, selected: r === e.regime }, r)));
+  const regSel = h('select', { class: 'input', id: 'emp-regime', onchange: (ev) => { e.regime = ev.target.value; refazSeg?.(); } }, REGIMES.map((r) => h('option', { value: r, selected: r === e.regime }, r)));
 
   const tiposBox = h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } });
   const desenhaTipos = () => {
@@ -82,6 +83,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
       desenhaEstab();
       if (c.cnae) { e.cnae = c.cnae; cnaeIn.value = c.cnae; }
       if (c.uf) { e.uf = c.uf; ufSel.value = c.uf; }
+      if (c.municipio) { e.perfil_fiscal.cidade = c.municipio; cidadeIn.value = c.municipio; desenhaAlvara(); }
       if (c.tipos.length && !e.tipos.length) { e.tipos = c.tipos; desenhaTipos(); }
       if (c.atividade && !e.sobre) { e.sobre = c.atividade; sobreTa.value = c.atividade; }
       cartaoMsg.className = 'msg ok slim'; cartaoMsg.textContent = `Cartão CNPJ lido${c.situacao ? ' · situação ' + c.situacao : ''}. Confira os campos e informe a inscrição estadual e o regime.`;
@@ -257,7 +259,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
       : h('select', { class: 'input', onchange: (ev) => { pf.respostas[q.id] = ev.target.value; } }, h('option', { value: '' }, 'Não informado'), ...q.opcoes.map(([v, t]) => h('option', { value: v, selected: pf.respostas[q.id] === v }, t)));
     const reg = regimeDe(e); const offs = new Set(pf.obrig_off || []);
     const tp = e.tipos || [];
-    const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && !(p2.centralizada && pf.estab === 'filial') && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')));
+    const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && !(p2.centralizada && pf.estab === 'filial') && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')) && !(p2.mercadoria && tp.length && tp.every((t) => t === 'servicos')) && !(p2.id === 'iss' && pf.sua));
     segBox.replaceChildren(...[
       h('div', { class: 'grid3' }, campo('Segmento', h('select', { class: 'input', id: 'emp-segmento', onchange: (ev) => { pf.segmento = ev.target.value; desenhaSegmento(); } }, h('option', { value: '' }, 'Escolha o segmento'),
         ...['Comércio', 'Indústria', 'Construção'].map((g) => { const og = document.createElement('optgroup'); og.label = g; SEGMENTOS.filter((x) => x.grupo === g).forEach((x) => og.append(h('option', { value: x.id, selected: pf.segmento === x.id }, x.nome))); return og; }))),
@@ -267,7 +269,22 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
         h('div', { class: 'chips' }, ...obrig.map((o) => h('button', { type: 'button', class: 'chip' + (offs.has(o.id) ? ' off' : ' on'), title: o.base, onclick: () => { if (offs.has(o.id)) offs.delete(o.id); else offs.add(o.id); pf.obrig_off = [...offs]; desenhaSegmento(); } }, (offs.has(o.id) ? '' : '✓ ') + o.nome))))].filter(Boolean));
   };
   desenhaSegmento(); refazSeg = desenhaSegmento;
-  if (!pf.pis_cofins) pf.pis_cofins = /simples/i.test(e.regime) ? 'simples' : /real/i.test(e.regime) ? 'nao_cumulativo' : 'cumulativo';
+  if (!pf.pis_cofins) pf.pis_cofins = /simples|\bmei\b/i.test(e.regime) ? 'simples' : /real/i.test(e.regime) ? 'nao_cumulativo' : 'cumulativo';
+  // município (feriados e alvará) e alvará / taxa de funcionamento anual
+  e.perfil_fiscal ||= {};
+  const cidadeIn = h('input', { class: 'input', id: 'emp-cidade', value: e.perfil_fiscal.cidade || '', placeholder: 'Ex.: João Pessoa', oninput: (ev) => { e.perfil_fiscal.cidade = ev.target.value; desenhaAlvara(); } });
+  const alvBox = h('div', { class: 'alvbox' });
+  function desenhaAlvara() {
+    const a = e.perfil_fiscal.alvara || {}; const sug = alvaraConhecido(e.uf, e.perfil_fiscal.cidade);
+    const set = (k, v) => { e.perfil_fiscal.alvara = { ...(e.perfil_fiscal.alvara || {}), [k]: v }; };
+    alvBox.replaceChildren(h('div', { class: 'grid4' },
+      campo('Alvará · taxa anual (nome)', h('input', { class: 'input', id: 'emp-alv-nome', value: a.nome || '', placeholder: 'Ex.: TFF, TLL, alvará de funcionamento', oninput: (ev) => set('nome', ev.target.value) }), true),
+      campo('Vence no dia', h('input', { class: 'input', id: 'emp-alv-dia', type: 'number', min: 1, max: 31, value: a.dia || '', oninput: (ev) => set('dia', Number(ev.target.value) || '') }), true),
+      campo('do mês', h('select', { class: 'input', id: 'emp-alv-mes', onchange: (ev) => set('mes', Number(ev.target.value) || '') }, h('option', { value: '' }, '—'), ...['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'].map((t, i) => h('option', { value: i + 1, selected: Number(a.mes) === i + 1 }, t))), true),
+      h('div', { class: 'field', style: { alignSelf: 'end' } }, sug ? h('button', { type: 'button', class: 'btn ghost sm', id: 'emp-alv-sug', title: sug.obs, onclick: () => { e.perfil_fiscal.alvara = { nome: sug.nome, dia: sug.dia, mes: sug.mes, obs: sug.obs }; desenhaAlvara(); } }, `Usar o prazo de ${e.perfil_fiscal.cidade}`) : h('small', { class: 'muted' }, 'Entra no calendário da empresa e na agenda do cliente, todo ano.'))),
+      sug && a.mes === sug.mes && a.dia === sug.dia ? h('div', { class: 'small muted' }, sug.obs) : null);
+  }
+  desenhaAlvara();
   const pfIn = (k, ph) => h('input', { class: 'input', value: pf[k] || '', placeholder: ph, oninput: (ev) => { pf[k] = ev.target.value; } });
   const pfSel = (k, ops) => h('select', { class: 'input', onchange: (ev) => { pf[k] = ev.target.value; } }, ...ops.map(([v, t]) => h('option', { value: v, selected: (pf[k] || '') === v }, t)));
   const pfCorpo = h('div', { class: 'pfcorpo' },
@@ -298,7 +315,9 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
       h('div', { class: 'grid3' }, campo('Razão social', razaoIn), campo('Estabelecimento', estIn, true),
         h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'CNPJ'), cnpjIn, erroCnpj)),
       escritorios.length ? h('div', { class: 'grid3' }, campo('Escritório', (() => { const s = h('select', { class: 'input', onchange: (ev) => { e.escritorio_id = ev.target.value || null; } }, h('option', { value: '' }, 'Geral (sem escritório)'), ...escritorios.map((x) => h('option', { value: x.id }, x.nome))); s.value = e.escritorio_id || ''; return s; })(), true)) : null,
-      h('div', { class: 'grid4' }, campo('Inscrição estadual', inp('ie', ''), true), campo('CNAE principal', cnaeIn, true), campo('UF', ufSel), campo('Regime de apuração', regSel))),
+      h('div', { class: 'grid4' }, campo('Inscrição estadual', inp('ie', ''), true), campo('CNAE principal', cnaeIn, true), campo('UF', ufSel), campo('Regime de apuração', regSel)),
+      h('div', { class: 'grid3' }, campo('Município', cidadeIn, true), h('label', { class: 'chkline', style: { gridColumn: 'span 2', alignSelf: 'end' } }, h('input', { type: 'checkbox', id: 'emp-sua', checked: !!e.perfil_fiscal.sua, onchange: (ev) => { e.perfil_fiscal.sua = ev.target.checked; refazSeg?.(); } }), h('span', null, 'Sociedade de advogados / Sociedade Unipessoal de Advocacia (registro na OAB, ISS fixo por profissional)'))),
+      alvBox),
     h('div', { class: 'card' }, h('h3', null, 'Matriz ou filial'), estBox),
     h('div', { class: 'card' }, h('h3', null, 'Perfil de atividade'),
       h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Tipo de atividade'), tiposBox,

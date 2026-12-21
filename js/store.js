@@ -30,6 +30,7 @@ const feito = (r) => { const d = ok(r); if (Array.isArray(d) && !d.length) throw
 const semTabela = (e) => /does not exist|schema cache|Could not find/i.test(String(e?.message || ''));
 const PRECISA_V7 = 'Rode o SQL da versão 1.7 (schema_v7.sql) no Supabase para salvar o preenchimento e o histórico da auditoria.';
 const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para usar escritórios, compartilhamento e atividades.';
+const PRECISA_V23 = 'Rode o SQL da versão 1.25.0 (schema_v23.sql) no Supabase para usar pedidos, notas, certidões e a agenda da Área do Cliente.';
 const PRECISA_V21 = 'Rode o SQL da versão 1.24.0 (schema_v21.sql) no Supabase para usar guias, comunicados e mensagens da Área do Cliente.';
 const PRECISA_V20 = 'Rode o SQL da versão 1.23.5 (schema_v20.sql) no Supabase para usar a Área do Cliente.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
@@ -444,6 +445,18 @@ export class SupabaseStore {
   async cliSalvarItem(esc, p) { return this._rpcCli2('apura_cli_item_salvar', { esc, p }); }
   async cliExcluirItem(id) { const r = await this._rpcCli2('apura_cli_item_excluir', { aid: id }); const l = (r?.arquivos || []).filter(Boolean); if (l.length) await this.sb.storage.from('cliente').remove(l); }
   async cliResumo(esc) { return this._rpcCli2('apura_cli_resumo', { esc }); }
+  async _rpcCli3(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V23 : msgSql(error)); return data; }
+  async cliItensEmp(emp) { return (await this._rpcCli3('apura_cli_itens_emp', { emp })) || []; }
+  async cliEscVer(esc, tipos) { try { await this._rpcCli3('apura_cli_esc_ver', { esc, p_tipos: tipos }); } catch { /* antes do v23: sem aviso */ } }
+  async cliAgenda(esc) { return (await this._rpcCli3('apura_cli_agenda', { esc })) || []; }
+  async cliAgendaSalvar(esc, p) { return this._rpcCli3('apura_cli_agenda_salvar', { esc, p }); }
+  async cliAgendaExcluir(id) { return this._rpcCli3('apura_cli_agenda_excluir', { aid: id }); }
+  async cliPedir(emp, p) { return this._rpcCli3('apura_cli_pedir', { emp, p }); }
+  async convidarCliente(acessoId, modo) {
+    try { return await this._funcao('apura-convite', { acesso_id: acessoId, modo, origem: location.origin }); }
+    catch (e) { if (/ainda não foi publicada/.test(e.message)) throw new Error('A função do convite (apura-convite) ainda não foi publicada no Supabase. Veja o passo a passo da versão 1.25.0.'); throw e; }
+  }
+  async confirmarConvite(tokenHash, tipo) { try { ok(await this.sb.auth.verifyOtp({ token_hash: tokenHash, type: tipo === 's' ? 'recovery' : 'invite' })); } catch (e) { throw new Error(/expired|invalid|not found/i.test(e.message || '') ? 'Este convite expirou ou já foi usado. Peça um novo ao escritório.' : erroAmigavel(e)); } }
   async cliConversas(esc) { return (await this._rpcCli2('apura_cli_conversas', { esc })) || []; }
   async cliMsgs(emp) { return (await this._rpcCli2('apura_cli_msgs', { emp })) || []; }
   async cliEnviarMsg(emp, texto, arquivo = '', nome = '') { return this._rpcCli2('apura_cli_msg_enviar', { emp, p_texto: texto, p_arquivo: arquivo, p_nome: nome }); }
@@ -643,6 +656,13 @@ export class DemoStore {
     const id = 'ci-' + Math.random().toString(36).slice(2); this._ci().push({ id, ...base, status: 'aberto', criado_em: new Date().toISOString() }); return id;
   }
   async cliExcluirItem(id) { this.db.cliItens = this._ci().filter((i) => i.id !== id); }
+  async cliItensEmp(emp) { return this._ci().filter((i) => i.empresa_id === emp); }
+  async cliEscVer() {}
+  async cliAgenda(esc) { return (this.db.cliAgenda ||= []).filter((a) => a.escritorio_id === esc); }
+  async cliAgendaSalvar(esc, p) { const l = (this.db.cliAgenda ||= []); const x = l.find((a) => a.empresa_id === p.empresa_id && a.chave === String(p.chave).toUpperCase()); if (x) Object.assign(x, { titulo: p.titulo, dia: Number(p.dia) }); else l.push({ id: 'ag-' + Math.random().toString(36).slice(2), escritorio_id: esc, empresa_id: p.empresa_id, chave: String(p.chave).toUpperCase(), titulo: p.titulo, dia: Number(p.dia) }); }
+  async cliAgendaExcluir(id) { this.db.cliAgenda = (this.db.cliAgenda || []).filter((a) => a.id !== id); }
+  async cliPedir() { throw new Error('Na demonstração o cliente não envia pedidos.'); }
+  async convidarCliente() { throw new Error('Na demonstração o convite não é enviado.'); }
   async cliResumo() { return { nao_vistas: 0, vencendo: 0, vencidas: 0, solicitacoes: this._ci().filter((i) => i.tipo === 'solicitacao' && i.status === 'aberto').length, respondidas: 0, mensagens: 0 }; }
   async cliConversas() { return []; }
   async cliMsgs(emp) { return (this.db.cliMsgs ||= []).filter((m) => m.empresa_id === emp); }

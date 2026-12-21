@@ -29,7 +29,9 @@ import { viewBiblioteca } from './views/biblioteca.js';
 import { viewArquivoNotas } from './views/arquivoNotas.js';
 import { viewCliInicio, viewCliAcessos, viewCliMarca, telaClienteApp, PALETAS } from './views/cliente.js';
 import { viewCliItens, viewCliMsgs, NAV_CLI } from './views/clienteItens.js';
-import { obrigacoesDe, REGRAS, ehFilial } from './fiscal/biblioteca.js';
+import { viewCliPedidos, viewCliClientes, viewCliEmpresa } from './views/clienteAtend.js';
+import { obrigacoesDe, REGRAS, ehFilial, regimeDe } from './fiscal/biblioteca.js';
+import { feriadosDoAno, temMunicipais } from './feriados.js';
 import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
 import { viewCaptura, cartaoCapturaEmpresa } from './views/captura.js';
 import { agruparPrecos } from './fiscal/compras.js';
@@ -58,8 +60,18 @@ let aberturaPendente = false;
 let primeiraTela = true;
 
 // ============================== INÍCIO ==============================
+// app instalável: o apura. para o escritório; "Meu contador" na área do cliente
+function prepararInstalacao() {
+  const cli = naAreaCliente();
+  let m = document.querySelector('link[rel=manifest]'); if (!m) { m = h('link', { rel: 'manifest' }); document.head.appendChild(m); }
+  m.setAttribute('href', cli ? '/cliente.webmanifest' : '/apura.webmanifest');
+  let t = document.querySelector('link[rel=apple-touch-icon]'); if (!t) { t = h('link', { rel: 'apple-touch-icon' }); document.head.appendChild(t); }
+  t.setAttribute('href', cli ? '/assets/cliente-180.png' : '/assets/apura-180.png');
+  if ('serviceWorker' in navigator && !window.__teste) navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 async function iniciar() {
   root.replaceChildren(h('div', { class: 'loading' }, h('div', { class: 'spin' })));
+  try { prepararInstalacao(); } catch { /* segue sem instalar */ }
   // Links que chegam por e-mail (convite / recuperação de senha)
   const hp = new URLSearchParams(location.hash.slice(1));
   const tipoLink = hp.get('type');
@@ -82,6 +94,9 @@ async function iniciar() {
     if (evt === 'PASSWORD_RECOVERY') { modoSenha = 'recuperar'; telaDefinirSenha('recuperar'); }
     if (evt === 'SIGNED_OUT' && !S.store?.demo) { S.perfil = null; telaLogin({}); }
   });
+  // convite pelo WhatsApp (…/cliente/escritorio?convite=…): o link só é usado quando o cliente toca em Continuar
+  const conv = qp.get('convite');
+  if (conv) { history.replaceState(null, '', location.pathname); telaConvite(conv, qp.get('t') === 's' ? 's' : 'c'); return; }
   const sessao = await S.real.sessao();
   if (location.hash || qp.get('error')) history.replaceState(null, '', location.pathname); // limpa tokens da barra
 
@@ -114,6 +129,7 @@ async function entrarNoSistema() {
     const cli = await S.store.clienteEu().catch(() => []);
     if (cli.length) { desligarVoltar(); aplicarMarcaCli({ nome: cli[0].escritorio, logo: cli[0].logo, paleta: cli[0].paleta }); telaClienteApp({ root, S, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
   }
+  vigiarClientes();
   // primeira vez: como quer ser chamado (antes dos departamentos)
   if (!S.store.demo && !S.perfil?.chamar) await perguntarNome();
   // toda entrada começa do zero: tela dos departamentos, com tudo recolhido
@@ -192,6 +208,9 @@ async function resumoCliente() {
   if (!escs.length) return { texto: 'Crie um escritório para começar', cor: '' };
   try {
     const l = (await Promise.all(escs.map((x) => S.store.clienteAcessos(x.id).catch(() => [])))).flat().filter((a) => a.ativo !== false);
+    const rs = await Promise.all(escs.map((x) => S.store.cliResumo?.(x.id).catch(() => null)));
+    const nov = rs.reduce((t, r) => t + (r ? Object.values(r.novas || {}).reduce((a, b) => a + Number(b || 0), 0) + Number(r.mensagens || 0) : 0), 0);
+    if (nov) return { texto: `${nov} novidade${nov > 1 ? 's' : ''} dos clientes`, cor: 'amber' };
     return l.length ? { texto: `${l.length} cliente${l.length > 1 ? 's' : ''} com acesso`, cor: 'green' } : { texto: 'Nenhum cliente com acesso ainda', cor: '' };
   } catch { return { texto: '', cor: '' }; }
 }
@@ -265,7 +284,9 @@ function aplicarMarcaCli(m) {
   const P = PALETAS[m.paleta] || PALETAS.azul;
   let tc = document.querySelector('meta[name=theme-color]'); if (!tc) { tc = h('meta', { name: 'theme-color' }); document.head.appendChild(tc); } tc.setAttribute('content', P.topo);
   if (m.logo) { const ic = document.querySelector('link[rel=icon]') || document.head.appendChild(h('link', { rel: 'icon' })); ic.setAttribute('href', m.logo); }
-  if (!document.querySelector('link[rel=manifest]')) document.head.append(h('link', { rel: 'manifest', href: '/cliente.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: '/assets/cliente-180.png' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Meu contador' }));
+  document.querySelector('link[rel=manifest]')?.setAttribute('href', '/cliente.webmanifest'); document.querySelector('link[rel=apple-touch-icon]')?.setAttribute('href', '/assets/cliente-180.png');
+  if (!document.querySelector('link[rel=manifest]')) document.head.append(h('link', { rel: 'manifest', href: '/cliente.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: '/assets/cliente-180.png' }));
+  if (!document.querySelector('meta[name=apple-mobile-web-app-title]')) document.head.append(h('meta', { name: 'apple-mobile-web-app-title', content: 'Meu contador' }));
 }
 // endereço próprio do escritório: apuraweb.com.br/cliente/nome-do-escritorio (nos testes, ?cliente=nome)
 function enderecoCliente() {
@@ -308,6 +329,23 @@ function telaLogin({ erro, info, aviso }) {
   if (!semBanco) email.focus();
 }
 
+function telaConvite(token, t) {
+  const msg = h('div', { class: 'msg hide' });
+  const btn = h('button', { class: 'btn primary lg', type: 'button', id: 'conv-ok', onclick: async () => {
+    btn.disabled = true; btn.textContent = 'Confirmando…';
+    try {
+      await S.real.confirmarConvite(token, t);
+      if (!MARCA_CLI) { try { const l = await S.real.clienteEu(); if (l.length) aplicarMarcaCli({ nome: l[0].escritorio, logo: l[0].logo, paleta: l[0].paleta }); } catch { /* */ } }
+      telaDefinirSenha(t === 's' ? 'recuperar' : 'convite');
+    } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; btn.disabled = false; btn.textContent = 'Continuar'; }
+  } }, 'Continuar');
+  root.replaceChildren(moldura(h('div', { class: 'ca-convite' },
+    h('h2', null, t === 's' ? 'Criar nova senha' : 'Boas-vindas!'),
+    h('div', { class: 'desc' }, t === 's' ? 'Toque em Continuar para criar uma nova senha de acesso.' : 'Seu escritório liberou o seu acesso. Toque em Continuar para criar a sua senha.'),
+    msg, btn,
+    h('div', { class: 'alinks' }, h('a', { onclick: () => telaLogin({}) }, 'Já tenho senha'), h('span')))));
+}
+
 function telaEsqueci() {
   const email = h('input', { class: 'input', type: 'email', placeholder: 'seu@email.com' });
   const msg = h('div', { class: 'msg hide' });
@@ -319,7 +357,7 @@ function telaEsqueci() {
     try { await S.real.esqueciSenha(email.value); }
     catch (e) { msg.className = 'msg err'; msg.textContent = e.message; btn.disabled = false; return; }
     // Mesmo texto exista ou não a conta (não revela quem está cadastrado)
-    msg.className = 'msg ok'; msg.textContent = 'Se este e-mail tiver acesso ao apura., você vai receber um link para criar uma nova senha.';
+    msg.className = 'msg ok'; msg.textContent = `Se este e-mail tiver acesso${MARCA_CLI || naAreaCliente() ? '' : ' ao apura.'}, você vai receber um link para criar uma nova senha.`;
   } },
   h('h2', null, 'Esqueci minha senha'), h('div', { class: 'desc' }, 'Informe o e-mail do seu acesso. Enviaremos um link para criar uma nova senha.'),
   msg, h('div', { class: 'field' }, email), btn,
@@ -344,13 +382,14 @@ function telaDefinirSenha(modo) {
     btn.disabled = true; btn.textContent = 'Salvando…';
     try {
       await S.real.definirSenha(s1.value, convite ? nome.value.trim() : null);
+      if (convite && (MARCA_CLI || naAreaCliente())) { try { await S.real.salvarChamar(nome.value.trim()); } catch { /* pergunta depois */ } }
       S.store = S.real;
       await S.real.registrar(null, 'geral', convite ? 'Acesso criado pelo convite' : 'Senha redefinida');
-      toast(convite ? 'Acesso criado. Bem-vindo ao apura.!' : 'Senha alterada.');
+      toast(convite ? (MARCA_CLI || naAreaCliente() ? 'Acesso criado.' : 'Acesso criado. Bem-vindo ao apura.!') : 'Senha alterada.');
       aberturaPendente = true; await entrarNoSistema();
     } catch (e) { erro(e.message); btn.disabled = false; btn.textContent = convite ? 'Criar meu acesso' : 'Salvar nova senha'; }
   } },
-  h('h2', null, convite ? 'Bem-vindo ao apura.' : 'Criar nova senha'),
+  h('h2', null, convite ? (MARCA_CLI || naAreaCliente() ? 'Boas-vindas!' : 'Bem-vindo ao apura.') : 'Criar nova senha'),
   h('div', { class: 'desc' }, convite ? 'Seu convite foi confirmado. Defina seu nome e sua senha para entrar.' : 'Defina a nova senha do seu acesso.'),
   msg,
   convite ? h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Seu nome'), nome) : null,
@@ -437,7 +476,16 @@ const lembrar = (k, v) => { try { localStorage.setItem('apura.u.' + k, JSON.stri
 // ============================== DADOS DO ESCRITÓRIO ==============================
 const rotulosTipo = (t = []) => t.map((x) => ({ industria: 'Indústria', comercio: 'Comércio', servicos: 'Serviços' }[x])).filter(Boolean);
 const soServicos = (e) => (e?.tipos || []).length > 0 && (e.tipos || []).every((t) => t === 'servicos');
-const modulosDe = (e) => (S.depto === 'dp' ? ['ponto'] : S.depto === 'compras' ? [] : soServicos(e) ? ['contrib', 'nfse'] : ['fronteira', 'sped', 'contrib', 'nfse']);
+// módulos de fechamento conforme o regime: Simples não entrega EFD-Contribuições; só serviços não tem ICMS (Fronteira e SPED Fiscal); MEI não tem nenhum
+const modulosDe = (e) => {
+  if (S.depto === 'dp') return ['ponto']; if (S.depto === 'compras') return [];
+  const reg = regimeDe(e); if (reg === 'mei') return [];
+  const serv = soServicos(e); const m = [];
+  if (!serv) m.push('fronteira', 'sped');
+  if (reg !== 'simples') m.push('contrib');
+  m.push('nfse');
+  return m;
+};
 const SIGLA_MOD = { fronteira: 'Fronteira', sped: 'EFD', contrib: 'Contrib.', nfse: 'NFS-e', ponto: 'Ponto', atividades: 'Ativ.' };
 const NOME_MOD = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e', ponto: 'Auditoria de ponto' };
 const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 'compras' ? compras : fiscal);
@@ -603,18 +651,18 @@ function situacaoEmpresa(emp, D) {
 }
 
 // ============================== CASCA (menu lateral + topo) ==============================
-const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_guias: { ic: 'pagar', nome: 'Guias', cli: true }, cli_honor: { ic: 'tag', nome: 'Honorários', cli: true }, cli_comun: { ic: 'msg', nome: 'Comunicados', cli: true },
+const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_clientes: { ic: 'users', nome: 'Clientes', cli: true }, cli_empresa: { ic: 'conf', nome: 'Cliente', cli: true, sub: 'cli_clientes' }, cli_guias: { ic: 'pagar', nome: 'Guias', cli: true }, cli_pedidos: { ic: 'nfse', nome: 'Pedidos dos clientes', cli: true }, cli_honor: { ic: 'tag', nome: 'Honorários', cli: true }, cli_cert: { ic: 'cert', nome: 'Certidões', cli: true }, cli_comun: { ic: 'msg', nome: 'Comunicados', cli: true },
   cli_solic: { ic: 'enviar', nome: 'Solicitações', cli: true }, cli_receb: { ic: 'caixa', nome: 'Recebidos', cli: true }, cli_arq: { ic: 'arquivo', nome: 'Arquivo permanente', cli: true }, cli_parc: { ic: 'parcela', nome: 'Parcelamentos', cli: true }, cli_msgs: { ic: 'msg', nome: 'Mensagens', cli: true }, cli_acessos: { ic: 'users', nome: 'Acessos dos clientes', cli: true }, cli_marca: { ic: 'conf', nome: 'Marca do escritório', cli: true },
   painel: { ic: 'grid', nome: 'Visão geral' }, empresas: { ic: 'conf', nome: 'Empresas' }, agenda: { ic: 'pend', nome: 'Agenda' }, captura: { ic: 'baixar', nome: 'Captura de notas', fiscal: true }, atividades: { ic: 'tarefa', nome: 'Atividades', sub: 'agenda' }, calendario: { ic: 'pend', nome: 'Calendário', sub: 'agenda' }, pendencias: { ic: 'alerta', nome: 'Pendências', sub: 'agenda' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações', oculto: true },
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
-  resumo: { ic: 'grid', nome: 'Resumo' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
+  resumo: { ic: 'grid', nome: 'Resumo' }, agendaEmp: { ic: 'pend', nome: 'Calendário' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
   fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração com a folha' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra' }, precos: { ic: 'chart', nome: 'Histórico de preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Controle de entradas' },
   custo: { ic: 'doc', nome: 'Custo e lucro', titulo: 'Custo e lucro da venda', construcao: true }, margem: { ic: 'chart', nome: 'Lucro por produto', titulo: 'Margem e lucro por produto', construcao: true }, equilibrio: { ic: 'grid', nome: 'Ponto de equilíbrio', construcao: true }, dre: { ic: 'decl', nome: 'DRE gerencial', construcao: true },
 };
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
-const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => (S.depto === 'cliente' ? !!d.cli : !d.cli && !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k))))));
+const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => (S.depto === 'cliente' ? !!d.cli && !d.sub : !d.cli && !d.rapida && !d.sub && !d.oculto && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k))))));
 // item do menu que fica aceso (Agenda agrupa Pendências, Calendário e Atividades; Cadastro agrupa Perfil, Regime e Histórico)
 const navAtivoEsc = () => NAV_ESC[S.viewEsc]?.sub || S.viewEsc;
 const CAD = ['config', 'regime', 'historico'];
@@ -686,14 +734,14 @@ function casca(modo) {
       h('div', { class: 'txt' }, h('b', null, e.estabelecimento && !ehMatriz(e) ? e.estabelecimento : e.razao), h('small', null, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · ${fmtCNPJ(e.cnpj)}`), e.compartilhada ? h('small', { class: 'shr' }, '⇄ compartilhada') : null));
     topo = [volta, card];
     navs = S.depto === 'compras'
-      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
+      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro', 'agendaEmp'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Compras'), h('nav', { class: 'nav' }, ...['simulador', 'precos', 'precovenda', 'arquivo'].map((k) => item(k, VIEWS[k], S.view === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Custos'), h('nav', { class: 'nav' }, ...['custo'].map((k) => { const a = item(k, VIEWS[k], S.view === k, () => irPara(k)); a.classList.add('breve'); a.title = VIEWS[k].nome + ' · em construção'; return a; })),
         h('div', { class: 'navsec txt' }, 'Resultado'), h('nav', { class: 'nav' }, ...['margem', 'equilibrio', 'dre'].map((k) => { const a = item(k, VIEWS[k], S.view === k, () => irPara(k)); a.classList.add('breve'); a.title = VIEWS[k].nome + ' · em construção'; return a; }))]
       : S.depto === 'dp'
-      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
+      ? [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro', 'agendaEmp'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos de DP'), h('nav', { class: 'nav' }, item('funcionarios', VIEWS.funcionarios, S.view === 'funcionarios', () => irPara('funcionarios')), item('convencoes', VIEWS.convencoes, S.view === 'convencoes', () => irPara('convencoes')), item('ponto', VIEWS.ponto, S.view === 'ponto', () => irPara('ponto')), item('folha', VIEWS.folha, S.view === 'folha', () => irPara('folha')))]
-      : [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
+      : [h('div', { class: 'navsec txt' }, 'Empresa'), h('nav', { class: 'nav' }, ...['resumo', 'cadastro', 'agendaEmp'].map((k) => item(k, VIEWS[k], navAtivoEmp() === k, () => irPara(k)))),
         h('div', { class: 'navsec txt' }, 'Módulos'), h('nav', { class: 'nav' }, ...navModulos(item)), h('nav', { class: 'nav afastado' }, item('auditoria', VIEWS.auditoria, S.view === 'auditoria', () => irPara('auditoria')))];
   }
   const dep = h('div', { class: 'depsel', 'data-menu': '1', id: 'depsel', title: 'Trocar de departamento', onclick: (e) => { e.stopPropagation(); menuDepto(dep); } },
@@ -832,9 +880,9 @@ async function desenhaEsc() {
   const chave = 'esc:' + S.depto + ':' + S.viewEsc + ':' + S.comp; preparar(c, chave);
   try {
     if (NAV_ESC[S.viewEsc]?.cli) {
-      const vc = { cli_inicio: viewCliInicio, cli_acessos: viewCliAcessos, cli_marca: viewCliMarca, cli_msgs: viewCliMsgs }[S.viewEsc];
+      const vc = { cli_inicio: viewCliInicio, cli_acessos: viewCliAcessos, cli_marca: viewCliMarca, cli_msgs: viewCliMsgs, cli_pedidos: viewCliPedidos, cli_clientes: viewCliClientes, cli_empresa: viewCliEmpresa }[S.viewEsc];
       const arg = { S, cabecalho, irEsc, recarregar: () => desenhaEsc() };
-      mostrar(c, chave, await (vc ? vc(arg) : viewCliItens({ ...arg, tipo: NAV_CLI[S.viewEsc] }))); return;
+      mostrar(c, chave, await (vc ? vc(arg) : viewCliItens({ ...arg, tipo: NAV_CLI[S.viewEsc] }))); S.atualizarAvisosCli(); return;
     }
     const D = await carregarDados(); S.D = D;
     const atrAtv = D.pend.filter((it) => it.tipo === 'atividade' && it.u.k === 'atrasada').length;
@@ -852,6 +900,45 @@ async function desenhaEsc() {
 }
 // abas no topo das telas agrupadas (Agenda e Cadastro)
 function abas(lista, atual, ir) { return h('div', { class: 'abas' }, ...lista.map(([k, t]) => h('button', { type: 'button', id: 'tab-' + k, class: atual === k ? 'on' : '', onclick: () => { if (k !== atual) ir(k); } }, t))); }
+// avisos do lado do escritório: a cada minuto, enquanto o apura. estiver aberto (no PC ou no celular)
+let vigiaCli = null; const ultimoCli = new Map();
+function vigiarClientes() {
+  clearInterval(vigiaCli);
+  if (S.store?.demo || !(S.escritorios || []).length || !S.store?.cliResumo) return;
+  const rodar = async () => {
+    for (const esc of S.escritorios || []) {
+      let r; try { r = await S.store.cliResumo(esc.id); } catch { continue; }
+      const nv = r.novas || {};
+      const cont = { pagas: (nv.guia || 0) + (nv.honorario || 0), pedidos: (nv.pedido || 0) + (nv.nota || 0) + (nv.certidao || 0), respostas: nv.solicitacao || 0, msgs: r.mensagens || 0 };
+      const ant = ultimoCli.get(esc.id); ultimoCli.set(esc.id, cont);
+      if (!ant) continue;
+      const txt = [cont.pedidos > ant.pedidos ? `${cont.pedidos - ant.pedidos} pedido(s) novo(s)` : '', cont.pagas > ant.pagas ? `${cont.pagas - ant.pagas} guia(s) paga(s)` : '', cont.respostas > ant.respostas ? `${cont.respostas - ant.respostas} resposta(s)` : '', cont.msgs > ant.msgs ? `${cont.msgs - ant.msgs} mensagem(ns)` : ''].filter(Boolean).join(' · ');
+      if (txt) { avisar(`${esc.nome} · Área do Cliente`, txt); S.atualizarAvisosCli?.(); }
+    }
+  };
+  rodar(); vigiaCli = setInterval(rodar, 60000);
+}
+async function avisar(titulo, corpo) {
+  toast(`${titulo}: ${corpo}`);
+  try {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    if (reg) reg.showNotification(titulo, { body: corpo, icon: '/assets/apura-192.png', badge: '/assets/apura-192.png', data: { url: '/' } }); else new Notification(titulo, { body: corpo, icon: '/assets/apura-192.png' });
+  } catch { /* sem notificação do sistema: fica o aviso na tela */ }
+}
+S.pedirNotificacoes = async () => {
+  if (typeof Notification === 'undefined') { toast('Este navegador não mostra notificações.'); return 'nao'; }
+  const p = await Notification.requestPermission();
+  if (p === 'granted') avisar('apura.', 'Notificações ligadas neste aparelho.'); else toast('Notificações bloqueadas. Libere nas configurações do navegador.');
+  return p;
+};
+// Área do Cliente: números no menu (pagas, pedidos, respostas e mensagens novas)
+S.atualizarAvisosCli = async () => {
+  if (S.depto !== 'cliente' || !S.escritorio || !S.store?.cliResumo) return;
+  try { const r = await S.store.cliResumo(S.escritorio); const nv = r.novas || {};
+    badge('cli_guias', nv.guia || 0, 'green'); badge('cli_honor', nv.honorario || 0, 'green'); badge('cli_pedidos', r.pedidos || 0, 'amber'); badge('cli_solic', nv.solicitacao || 0, 'green'); badge('cli_msgs', r.mensagens || 0, 'amber');
+  } catch { /* sem aviso */ }
+};
 function badge(id, n, cor) { const b = document.getElementById('badge-' + id); if (!b) return; b.textContent = n; b.className = 'badge ' + (cor || '') + (n ? '' : ' hide'); }
 
 // abrir o lugar certo a partir de um item da agenda
@@ -1328,10 +1415,13 @@ function editarAtividade(a0, empresaFixa) {
 }
 
 // ---------------------------------------------------------------- Calendário
-function viewCalendario(D) {
+function viewCalendario(D, empFixa = null) {
   const hoje = new Date();
   let mes = S.calMes || `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
-  let filtro = lembrado('filtroCal', 'tudo'), empF = '', sel = null;
+  let filtro = lembrado('filtroCal', 'tudo'), empF = empFixa || '', sel = null;
+  const ef = empFixa ? D.emps.find((x) => x.id === empFixa) || S.empresa : null;
+  const ferias = (a) => (ef ? feriadosDoAno(a, ef.uf, ef.perfil_fiscal?.cidade) : feriadosDoAno(a, (S.empresas?.[0]?.uf) || 'PB', ''));
+  const feriadoDe = (s) => ferias(Number(s.slice(0, 4))).find((f) => f.data === s);
   const grade = h('div', { class: 'mg' }); const lado = h('div', { class: 'card dp' });
   const itens = () => D.todos.filter((it) => it.venc && (filtro === 'tudo' || (filtro === 'guias' ? it.tipo !== 'atividade' : it.tipo === 'atividade')) && (!empF || it.emp?.id === empF));
   const desenha = () => {
@@ -1347,18 +1437,19 @@ function viewCalendario(D) {
     h('div', { class: 'grd' }, ...['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => h('div', { class: 'wd' }, d)),
       ...cels.slice(0, linhas * 7).map((d, k) => { const s = iso(d); const its = l.filter((it) => it.venc === s);
         return h('div', { class: 'c' + (d.getMonth() !== m - 1 ? ' o' : '') + (k % 7 === 0 || k % 7 === 6 ? ' we' : '') + (s === hojeIso ? ' h' : '') + (sel === s ? ' s' : ''), onclick: () => { sel = s; desenha(); } },
-          h('span', { class: 'n' }, String(d.getDate())), ...its.slice(0, 3).map((it) => h('span', { class: 'ch3 ' + (it.feita ? 'green done' : it.info ? 'gray' : it.u.cor), title: `${it.titulo} · ${nomeCurto(it.emp)}` }, `${it.titulo} · ${it.emp ? (it.emp.estabelecimento || it.emp.razao.split(' ')[0]) : 'escritório'}`)),
+          h('span', { class: 'n' }, String(d.getDate())), feriadoDe(s) ? h('span', { class: 'ch3 fer' + (feriadoDe(s).tipo === 'facultativo' ? ' fac' : ''), title: feriadoDe(s).nome }, feriadoDe(s).nome) : null, ...its.slice(0, 3).map((it) => h('span', { class: 'ch3 ' + (it.feita ? 'green done' : it.info ? 'gray' : it.u.cor), title: `${it.titulo} · ${nomeCurto(it.emp)}` }, `${it.titulo} · ${it.emp ? (it.emp.estabelecimento || it.emp.razao.split(' ')[0]) : 'escritório'}`)),
           its.length > 3 ? h('span', { class: 'ch3 mais' }, `+${its.length - 3}`) : null); })));
     const doDia = sel ? l.filter((it) => it.venc === sel) : [];
     const dsel = sel ? new Date(sel + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
-    lado.replaceChildren(...(sel ? [h('h3', null, dsel[0].toUpperCase() + dsel.slice(1)), h('div', { class: 'sub2' }, doDia.length ? `${doDia.length} vencimento${doDia.length === 1 ? '' : 's'}` : 'Nada vence neste dia.'),
+    lado.replaceChildren(...(sel ? [h('h3', null, dsel[0].toUpperCase() + dsel.slice(1)), feriadoDe(sel) ? h('div', { class: 'msg info slim', style: { margin: '6px 0' } }, `${feriadoDe(sel).tipo === 'facultativo' ? 'Ponto facultativo' : 'Feriado ' + feriadoDe(sel).tipo}: ${feriadoDe(sel).nome}`) : null, h('div', { class: 'sub2' }, doDia.length ? `${doDia.length} vencimento${doDia.length === 1 ? '' : 's'}` : 'Nada vence neste dia.'),
       ...doDia.map((it) => h('div', { class: 'dpi' }, h('span', { class: 'pill ' + (it.feita ? 'green' : it.info ? 'gray' : it.u.cor) }, it.feita ? 'Concluída' : it.info ? 'Sem divergência' : it.u.nome), h('b', null, it.titulo), h('small', null, `${nomeCurto(it.emp)}${it.comp ? ' · ' + compLabel(it.comp) : ''}${it.feita?.comentario ? ' · ' + it.feita.comentario : ''}`),
         h('div', { class: 'ft' }, it.valor ? h('b', { class: 'num' }, fmtMoeda(it.valor)) : h('span'), botaoItem(it))))] : [h('h3', null, 'Escolha um dia'), h('div', { class: 'sub2' }, 'Clique em um dia para ver os vencimentos dele.')]));
   };
   const tabs = h('div', { class: 'tabs box' }, ...[['tudo', 'Tudo'], ['guias', 'Guias'], ['atv', 'Atividades']].map(([k, t]) => h('button', { class: filtro === k ? 'on' : '', onclick: (e) => { filtro = k; lembrar('filtroCal', k); [...e.target.parentElement.children].forEach((b) => b.classList.toggle('on', b === e.target)); desenha(); } }, t)));
-  const empSel = h('select', { class: 'compsel', onchange: (e) => { empF = e.target.value; desenha(); } }, h('option', { value: '' }, 'Todas as empresas'), ...D.emps.map((e) => h('option', { value: e.id }, nomeCurto(e))));
+  const empSel = empFixa ? null : h('select', { class: 'compsel', onchange: (e) => { empF = e.target.value; desenha(); } }, h('option', { value: '' }, 'Todas as empresas'), ...D.emps.map((e) => h('option', { value: e.id }, nomeCurto(e))));
   desenha();
-  return h('div', null, cabecalho('Calendário', 'Vencimentos de guias e atividades.', [tabs, empSel, h('button', { class: 'btn ghost so-pc', onclick: () => editarAtividade(null) }, '+ Adicionar atividade')]), h('div', { class: 'calw' }, grade, lado));
+  const subCal = ef ? `Vencimentos, atividades e feriados de ${nomeCurto(ef)}${ef.perfil_fiscal?.cidade ? ' · ' + ef.perfil_fiscal.cidade + '/' + ef.uf : ''}.${ef.perfil_fiscal?.cidade && !temMunicipais(ef.uf, ef.perfil_fiscal.cidade) ? ' Feriados municipais desta cidade ainda não estão na base do apura.' : ''}${!ef.perfil_fiscal?.cidade ? ' Informe o município no cadastro para ver os feriados municipais.' : ''}` : 'Vencimentos de guias e atividades.';
+  return h('div', null, cabecalho(ef ? 'Calendário da empresa' : 'Calendário', subCal, [tabs, empSel, h('button', { class: 'btn ghost so-pc', onclick: () => editarAtividade(null) }, '+ Adicionar atividade')]), h('div', { class: 'calw' }, grade, lado));
 }
 
 // ---------------------------------------------------------------- Pendências do escritório
@@ -1427,7 +1518,7 @@ async function desenhaView() {
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
-    const v = { folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), arquivo: () => viewArquivoNotas({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const v = { agendaEmp: () => viewCalendario(D, S.empresa.id), folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), arquivo: () => viewArquivoNotas({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
     let el = VIEWS[S.view]?.construcao ? telaConstrucao(S.view) : await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     const avn = avisoNivel(S.empresa.meuEscritorio); if (avn) el = h('div', null, avn, el);

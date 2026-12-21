@@ -3,6 +3,8 @@
 import { h, icon, fmtCNPJ, toast, confirmar } from '../ui.js';
 import { abrirModal } from './fronteira.js';
 import { caminhoCli, abrirArquivoCli } from './cliente.js';
+import { lerGuia, empresaDaGuia } from '../fiscal/guias.js';
+import { CERTIDOES } from './clienteServicos.js';
 // troca o conteúdo ignorando os vazios (replaceChildren escreveria “null”)
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 
@@ -24,39 +26,72 @@ export const TIPOS = {
     sug: ['PGDAS · Declaração', 'PGDAS · Recibo de entrega', 'DCTFWeb · Recibo de entrega', 'SPED Fiscal · Recibo', 'EFD-Contribuições · Recibo', 'DEFIS', 'ECF', 'ECD', 'DIRF', 'Balancete', 'Folha de pagamento'] },
   arquivo: { nome: 'Arquivo permanente', um: 'documento', art: 'um', ic: 'arquivo', campos: ['empresa', 'titulo', 'venc', 'arquivo', 'texto'], arqObrig: true, rotVenc: 'Validade (opcional)',
     sug: ['Contrato social', 'Alteração contratual', 'Cartão CNPJ', 'Alvará de funcionamento', 'Certidão negativa federal', 'Certidão negativa estadual', 'Certidão negativa municipal', 'Inscrição estadual', 'Procuração'] },
+  certidao: { nome: 'Certidões', um: 'certidão', art: 'uma', ic: 'cert', campos: ['empresa', 'titulo', 'venc', 'arquivo', 'texto'], arqObrig: true, rotVenc: 'Validade', sug: CERTIDOES.map((c) => c.nome) },
   parcelamento: { nome: 'Parcelamentos', um: 'parcelamento', art: 'um', ic: 'parcela', campos: ['empresa', 'titulo', 'parc', 'valor', 'venc', 'arquivo', 'texto'], rotVenc: 'Próximo vencimento', rotValor: 'Valor da parcela', rotArq: 'Termo ou guia (opcional)' },
 };
-export const NAV_CLI = { cli_guias: 'guia', cli_honor: 'honorario', cli_comun: 'comunicado', cli_solic: 'solicitacao', cli_receb: 'recebido', cli_arq: 'arquivo', cli_parc: 'parcelamento' };
+export const NAV_CLI = { cli_cert: 'certidao', cli_guias: 'guia', cli_honor: 'honorario', cli_comun: 'comunicado', cli_solic: 'solicitacao', cli_receb: 'recebido', cli_arq: 'arquivo', cli_parc: 'parcelamento' };
 
-// marca e acessos do escritório (para o nome no aviso e os números de WhatsApp)
-async function contexto(S) {
-  const [marca, acessos] = await Promise.all([S.store.clienteMarca(S.escritorio).catch(() => ({})), S.store.clienteAcessos(S.escritorio).catch(() => [])]);
-  const esc = (S.escritorios || []).find((x) => x.id === S.escritorio);
-  return { nomeApp: marca?.nome || esc?.nome || 'Seu escritório', acessos };
+// marca e acessos do escritório (para o nome no aviso, o endereço do app e os números de WhatsApp)
+async function contexto(S, esc = S.escritorio) {
+  const [marca, acessos] = await Promise.all([S.store.clienteMarca(esc).catch(() => ({})), S.store.clienteAcessos(esc).catch(() => [])]);
+  const e = (S.escritorios || []).find((x) => x.id === esc);
+  return { nomeApp: marca?.nome || e?.nome || 'Seu escritório', url: `${location.origin}/cliente${marca?.endereco ? '/' + marca.endereco : ''}`, acessos };
 }
 
 // ------------------------------------------------------------------ aviso no WhatsApp (semiautomático: abre com a mensagem pronta)
 const linkWhats = (num, txt) => { let n = String(num || '').replace(/\D/g, ''); if (n.length <= 11) n = '55' + n; return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`; };
-function textoAviso(nomeApp, it) {
-  const T = TIPOS[it.tipo];
-  const extra = [it.valor != null && it.valor !== '' && it.tipo !== 'parcelamento' ? brl(it.valor) : '', it.venc && ['guia', 'honorario'].includes(it.tipo) ? `vence ${dmy(it.venc)}` : '', it.venc && it.tipo === 'solicitacao' ? `prazo ${dmy(it.venc)}` : ''].filter(Boolean).join(' · ');
-  const verbo = it.tipo === 'solicitacao' ? `pediu ${T.art} documento` : `acabou de enviar ${T.art} ${T.um}`;
-  return `${nomeApp} ${verbo}: ${it.titulo}${extra ? ` (${extra})` : ''}. Aperte no link para acessar: ${location.origin}/cliente`;
+const ABRIR = { guia: 'pagar', honorario: 'pagar', comunicado: 'comunicados', solicitacao: 'enviar', recebido: 'recebidos', nota: 'notas', pedido: 'pedidos', certidao: 'certidoes' };
+const extraDe = (it) => [it.valor != null && it.valor !== '' && it.tipo !== 'parcelamento' ? brl(it.valor) : '', it.venc && ['guia', 'honorario'].includes(it.tipo) ? `vence ${dmy(it.venc)}` : '', it.venc && it.tipo === 'solicitacao' ? `prazo ${dmy(it.venc)}` : '', it.venc && it.tipo === 'certidao' ? `válida até ${dmy(it.venc)}` : ''].filter(Boolean).join(' · ');
+export function textoAviso(c, it) {
+  const T = TIPOS[it.tipo] || { art: 'um', um: 'item' };
+  const ex = extraDe(it);
+  const link = `${c.url}${ABRIR[it.tipo] ? '?abrir=' + ABRIR[it.tipo] : ''}`;
+  const frase = {
+    nota: it.status === 'concluido' ? `${c.nomeApp}: sua nota está pronta! ${it.titulo}. Aperte no link para ver e imprimir` : `${c.nomeApp} já está emitindo a sua nota: ${it.titulo}. Aperte no link para acompanhar`,
+    pedido: it.status === 'concluido' ? `${c.nomeApp} concluiu o seu pedido: ${it.titulo}. Aperte no link para ver a resposta` : `${c.nomeApp} já está cuidando do seu pedido: ${it.titulo}. Aperte no link para acompanhar`,
+    solicitacao: `${c.nomeApp} pediu um documento: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para enviar`,
+    comunicado: `${c.nomeApp} publicou um comunicado: ${it.titulo}. Aperte no link para ler`,
+    certidao: `${c.nomeApp} enviou a certidão: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para ver`,
+    honorario: `${c.nomeApp} lançou o honorário: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para acessar`,
+    arquivo: `${c.nomeApp} guardou um documento no seu arquivo: ${it.titulo}. Aperte no link para acessar`,
+    parcelamento: `${c.nomeApp} cadastrou o parcelamento: ${it.titulo}. Aperte no link para acessar`,
+  }[it.tipo] || `${c.nomeApp} acabou de enviar ${T.art} ${T.um}: ${it.titulo}${ex ? ` (${ex})` : ''}. Aperte no link para acessar`;
+  return `${frase}: ${link}`;
 }
-export async function avisoWhats(S, it, ctx = null) {
-  const c = ctx || await contexto(S);
-  const alvo = c.acessos.filter((a) => a.ativo !== false && (it.tipo === 'comunicado' ? !it.destino?.length || it.destino.includes(a.id) : (a.empresas || []).includes(it.empresa_id)));
+const alvoDe = (c, it) => c.acessos.filter((a) => a.ativo !== false && (it.tipo === 'comunicado' ? !it.destino?.length || it.destino.includes(a.id) : (a.empresas || []).includes(it.empresa_id)));
+export async function avisoWhats(S, it, ctx = null, esc = S.escritorio) {
+  const c = ctx || await contexto(S, esc);
+  const alvo = alvoDe(c, it);
   const comNum = alvo.filter((a) => (a.whatsapp || '').length >= 10);
-  const txt = textoAviso(c.nomeApp, it);
+  const txt = textoAviso(c, it);
   abrirModal('Avisar no WhatsApp', [h('div', { class: 'cli-wz' },
     h('div', { class: 'cli-wzmsg' }, txt),
     comNum.length ? h('div', { class: 'cli-wzl' }, ...comNum.map((a) => h('a', { class: 'btn primary cli-wzb', href: linkWhats(a.whatsapp, txt), target: '_blank', rel: 'noopener', id: 'wz-' + a.id }, icon('msg', 15), ` Enviar para ${a.nome}`)))
       : h('p', { class: 'small muted' }, alvo.length ? 'Os clientes desta empresa ainda não têm WhatsApp cadastrado. Cadastre em Acessos dos clientes.' : 'Nenhum cliente com acesso a esta empresa ainda. Cadastre em Acessos dos clientes.'),
     h('p', { class: 'small muted' }, 'O WhatsApp abre com a mensagem pronta: é só apertar Enviar.'))]);
 }
+// lote: uma mensagem por cliente, com todas as guias dele
+export async function avisoLote(S, itens, esc = S.escritorio) {
+  const c = await contexto(S, esc);
+  const porAcesso = new Map();
+  for (const it of itens) for (const a of alvoDe(c, it)) { if (!porAcesso.has(a.id)) porAcesso.set(a.id, { a, l: [] }); porAcesso.get(a.id).l.push(it); }
+  const linhas = [...porAcesso.values()];
+  const texto = (l) => (l.length === 1 ? textoAviso(c, l[0]) : `${c.nomeApp} acabou de enviar ${l.length} guias:\n${l.map((it) => `• ${it.titulo}${extraDe(it) ? ` (${extraDe(it)})` : ''}`).join('\n')}\nAperte no link para acessar: ${c.url}?abrir=pagar`);
+  abrirModal('Avisar os clientes no WhatsApp', [h('div', { class: 'cli-wz' },
+    linhas.length ? h('div', { class: 'cli-wzl' }, ...linhas.map(({ a, l }) => (String(a.whatsapp || '').length >= 10
+      ? h('a', { class: 'btn primary cli-wzb', href: linkWhats(a.whatsapp, texto(l)), target: '_blank', rel: 'noopener', id: 'wz-' + a.id, onclick: (e) => e.currentTarget.classList.add('feito') }, icon('msg', 15), ` ${a.nome} · ${l.length} guia${l.length > 1 ? 's' : ''}`)
+      : h('div', { class: 'small muted' }, `${a.nome}: sem WhatsApp cadastrado (${l.length} guia${l.length > 1 ? 's' : ''}).`))))
+      : h('p', { class: 'small muted' }, 'Nenhum cliente com acesso a estas empresas ainda.'),
+    h('p', { class: 'small muted' }, 'Cada botão abre o WhatsApp com a mensagem pronta daquele cliente. Envie um por um.'))]);
+}
 
 // ------------------------------------------------------------------ lista de itens de um tipo
 const estado = { comp: null, filtro: 'todos', q: '' };
+const VER_TIPOS = { guia: ['guia'], honorario: ['honorario'], solicitacao: ['solicitacao'] };
+export const empsDoEsc = (S, esc = S.escritorio) => (S.todasEmpresas || []).filter((e) => (e.meuEscritorio || null) === esc).sort((a, b) => a.razao.localeCompare(b.razao) || String(a.cnpj).localeCompare(String(b.cnpj)));
+// lote enviado há pouco: dá para desfazer por 5 minutos
+const LOTE_MIN = 5;
+const loteAtual = () => { try { const l = JSON.parse(sessionStorage.getItem('apura.cli.lote') || 'null'); return l && Date.now() - l.em < LOTE_MIN * 60000 ? l : null; } catch { return null; } };
 export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
   const T = TIPOS[tipo];
   if (!S.escritorio) return h('div', null, cabecalho(T.nome, 'Área do Cliente'), h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Escolha um escritório'), h('p', null, 'Escolha o escritório no topo do menu ao lado.')));
@@ -64,12 +99,14 @@ export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
   const comp = estado.comp || S.comp;
   let itens;
   try { itens = await S.store.cliItens(S.escritorio, tipo, T.mes ? comp : null); } catch (e) { return h('div', null, cabecalho(T.nome, 'Área do Cliente'), h('div', { class: 'msg erro' }, e.message)); }
-  const emps = (S.todasEmpresas || []).filter((e) => (e.meuEscritorio || null) === S.escritorio).sort((a, b) => a.razao.localeCompare(b.razao) || String(a.cnpj).localeCompare(String(b.cnpj)));
+  if (VER_TIPOS[tipo] && itens.some((i) => i.novo)) S.store.cliEscVer?.(S.escritorio, VER_TIPOS[tipo]).then(() => S.atualizarAvisosCli?.());
+  const emps = empsDoEsc(S);
   const hoje = hojeISO();
   const sit = (i) => {
     if (['guia', 'honorario'].includes(tipo)) return i.status === 'pago' ? ['Pago', 'ok'] : i.venc && i.venc < hoje ? ['Vencida', 'err'] : !i.visto_em ? ['Não vista', 'warn'] : ['Em aberto', 'warn'];
     if (tipo === 'solicitacao') return i.status === 'respondido' ? ['Respondida', 'ok'] : i.status === 'concluido' ? ['Concluída', 'ok'] : i.venc && i.venc < hoje ? ['Atrasada', 'err'] : ['Aguardando', 'warn'];
     if (tipo === 'parcelamento') { const t = Number(i.dados?.parcelas) || 0, p = Number(i.dados?.pagas) || 0; return t && p >= t ? ['Quitado', 'ok'] : [`${p} de ${t || '?'}`, '']; }
+    if (tipo === 'certidao') return i.venc && i.venc < hoje ? ['Vencida', 'err'] : i.vistos ? ['Vista', 'ok'] : ['Não vista', 'warn'];
     return i.vistos ? [tipo === 'comunicado' ? `Lido por ${i.vistos}` : 'Visto', 'ok'] : ['Não visto', 'warn'];
   };
   const FILTROS = ['guia', 'honorario'].includes(tipo) ? [['todos', 'Todas'], ['naovistas', 'Não vistas'], ['aberto', 'Em aberto'], ['pago', 'Pagas'], ['vencidas', 'Vencidas']]
@@ -91,13 +128,20 @@ export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
   const desenha = () => {
     const l = itens.filter(passa);
     const tot = ['guia', 'honorario'].includes(tipo) ? l.reduce((t, i) => t + (Number(i.valor) || 0), 0) : null;
-    rc(corpo, 
+    const lote = tipo === 'guia' ? loteAtual() : null;
+    rc(corpo,
+      lote ? h('div', { class: 'cli-lotebar', id: 'cli-lotebar' }, h('span', null, `Lote de ${lote.ids.length} guia${lote.ids.length > 1 ? 's' : ''} enviado às ${new Date(lote.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Dá para desfazer até ${new Date(lote.em + LOTE_MIN * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`),
+        h('button', { class: 'btn ghost sm', id: 'cli-desfazer', onclick: async (e) => {
+          if (!(await confirmar({ titulo: 'Desfazer o lote?', texto: `As ${lote.ids.length} guias somem do app dos clientes, junto com os PDFs.${itens.some((i) => lote.ids.includes(i.id) && i.visto_em) ? ' Atenção: algum cliente já abriu uma delas.' : ''}`, ok: 'Desfazer', perigo: true }))) return;
+          e.target.disabled = true; let n = 0; for (const id of lote.ids) { try { await S.store.cliExcluirItem(id); n++; } catch { /* já excluída */ } }
+          try { sessionStorage.removeItem('apura.cli.lote'); } catch { /* */ } toast(`${n} guia${n === 1 ? '' : 's'} desfeita${n === 1 ? '' : 's'}.`); recarregar();
+        } }, 'Desfazer')) : null,
       FILTROS ? h('div', { class: 'cli-fl' }, ...FILTROS.map(([k, t]) => h('button', { type: 'button', class: 'chip' + (estado.filtro === k ? ' on' : ''), onclick: () => { estado.filtro = k; desenha(); } }, t))) : null,
       l.length ? h('div', { class: 'card cli-tab' }, h('table', { class: 'tbl' },
-        h('thead', null, h('tr', null, h('th', null, T.um[0].toUpperCase() + T.um.slice(1)), h('th', null, ['guia', 'honorario', 'parcelamento'].includes(tipo) ? 'Valor' : tipo === 'solicitacao' ? 'Prazo' : 'Data'), h('th', null, 'Histórico'), h('th', null, 'Situação'), h('th', null, ''))),
-        h('tbody', null, ...l.map((i) => { const [st, cor] = sit(i); return h('tr', { class: 'cli-lin', 'data-id': i.id },
-          h('td', null, h('b', null, i.titulo), h('div', { class: 'small muted' }, tipo === 'comunicado' ? (i.destino?.length ? `${i.destino.length} cliente${i.destino.length > 1 ? 's' : ''}` : 'Todos os clientes') : `${i.razao ? nomeEmp(i) : ''}${i.venc && ['guia', 'honorario'].includes(tipo) ? ` · vence ${dmy(i.venc)}` : ''}${i.comp && !T.mes ? ` · comp. ${compTxt(i.comp)}` : ''}`)),
-          h('td', { class: 'nowrap' }, ['guia', 'honorario', 'parcelamento'].includes(tipo) ? (i.valor != null ? brl(i.valor) : '—') : tipo === 'solicitacao' ? (i.venc ? dmy(i.venc) : '—') : tipo === 'arquivo' && i.venc ? `vale até ${dmy(i.venc)}` : dmy(i.criado_em)),
+        h('thead', null, h('tr', null, h('th', null, T.um[0].toUpperCase() + T.um.slice(1)), h('th', null, ['guia', 'honorario', 'parcelamento'].includes(tipo) ? 'Valor' : tipo === 'solicitacao' ? 'Prazo' : tipo === 'certidao' ? 'Validade' : 'Data'), h('th', null, 'Histórico'), h('th', null, 'Situação'), h('th', null, ''))),
+        h('tbody', null, ...l.map((i) => { const [st, cor] = sit(i); return h('tr', { class: 'cli-lin' + (i.novo ? ' cli-novo' : ''), 'data-id': i.id },
+          h('td', null, h('b', null, i.titulo), i.novo ? h('span', { class: 'cli-nv' }, i.status === 'pago' ? 'pagou agora' : 'novo') : null, h('div', { class: 'small muted' }, tipo === 'comunicado' ? (i.destino?.length ? `${i.destino.length} cliente${i.destino.length > 1 ? 's' : ''}` : 'Todos os clientes') : `${i.razao ? nomeEmp(i) : ''}${i.venc && ['guia', 'honorario'].includes(tipo) ? ` · vence ${dmy(i.venc)}` : ''}${i.comp && !T.mes ? ` · comp. ${compTxt(i.comp)}` : ''}`)),
+          h('td', { class: 'nowrap' }, ['guia', 'honorario', 'parcelamento'].includes(tipo) ? (i.valor != null ? brl(i.valor) : '—') : ['solicitacao', 'certidao'].includes(tipo) ? (i.venc ? dmy(i.venc) : '—') : tipo === 'arquivo' && i.venc ? `vale até ${dmy(i.venc)}` : dmy(i.criado_em)),
           h('td', null, hist(i), i.resposta_texto ? h('div', { class: 'small cli-resp' }, `“${i.resposta_texto}”`) : null),
           h('td', null, h('span', { class: 'chip ' + cor }, st)),
           h('td', { class: 'r' },
@@ -108,31 +152,85 @@ export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
         tot != null ? h('div', { class: 'cli-tot' }, h('span', null, `${l.length} ${l.length === 1 ? T.um : T.nome.toLowerCase()}`), h('b', null, brl(tot))) : null)
         : h('div', { class: 'vazio2' }, icon(T.ic, 26), h('b', null, itens.length ? 'Nada neste filtro' : `Nenhum${T.art === 'uma' ? 'a' : ''} ${T.um} ${T.mes ? 'nesta competência' : 'ainda'}`), h('p', null, itens.length ? 'Troque o filtro acima.' : `Clique em “+ ${botao}” para enviar ao cliente.`)));
   };
-  const botao = { guia: 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento' }[tipo];
+  const botao = { guia: 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento', certidao: 'Enviar certidão' }[tipo];
   const acoes = [
     T.mes ? h('input', { type: 'month', class: 'input cli-mes', value: comp, id: 'cli-comp', onchange: (e) => { if (e.target.value) { estado.comp = e.target.value; recarregar(); } } }) : null,
     h('input', { class: 'input cli-busca', placeholder: 'Buscar', value: estado.q, oninput: (e) => { estado.q = e.target.value; desenha(); } }),
     tipo === 'honorario' ? h('button', { class: 'btn ghost', id: 'cli-repetir', onclick: () => repetirHonorarios({ S, comp, depois: recarregar }) }, 'Repetir do mês anterior') : null,
+    tipo === 'guia' ? h('button', { class: 'btn ghost', id: 'cli-lote', onclick: () => enviarLote({ S, emps, depois: recarregar }) }, icon('upload', 14), ' Enviar em lote') : null,
     h('button', { class: 'btn primary', id: 'cli-novo-item', onclick: () => formItem({ S, tipo, emps, depois: recarregar }) }, '+ ' + botao)];
   desenha();
-  const sub = { guia: 'Guias de impostos para os clientes pagarem, com o histórico de cada uma', honorario: 'Honorários do escritório: aparecem em “A pagar” para o cliente', comunicado: 'Avisos para todos os clientes ou só os escolhidos', solicitacao: 'O que você pede ao cliente: ele responde pelo app com o arquivo', recebido: 'Declarações e recibos entregues: Simples, Presumido e Real', arquivo: 'Documentos permanentes de cada empresa', parcelamento: 'Parcelamentos da Receita, PGFN, Estado, Município e outros' }[tipo];
+  const sub = { guia: 'Guias de impostos para os clientes pagarem. O apura. lê o PDF e confere a empresa e o valor.', honorario: 'Honorários do escritório: aparecem em “A pagar” para o cliente', comunicado: 'Avisos para todos os clientes ou só os escolhidos', solicitacao: 'O que você pede ao cliente: ele responde pelo app com o arquivo', recebido: 'Declarações e recibos entregues: Simples, Presumido e Real', arquivo: 'Documentos permanentes de cada empresa', parcelamento: 'Parcelamentos da Receita, PGFN, Estado, Município e outros', certidao: 'Certidões negativas de cada empresa, com a validade' }[tipo];
   return h('div', null, cabecalho(T.nome, sub, acoes.filter(Boolean)), corpo);
 }
 
+// ------------------------------------------------------------------ leitura do PDF da guia (comum ao envio um a um e em lote)
+async function lerPdfGuia(f) {
+  const L = await import('../fiscal/leitura.js');
+  return lerGuia(await L.textoDoPdf(new Uint8Array(await f.arrayBuffer())));
+}
+// dados que ficam junto da guia (o cliente copia o código; a agenda reconhece a guia)
+const dadosDaLeitura = (g) => ({ modelo: g.modelo, chave: g.chave, linha: g.linha || '', pix: g.pixCopia || '', cnpj: g.cnpj || '', ie: g.ie || '', codigos: g.codigos.map((c) => c.cod), parcela: g.parcela || '' });
+const NIVEL = { ok: ['Conferida', 'ok'], conferir: ['Conferir', 'warn'], travada: ['Travada', 'err'] };
+function caixaLeitura(g, emp, extra = []) {
+  const it = (ok, t) => h('li', { class: ok === true ? 'ok' : ok === false ? 'err' : 'warn' }, ok === true ? '✓ ' : ok === false ? '✕ ' : '! ', t);
+  return h('div', { class: 'cli-leit', id: 'cli-leit' }, h('b', null, `Leitura do PDF · ${g.nomeModelo}`), h('ul', null,
+    it(emp.nivel === 'ok' ? true : emp.nivel === 'travada' ? false : null, g.cnpj ? `CNPJ ${fmtCNPJ(g.cnpj)}${emp.empresa ? ' → ' + nomeEmp(emp.empresa) : ''}${emp.motivo ? '. ' + emp.motivo : ''}` : g.ie ? `Inscrição Estadual ${g.ie}${emp.empresa ? ' → ' + nomeEmp(emp.empresa) : ''}${emp.motivo ? '. ' + emp.motivo : ''}` : emp.motivo),
+    g.barras ? it(g.barras.ok && !g.problemas.length, g.barras.ok ? `Valor ${brl(g.valor)} conferido com o código de barras` : 'Código de barras com dígito errado') : it(null, g.modelo === 'gfd' ? 'FGTS Digital: pago por Pix, sem código de barras. Confira o valor.' : 'Sem código de barras: confira o valor'),
+    ...g.problemas.filter((p) => !/código de barras tem dígito/.test(p)).map((p) => it(false, p)),
+    ...g.avisos.map((a) => it(null, a)), ...extra));
+}
+
 // ------------------------------------------------------------------ formulário (novo ou alterar)
-function formItem({ S, tipo, emps, item = null, depois }) {
+// pre: dados já preenchidos (guias dos módulos); fixa: empresa travada (página do cliente); esc: escritório (padrão: o aberto)
+export function formItem({ S, tipo, emps, item = null, depois, pre = null, fixa = null, esc = S.escritorio }) {
   const T = TIPOS[tipo];
-  const st = item ? { ...item, dados: { ...(item.dados || {}) }, destino: item.destino ? [...item.destino] : [] } : { tipo, titulo: T.titulo0 || '', texto: '', comp: T.campos.includes('comp') ? (estado.comp || S.comp || '') : '', venc: '', valor: '', dados: {}, arquivo: '', arquivo_nome: '', destino: [], empresa_id: emps.length === 1 ? emps[0].id : '' };
+  const st = item ? { ...item, dados: { ...(item.dados || {}) }, destino: item.destino ? [...item.destino] : [] }
+    : { tipo, titulo: T.titulo0 || '', texto: '', comp: T.campos.includes('comp') ? (estado.comp || S.comp || '') : '', venc: '', valor: '', dados: {}, arquivo: '', arquivo_nome: '', destino: [], empresa_id: fixa?.id || (emps.length === 1 ? emps[0].id : ''), ...(pre || {}) };
   let novoArq = null;
+  let leitura = null; let conferido = false; let forcar = false;
   const err = h('div', { class: 'small', id: 'cli-item-err', style: { color: '#B42318', minHeight: '16px' } });
   const campo = (rot, el) => h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, rot), el);
-  const inp = (k, extra = {}) => h('input', { class: 'input', value: st[k] ?? '', oninput: (e) => { st[k] = e.target.value; err.textContent = ''; }, ...extra });
+  const els = {};
+  const inp = (k, extra = {}) => (els[k] = h('input', { class: 'input', value: st[k] ?? '', oninput: (e) => { st[k] = e.target.value; err.textContent = ''; }, ...extra }));
   const partes = [];
   let acessos = [];
   const destBox = h('div', { class: 'cli-emps' });
+  const leitBox = h('div');
+  const esperado = st.dados?.esperado || null;
+  const pintaLeitura = () => {
+    if (!leitura) { rc(leitBox); return; }
+    const extra = [];
+    if (esperado && leitura.g.valor != null && Math.abs(leitura.g.valor - esperado.valor) > 0.009) extra.push(h('li', { class: 'err' }, `✕ O valor da guia (${brl(leitura.g.valor)}) é diferente do apurado no apura. (${brl(esperado.valor)}).`));
+    else if (esperado && leitura.g.valor != null) extra.push(h('li', { class: 'ok' }, `✓ Valor igual ao apurado no apura. (${brl(esperado.valor)})`));
+    if (esperado?.codigos?.length && leitura.g.codigos.length && !esperado.codigos.some((c) => leitura.g.codigos.some((x) => x.cod === String(c)))) extra.push(h('li', { class: 'err' }, `✕ O código da guia (${leitura.g.codigos.map((c) => c.cod).join(', ')}) não é o esperado (${esperado.codigos.join(', ')}).`));
+    const precisaConf = leitura.emp.nivel === 'conferir' || (!leitura.g.cnpj && !leitura.g.ie);
+    const difModulo = extra.some((x) => x.classList.contains('err'));
+    rc(leitBox, caixaLeitura(leitura.g, leitura.emp, extra),
+      precisaConf && leitura.emp.nivel !== 'travada' ? h('label', { class: 'cli-at' }, h('input', { type: 'checkbox', id: 'cli-it-conferi', checked: conferido, onchange: (e) => { conferido = e.target.checked; } }), h('span', null, 'Conferi: esta guia é mesmo desta empresa')) : null,
+      difModulo ? h('label', { class: 'cli-at' }, h('input', { type: 'checkbox', id: 'cli-it-forcar', checked: forcar, onchange: (e) => { forcar = e.target.checked; } }), h('span', null, 'Enviar mesmo assim (conferi a diferença)')) : null);
+  };
+  const lerArquivo = async (f) => {
+    if (tipo !== 'guia' || !/pdf$/i.test(f.type || f.name)) return;
+    rc(leitBox, h('div', { class: 'small muted' }, 'Lendo o PDF…'));
+    try {
+      const g = await lerPdfGuia(f);
+      const fx = fixa || (st.empresa_id && (pre?.empresa_id || item) ? emps.find((e) => e.id === st.empresa_id) : null);
+      const emp = empresaDaGuia(g, fixa ? [fixa, ...emps.filter((e) => e.id !== fixa.id)] : emps, fx);
+      leitura = { g, emp }; conferido = false; forcar = false;
+      if (emp.empresa && emp.nivel !== 'travada' && !fixa) { st.empresa_id = emp.empresa.id; if (els.empresa) els.empresa.value = emp.empresa.id; }
+      if (!pre && !item) { st.titulo = g.titulo; if (els.titulo) els.titulo.value = g.titulo; }
+      if (g.comp && (!st.comp || !pre)) { st.comp = g.comp; if (els.comp) els.comp.value = g.comp; }
+      if (g.venc) { st.venc = g.venc; if (els.venc) els.venc.value = g.venc; }
+      if (g.valor != null) { st.valor = String(g.valor); if (els.valor) { els.valor.value = g.valor; els.valor.readOnly = !!g.barras?.ok; } }
+      st.dados = { ...st.dados, ...dadosDaLeitura(g) };
+      pintaLeitura();
+    } catch (e) { leitura = null; rc(leitBox, h('div', { class: 'small muted' }, 'Não consegui ler este PDF (' + (e.message || e) + '). Preencha à mão e confira a empresa.')); }
+  };
   for (const c of T.campos) {
     if (c === 'empresa') {
-      partes.push(campo('Empresa', h('select', { class: 'input', id: 'cli-it-emp', onchange: (e) => { st.empresa_id = e.target.value; } }, h('option', { value: '' }, 'Escolha a empresa'), ...emps.map((e) => h('option', { value: e.id, selected: st.empresa_id === e.id }, `${nomeEmp(e)} · ${fmtCNPJ(e.cnpj)}`)))));
+      els.empresa = h('select', { class: 'input', id: 'cli-it-emp', disabled: !!fixa, onchange: (e) => { st.empresa_id = e.target.value; if (leitura) { leitura.emp = empresaDaGuia(leitura.g, emps, emps.find((x) => x.id === st.empresa_id) || null); pintaLeitura(); } } }, h('option', { value: '' }, 'Escolha a empresa'), ...emps.map((e) => h('option', { value: e.id, selected: st.empresa_id === e.id }, `${nomeEmp(e)} · ${fmtCNPJ(e.cnpj)}`)));
+      partes.push(campo('Empresa', els.empresa));
     } else if (c === 'titulo') {
       const dl = T.sug ? h('datalist', { id: 'cli-sug-' + tipo }, ...T.sug.map((x) => h('option', { value: x }))) : null;
       partes.push(campo(tipo === 'comunicado' ? 'Título' : tipo === 'parcelamento' ? 'Descrição (órgão e número)' : 'Nome', h('div', null, inp('titulo', { id: 'cli-it-titulo', list: dl ? 'cli-sug-' + tipo : null, maxlength: 160, placeholder: T.sug ? 'Escolha ou escreva' : '' }), dl)));
@@ -151,32 +249,46 @@ function formItem({ S, tipo, emps, item = null, depois }) {
       const alguns = h('label', { class: 'cli-at' }, h('input', { type: 'radio', name: 'cli-dest', id: 'cli-dest-alguns', checked: !!st.destino.length, onchange: () => { destBox.style.display = ''; } }), h('span', null, 'Escolher clientes'));
       destBox.style.display = st.destino.length ? '' : 'none';
       partes.push(campo('Para quem', h('div', null, todos, alguns, destBox)));
-      S.store.clienteAcessos(S.escritorio).then((l) => { acessos = l.filter((a) => a.ativo !== false); rc(destBox, ...(acessos.length ? acessos.map((a) => h('label', { class: 'cli-emp' }, h('input', { type: 'checkbox', checked: st.destino.includes(a.id), onchange: (e) => { if (e.target.checked) st.destino.push(a.id); else st.destino = st.destino.filter((x) => x !== a.id); } }), h('span', null, h('b', null, a.nome), h('small', { class: 'muted' }, a.email)))) : [h('small', { class: 'muted' }, 'Nenhum cliente com acesso ainda.')])); }).catch(() => {});
+      S.store.clienteAcessos(esc).then((l) => { acessos = l.filter((a) => a.ativo !== false); rc(destBox, ...(acessos.length ? acessos.map((a) => h('label', { class: 'cli-emp' }, h('input', { type: 'checkbox', checked: st.destino.includes(a.id), onchange: (e) => { if (e.target.checked) st.destino.push(a.id); else st.destino = st.destino.filter((x) => x !== a.id); } }), h('span', null, h('b', null, a.nome), h('small', { class: 'muted' }, a.email)))) : [h('small', { class: 'muted' }, 'Nenhum cliente com acesso ainda.')])); }).catch(() => {});
     } else if (c === 'arquivo') {
       const rot = h('span', { class: 'small' }, st.arquivo_nome || 'Nenhum arquivo');
-      const fi = h('input', { type: 'file', id: 'cli-it-arq', accept: 'application/pdf,image/*,.xml,.zip,.txt,.xlsx,.docx', style: { display: 'none' }, onchange: (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20 * 1024 * 1024) { err.textContent = 'O arquivo passa de 20 MB.'; return; } novoArq = f; rot.textContent = f.name; err.textContent = ''; } });
+      const fi = h('input', { type: 'file', id: 'cli-it-arq', accept: tipo === 'guia' ? 'application/pdf,image/*' : 'application/pdf,image/*,.xml,.zip,.txt,.xlsx,.docx', style: { display: 'none' }, onchange: (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20 * 1024 * 1024) { err.textContent = 'O arquivo passa de 20 MB.'; return; } novoArq = f; rot.textContent = f.name; err.textContent = ''; lerArquivo(f); } });
       partes.push(campo(T.rotArq || (T.arqObrig ? 'Arquivo' : 'Arquivo (PDF da guia)'), h('div', { class: 'cli-arq' }, h('label', { class: 'btn ghost sm', for: 'cli-it-arq' }, st.arquivo ? 'Trocar arquivo' : 'Escolher arquivo'), rot, fi)));
+      if (tipo === 'guia') partes.push(leitBox);
     }
   }
+  if (esperado) partes.unshift(h('div', { class: 'cli-esp' }, icon('chart', 15), h('span', null, `Apurado no apura.: ${brl(esperado.valor)}${esperado.codigos?.length ? ' · código ' + esperado.codigos.join(', ') : ''}. Anexe o PDF da guia: o apura. confere o valor e o código.`)));
   if (item && ['guia', 'honorario'].includes(tipo)) partes.push(h('label', { class: 'cli-at' }, h('input', { type: 'checkbox', id: 'cli-it-pago', checked: st.status === 'pago', onchange: (e) => { st.status = e.target.checked ? 'pago' : 'aberto'; } }), h('span', null, 'Marcar como paga (o cliente pagou e avisou por fora)')));
   if (item && tipo === 'solicitacao' && st.status !== 'concluido') partes.push(h('label', { class: 'cli-at' }, h('input', { type: 'checkbox', id: 'cli-it-concl', onchange: (e) => { st.status = e.target.checked ? 'concluido' : item.status; } }), h('span', null, 'Marcar como concluída (já recebi tudo)')));
+  let notificar = !item;
+  partes.push(h('label', { class: 'cli-at cli-notif' }, h('input', { type: 'checkbox', id: 'cli-it-notif', checked: notificar, onchange: (e) => { notificar = e.target.checked; } }), h('span', null, icon('msg', 14), ' Notificar o cliente pelo WhatsApp (mensagem pronta)')));
   const salvar = async (b) => {
     if (T.campos.includes('empresa') && !st.empresa_id) { err.textContent = 'Escolha a empresa.'; return; }
     if (!String(st.titulo || '').trim()) { err.textContent = 'Escreva o nome.'; return; }
     if (tipo === 'comunicado' && !String(st.texto || '').trim()) { err.textContent = 'Escreva a mensagem.'; return; }
     if (['guia', 'honorario'].includes(tipo) && (!st.venc || st.valor === '' || st.valor == null)) { err.textContent = 'Informe o vencimento e o valor.'; return; }
     if (T.arqObrig && !st.arquivo && !novoArq) { err.textContent = 'Escolha o arquivo.'; return; }
+    if (tipo === 'certidao' && !st.venc) { err.textContent = 'Informe a validade da certidão.'; return; }
     if (tipo === 'comunicado' && document.getElementById('cli-dest-alguns')?.checked && !st.destino.length) { err.textContent = 'Marque pelo menos um cliente.'; return; }
+    if (leitura) {
+      if (leitura.emp.nivel === 'travada' && (leitura.g.cnpj || leitura.g.ie)) { err.textContent = 'Envio travado: ' + leitura.emp.motivo; return; }
+      if (leitura.g.problemas.some((p) => /bate|dígito/.test(p))) { err.textContent = 'Envio travado: ' + leitura.g.problemas[0]; return; }
+      if ((leitura.emp.nivel === 'conferir' || (!leitura.g.cnpj && !leitura.g.ie)) && !conferido) { err.textContent = 'Confira a empresa e marque “Conferi”.'; return; }
+      if (leitura.emp.empresa && leitura.emp.nivel !== 'travada' && st.empresa_id !== leitura.emp.empresa.id && (leitura.g.cnpj || leitura.g.ie)) { err.textContent = `O PDF é de ${nomeEmp(leitura.emp.empresa)}: escolha essa empresa ou troque o PDF.`; return; }
+      if (leitBox.querySelector('li.err') && !forcar && leitBox.querySelector('#cli-it-forcar')) { err.textContent = 'O valor ou o código é diferente do apurado: confira e marque “Enviar mesmo assim”.'; return; }
+    }
     b.disabled = true;
     try {
       const antigo = item?.arquivo || '';
-      if (novoArq) { st.arquivo = await S.store.cliUpload(caminhoCli(S.escritorio, tipo === 'comunicado' ? null : st.empresa_id, novoArq.name), novoArq); st.arquivo_nome = novoArq.name; }
-      const p = { id: item?.id || null, tipo, empresa_id: st.empresa_id || null, titulo: st.titulo, texto: st.texto || '', comp: st.comp || '', venc: st.venc || '', valor: st.valor === '' || st.valor == null ? '' : String(st.valor), dados: st.dados, arquivo: st.arquivo || '', arquivo_nome: st.arquivo_nome || '', destino: tipo === 'comunicado' ? st.destino : null };
+      if (novoArq) { st.arquivo = await S.store.cliUpload(caminhoCli(esc, tipo === 'comunicado' ? null : st.empresa_id, novoArq.name), novoArq); st.arquivo_nome = novoArq.name; }
+      const dados = { ...st.dados }; delete dados.esperado; if (esperado) dados.apurado = esperado.valor;
+      const p = { id: item?.id || null, tipo, empresa_id: st.empresa_id || null, titulo: st.titulo, texto: st.texto || '', comp: st.comp || '', venc: st.venc || '', valor: st.valor === '' || st.valor == null ? '' : String(st.valor), dados, arquivo: st.arquivo || '', arquivo_nome: st.arquivo_nome || '', destino: tipo === 'comunicado' ? st.destino : null };
+      if (tipo === 'certidao' && !item) p.status = 'concluido';
       if (item && st.status && st.status !== item.status) p.status = st.status;
-      const id = await S.store.cliSalvarItem(S.escritorio, p);
-      if (novoArq && antigo && antigo !== st.arquivo) { /* o arquivo anterior fica guardado até a exclusão do item */ }
+      const id = await S.store.cliSalvarItem(esc, p);
+      void antigo;
       fechar(); depois?.();
-      if (!item) avisoWhats(S, { ...p, id, valor: p.valor === '' ? null : Number(p.valor) }); else toast('Alterado.');
+      if (notificar) avisoWhats(S, { ...p, id, valor: p.valor === '' ? null : Number(p.valor) }, null, esc); else toast(item ? 'Alterado.' : 'Enviado ao cliente.');
     } catch (e) { err.textContent = e.message; b.disabled = false; }
   };
   const excluir = async () => {
@@ -184,8 +296,99 @@ function formItem({ S, tipo, emps, item = null, depois }) {
     try { await S.store.cliExcluirItem(item.id); fechar(); depois?.(); toast('Excluído.'); } catch (e) { err.textContent = e.message; }
   };
   const bOk = h('button', { class: 'btn primary', id: 'cli-it-ok', onclick: () => salvar(bOk) }, item ? 'Salvar' : 'Enviar ao cliente');
-  const fechar = abrirModal(item ? `Alterar ${T.um}` : { guia: 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento' }[tipo],
+  const fechar = abrirModal(item ? `Alterar ${T.um}` : { guia: fixa ? `Enviar guia · ${nomeEmp(fixa)}` : 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento', certidao: 'Enviar certidão' }[tipo],
     [h('div', { class: 'cli-form' }, ...partes, err, h('div', { class: 'cli-facts' }, item ? h('button', { class: 'btn ghost dexcl', onclick: excluir }, 'Excluir') : h('span'), bOk))]);
+}
+
+// guias dos módulos (PIS/COFINS, ICMS, retenções…): abre o envio já preenchido; o PDF é conferido com o apurado
+export function enviarGuiaModulo(S, { empresa, titulo, comp, venc, valor, codigos = [] }) {
+  const esc = empresa.meuEscritorio || null;
+  if (!esc) { toast('Esta empresa não está em um escritório: a Área do Cliente é de cada escritório.'); return; }
+  const emps = empsDoEsc(S, esc);
+  formItem({ S, tipo: 'guia', emps, esc, depois: () => toast('Guia enviada ao cliente.'), pre: { empresa_id: empresa.id, titulo, comp: comp || '', venc: venc || '', valor: valor != null ? String(Math.round(valor * 100) / 100) : '', dados: { esperado: { valor: Math.round((Number(valor) || 0) * 100) / 100, codigos: codigos.map(String) } } } });
+}
+
+// ------------------------------------------------------------------ envio em lote
+async function enviarLote({ S, emps, depois, esc = S.escritorio }) {
+  const linhas = [];
+  let notificar = true;
+  const lista = h('div', { class: 'cli-lote' });
+  const pe = h('div', { class: 'cli-lotep' });
+  const fi = h('input', { type: 'file', id: 'cli-lote-arq', multiple: true, accept: 'application/pdf', style: { display: 'none' }, onchange: (e) => { adicionar([...(e.target.files || [])]); e.target.value = ''; } });
+  const zona = h('label', { class: 'cli-drop', for: 'cli-lote-arq', ondragover: (e) => { e.preventDefault(); zona.classList.add('on'); }, ondragleave: () => zona.classList.remove('on'), ondrop: (e) => { e.preventDefault(); zona.classList.remove('on'); adicionar([...(e.dataTransfer?.files || [])].filter((f) => /pdf$/i.test(f.type || f.name))); } },
+    icon('upload', 22), h('b', null, 'Escolha ou arraste os PDFs das guias'), h('small', null, 'DAS, DARF, DCTFWeb, parcelamentos, DAR, DAM/ISS, FGTS. A empresa sai do CNPJ dentro do PDF, nunca do nome do arquivo.'));
+  const existentes = new Map();
+  const jaEnviada = async (L) => {
+    const comps = [...new Set([L.comp, L.g.comp].filter(Boolean))];
+    for (const c of comps) if (!existentes.has(c)) existentes.set(c, await S.store.cliItens(esc, 'guia', c).catch(() => []));
+    return comps.flatMap((c) => existentes.get(c)).find((i) => i.empresa_id === L.empId && ((L.g.linha && i.dados?.linha === L.g.linha) || (Math.abs((Number(i.valor) || 0) - (L.g.valor || 0)) < 0.01 && i.venc === L.g.venc && (i.dados?.chave || '') === L.g.chave)));
+  };
+  const avaliar = async (L) => {
+    const e = empresaDaGuia(L.g, emps);
+    L.empId = L.escolhida || e.empresa?.id || ''; L.nivel = e.nivel; L.motivo = e.motivo;
+    if (L.escolhida && !L.g.cnpj && !L.g.ie) { L.nivel = 'conferir'; L.motivo = 'Empresa escolhida à mão: confira.'; }
+    if (L.g.problemas.length) { L.nivel = 'travada'; L.motivo = L.g.problemas[0]; }
+    if (!L.g.venc || L.g.valor == null) { L.nivel = 'travada'; L.motivo = L.motivo || 'Faltou o vencimento ou o valor.'; }
+    const dup = linhas.find((x) => x !== L && x.g.linha && x.g.linha === L.g.linha && linhas.indexOf(x) < linhas.indexOf(L));
+    if (dup) { L.nivel = 'travada'; L.motivo = `PDF repetido (igual a ${dup.f.name}).`; }
+    else if (L.nivel !== 'travada' && L.empId) { const j = await jaEnviada(L); if (j) { L.nivel = 'conferir'; L.motivo = `Parece já enviada em ${dmy(j.criado_em)} (${j.titulo}).`; } }
+    L.incluir = L.nivel === 'ok' || (L.nivel === 'conferir' && L.conferi);
+  };
+  const adicionar = async (fs) => {
+    for (const f of fs) {
+      if (linhas.some((x) => x.f.name === f.name && x.f.size === f.size)) continue;
+      const L = { f, g: null, lendo: true, conferi: false, incluir: false }; linhas.push(L); desenha();
+      try { L.g = await lerPdfGuia(f); L.titulo = L.g.titulo; L.comp = L.g.comp; await avaliar(L); }
+      catch (e) { L.g = { problemas: ['Não consegui ler este PDF: ' + (e.message || e)], avisos: [], codigos: [] }; L.nivel = 'travada'; L.motivo = L.g.problemas[0]; }
+      L.lendo = false; desenha();
+    }
+  };
+  const desenha = () => {
+    const okN = linhas.filter((L) => L.incluir).length;
+    rc(lista, ...(linhas.length ? [h('table', { class: 'tbl cli-lotet' },
+      h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Guia'), h('th', null, 'Empresa'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Vencimento'), h('th', null, 'Situação'))),
+      h('tbody', null, ...linhas.map((L, i) => {
+        if (L.lendo) return h('tr', null, h('td'), h('td', { colspan: 5 }, h('span', { class: 'small muted' }, `Lendo ${L.f.name}…`)));
+        const [st, cor] = NIVEL[L.nivel] || NIVEL.travada;
+        const e = emps.find((x) => x.id === L.empId);
+        const podeEscolher = L.g && !L.g.cnpj && !L.g.ie && !L.g.problemas?.length;
+        return h('tr', { class: 'cli-lote-' + L.nivel, 'data-i': i },
+          h('td', null, h('input', { type: 'checkbox', class: 'cli-lote-inc', checked: L.incluir, disabled: L.nivel === 'travada' || (L.nivel === 'conferir' && !L.conferi), onchange: (ev) => { L.incluir = ev.target.checked; desenha(); } })),
+          h('td', null, h('input', { class: 'input cli-ins', value: L.titulo || '', 'aria-label': 'Nome da guia', oninput: (ev) => { L.titulo = ev.target.value; } }), h('div', { class: 'small muted' }, `${L.f.name}${L.comp ? ' · comp. ' + compTxt(L.comp) : ''}`)),
+          h('td', null, podeEscolher ? h('select', { class: 'input cli-ins cli-lote-emp', onchange: async (ev) => { L.escolhida = ev.target.value || null; await avaliar(L); desenha(); } }, h('option', { value: '' }, 'Escolha a empresa'), ...emps.map((x) => h('option', { value: x.id, selected: L.empId === x.id }, `${nomeEmp(x)} · ${fmtCNPJ(x.cnpj)}`)))
+            : e ? h('span', null, h('b', null, nomeEmp(e)), h('div', { class: 'small muted' }, fmtCNPJ(e.cnpj))) : h('span', { class: 'small muted' }, L.g?.cnpj ? `CNPJ ${fmtCNPJ(L.g.cnpj)}` : '—')),
+          h('td', { class: 'r nowrap' }, L.g?.valor != null ? brl(L.g.valor) : '—', L.g?.barras?.ok ? h('div', { class: 'small ok' }, '✓ código de barras') : null),
+          h('td', { class: 'nowrap' }, L.g?.venc ? dmy(L.g.venc) : '—'),
+          h('td', null, h('span', { class: 'chip ' + cor }, st), L.motivo ? h('div', { class: 'small cli-lote-mot' }, L.motivo) : null, L.g?.avisos?.length ? h('div', { class: 'small muted' }, L.g.avisos.join(' ')) : null,
+            L.nivel === 'conferir' ? h('label', { class: 'cli-at cli-atp' }, h('input', { type: 'checkbox', class: 'cli-lote-conf', checked: L.conferi, onchange: (ev) => { L.conferi = ev.target.checked; L.incluir = L.conferi; desenha(); } }), h('span', null, 'Conferi')) : null));
+      })))] : []));
+    rc(pe, h('label', { class: 'cli-at' }, h('input', { type: 'checkbox', id: 'cli-lote-notif', checked: notificar, onchange: (ev) => { notificar = ev.target.checked; } }), h('span', null, 'Notificar os clientes pelo WhatsApp')),
+      h('span', { class: 'small muted' }, linhas.length ? `${okN} de ${linhas.length} prontas para enviar${linhas.some((L) => L.nivel === 'travada') ? ' · as travadas não saem' : ''}` : ''),
+      h('button', { class: 'btn primary', id: 'cli-lote-ok', disabled: !okN, onclick: (ev) => enviar(ev.currentTarget) }, okN ? `Enviar ${okN} guia${okN > 1 ? 's' : ''}` : 'Enviar'));
+  };
+  const enviar = async (b) => {
+    const sel = linhas.filter((L) => L.incluir && L.nivel !== 'travada' && L.empId);
+    if (!sel.length) return;
+    const porEmp = {}; for (const L of sel) porEmp[L.empId] = (porEmp[L.empId] || 0) + 1;
+    if (!(await confirmar({ titulo: `Enviar ${sel.length} guia${sel.length > 1 ? 's' : ''}?`, texto: Object.entries(porEmp).map(([id, n]) => { const e = emps.find((x) => x.id === id); return `${n} para ${e ? nomeEmp(e) + ' (' + fmtCNPJ(e.cnpj) + ')' : id}`; }).join(' · '), ok: 'Enviar' }))) return;
+    b.disabled = true; b.textContent = 'Enviando…';
+    const feitas = [];
+    for (const L of sel) {
+      try {
+        const arq = await S.store.cliUpload(caminhoCli(esc, L.empId, L.f.name), L.f);
+        const p = { tipo: 'guia', empresa_id: L.empId, titulo: (L.titulo || L.g.titulo).trim(), texto: '', comp: L.comp || L.g.comp || '', venc: L.g.venc, valor: String(L.g.valor), dados: dadosDaLeitura(L.g), arquivo: arq, arquivo_nome: L.f.name };
+        const id = await S.store.cliSalvarItem(esc, p);
+        feitas.push({ ...p, id, valor: L.g.valor }); L.enviada = true;
+      } catch (e) { L.nivel = 'travada'; L.motivo = 'Não enviada: ' + e.message; L.incluir = false; }
+    }
+    try { sessionStorage.setItem('apura.cli.lote', JSON.stringify({ ids: feitas.map((x) => x.id), em: Date.now() })); } catch { /* */ }
+    const falhas = sel.length - feitas.length;
+    fechar(); depois?.();
+    toast(`${feitas.length} guia${feitas.length === 1 ? '' : 's'} enviada${feitas.length === 1 ? '' : 's'}.${falhas ? ` ${falhas} não ${falhas === 1 ? 'foi' : 'foram'}.` : ''} Dá para desfazer por ${LOTE_MIN} minutos.`);
+    if (notificar && feitas.length) avisoLote(S, feitas, esc);
+  };
+  desenha();
+  const fechar = abrirModal('Enviar guias em lote', [h('div', { class: 'cli-lotew' }, zona, fi, lista, pe)], [], true);
 }
 
 // honorários: copia os do mês anterior para esta competência (com o vencimento um mês depois)
@@ -253,8 +456,11 @@ export async function viewCliMsgs({ S, cabecalho, recarregar }) {
 export async function pendenciasCli(S, irEsc) {
   let r;
   try { r = await S.store.cliResumo(S.escritorio); } catch (e) { return h('div', { class: 'msg info slim' }, e.message); }
+  const nv = r.novas || {};
   const caixa = (n, t, sub, k, cor) => h('button', { type: 'button', class: 'cli-pend' + (n ? ' ' + cor : ''), onclick: () => irEsc(k) }, h('strong', null, String(n)), h('span', null, h('b', null, t), h('small', null, sub)));
   return h('div', { class: 'cli-pends' },
+    caixa((nv.guia || 0) + (nv.honorario || 0), 'Pagas pelo cliente', 'novidade: o cliente marcou como paga', 'cli_guias', 'ok'),
+    caixa(r.pedidos || 0, 'Pedidos dos clientes', `${(nv.nota || 0) + (nv.certidao || 0) + (nv.pedido || 0)} novo(s): notas, certidões e outros`, 'cli_pedidos', 'warn'),
     caixa(r.nao_vistas, 'Guias não vistas', 'o cliente ainda não abriu', 'cli_guias', 'warn'),
     caixa(r.vencendo + r.vencidas, 'Vencendo ou vencidas', 'em aberto, até 3 dias', 'cli_guias', r.vencidas ? 'err' : 'warn'),
     caixa(r.respondidas, 'Respostas recebidas', `${r.solicitacoes} pedido${r.solicitacoes === 1 ? '' : 's'} aguardando`, 'cli_solic', 'ok'),

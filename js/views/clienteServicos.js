@@ -1,0 +1,372 @@
+// apura. — Área do Cliente: serviços do app do cliente (agenda, certidões, pedidos, emissão de nota,
+// comunicados, honorários, meus dados) e o resumo de um pedido de nota (usado também pelo escritório).
+import { h, icon, toast } from '../ui.js';
+import { feriadosDoAno } from '../feriados.js';
+
+const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
+const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
+const compTxt = (c) => (c ? `${c.slice(5, 7)}/${c.slice(0, 4)}` : '');
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const hojeISO = () => new Date().toISOString().slice(0, 10);
+const docFmt = (d) => { const x = String(d || '').replace(/\D/g, ''); return x.length === 14 ? x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : x.length === 11 ? x.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : String(d || ''); };
+const n2 = (v) => { const x = Number(String(v ?? '').replace(/\./g, '').replace(',', '.')); return Number.isFinite(x) ? x : 0; };
+
+export const PRAZO_GUIAS = 'O prazo para envio das guias é de 2 a 3 dias úteis antes do vencimento.';
+export const PRAZO_CERT = 'O prazo para envio é de até 3 dias úteis.';
+export const CERTIDOES = [
+  { k: 'federal', nome: 'Certidão negativa federal', sub: 'Receita Federal e PGFN' },
+  { k: 'estadual', nome: 'Certidão negativa estadual', sub: 'Secretaria da Fazenda do estado' },
+  { k: 'municipal', nome: 'Certidão negativa municipal', sub: 'Prefeitura' },
+  { k: 'fgts', nome: 'Certificado de regularidade do FGTS', sub: 'CRF · Caixa' },
+  { k: 'trabalhista', nome: 'Certidão negativa de débitos trabalhistas', sub: 'CNDT · Tribunal Superior do Trabalho' },
+];
+export const ASSUNTOS = ['Certificado digital', 'Alteração contratual', 'Declaração ou documento', 'Dúvida', 'Abertura de filial', 'Admissão ou demissão', 'Outro'];
+export const SIT_PEDIDO = { aberto: ['Solicitação enviada', 'ab'], andamento: ['Em andamento', 'ab'], concluido: ['Concluído', 'ok'], respondido: ['Respondido', 'ok'] };
+const sitNota = (s) => (s === 'concluido' ? ['Sua nota está pronta', 'ok'] : s === 'andamento' ? ['Em emissão', 'ab'] : ['Solicitação enviada', 'ab']);
+export const sitTxt = (it) => (it.tipo === 'nota' ? sitNota(it.status) : it.tipo === 'certidao' && it.status === 'concluido' ? ['Certidão enviada', 'ok'] : SIT_PEDIDO[it.status] || ['', '']);
+
+// ------------------------------------------------------------------ ajudas de tela
+const pill = ([t, c]) => h('span', { class: 'ca-pill ' + c }, t);
+// rótulo com a interrogação que explica o campo
+function rot(t, ajuda, obrig = false) {
+  const txt = h('small', { class: 'ca-ajtxt', hidden: true }, ajuda);
+  const b = ajuda ? h('button', { type: 'button', class: 'ca-aj', 'aria-label': 'O que é ' + t, title: ajuda, onclick: () => { txt.hidden = !txt.hidden; } }, '?') : null;
+  return h('div', { class: 'ca-rot' }, h('label', null, t, obrig ? h('span', { class: 'ca-ob' }, ' *') : null), b, txt);
+}
+const campo = (t, ajuda, el, obrig) => h('div', { class: 'ca-cp' }, rot(t, ajuda, obrig), el);
+const inp = (st, k, extra = {}) => h('input', { class: 'ca-in', value: st[k] ?? '', oninput: (e) => { st[k] = e.target.value; }, ...extra });
+const sel = (st, k, ops, extra = {}) => h('select', { class: 'ca-in', onchange: (e) => { st[k] = e.target.value; extra.depois?.(); }, id: extra.id }, ...ops.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: String(st[k] ?? '') === v }, t); }));
+
+// anexos com câmera: arquivos e fotos (mostra a lista)
+export function anexos(lista, { rotulo = 'Anexar arquivo', camera = true, aceita = '' } = {}) {
+  const box = h('div', { class: 'ca-anx' });
+  const desenha = () => rc(box, ...lista.map((f, i) => h('span', { class: 'ca-anxi' }, '📎 ', f.name, h('button', { type: 'button', class: 'ca-anxx', 'aria-label': 'Tirar ' + f.name, onclick: () => { lista.splice(i, 1); desenha(); } }, '×'))));
+  desenha();
+  const pegar = (cap) => { const i = h('input', { type: 'file', accept: cap ? 'image/*' : aceita, multiple: !cap, style: { display: 'none' }, onchange: () => { for (const f of i.files || []) { if (f.size > 20 * 1024 * 1024) { toast(`${f.name} passa de 20 MB.`); continue; } lista.push(f); } i.remove(); desenha(); } }); if (cap) i.setAttribute('capture', 'environment'); document.body.appendChild(i); i.click(); };
+  return h('div', { class: 'ca-anxw' }, h('div', { class: 'ca-anxb' }, h('button', { type: 'button', class: 'ca-bt', onclick: () => pegar(false) }, '📎 ', rotulo), camera ? h('button', { type: 'button', class: 'ca-bt', onclick: () => pegar(true) }, '📷 Tirar foto') : null), box);
+}
+
+// ------------------------------------------------------------------ agenda de vencimentos
+const ultimoDia = (a, m) => new Date(Date.UTC(a, m, 0)).getUTCDate();
+export function montarAgenda(D, hoje = hojeISO()) {
+  const [a0, m0] = hoje.split('-').map(Number);
+  const meses = [0, 1].map((k) => { const m = ((m0 - 1 + k) % 12) + 1; const a = a0 + Math.floor((m0 - 1 + k) / 12); return { a, m, iso: `${a}-${String(m).padStart(2, '0')}` }; });
+  const guias = [...(D.pagar || [])];
+  const usadas = new Set();
+  const out = meses.map((M) => ({ ...M, nome: `${MESES[M.m - 1]} de ${M.a}`, itens: [] }));
+  for (const M of out) {
+    for (const p of D.agenda || []) {
+      const dia = `${M.iso}-${String(Math.min(p.dia, ultimoDia(M.a, M.m))).padStart(2, '0')}`;
+      const g = guias.find((x) => !usadas.has(x.id) && x.dados?.chave === p.chave && String(x.venc || '').slice(0, 7) === M.iso);
+      if (g) { usadas.add(g.id); M.itens.push({ data: g.venc, titulo: g.titulo, valor: g.valor, sit: g.status === 'pago' ? ['Paga', 'ok'] : g.venc < hoje ? ['Vencida', 'venc'] : ['Em aberto', 'ab'], guia: g }); }
+      else M.itens.push({ data: dia, titulo: p.titulo, valor: null, sit: ['Aguardando envio', 'esp'], prevista: true });
+    }
+    for (const g of guias) if (!usadas.has(g.id) && String(g.venc || '').slice(0, 7) === M.iso) { usadas.add(g.id); M.itens.push({ data: g.venc, titulo: g.titulo, valor: g.valor, sit: g.status === 'pago' ? ['Paga', 'ok'] : g.venc < hoje ? ['Vencida', 'venc'] : ['Em aberto', 'ab'], guia: g }); }
+    for (const p of D.parcelamentos || []) if (String(p.venc || '').slice(0, 7) === M.iso) M.itens.push({ data: p.venc, titulo: p.titulo, valor: p.valor, sit: ['Parcela', 'ab'] });
+    const E = D.empresa || {};
+    for (const f of feriadosDoAno(M.a, E.uf || '', E.cidade || '')) if (f.data.slice(0, 7) === M.iso) M.itens.push({ data: f.data, titulo: f.nome, sit: [f.tipo === 'facultativo' ? 'Ponto facultativo' : `Feriado ${f.tipo}`, 'fer'], feriado: true });
+    const al = E.alvara; if (al?.mes && al?.dia && Number(al.mes) === M.m) M.itens.push({ data: `${M.iso}-${String(Math.min(Number(al.dia), ultimoDia(M.a, M.m))).padStart(2, '0')}`, titulo: `Alvará · ${al.nome || 'taxa de funcionamento'}`, sit: ['Prazo anual', 'ab'], obs: al.obs || '' });
+    M.itens.sort((x, y) => String(x.data).localeCompare(String(y.data)));
+  }
+  return out;
+}
+export function telaAgenda(ctx) {
+  const { D, abrirGuia } = ctx;
+  const ms = montarAgenda(D);
+  const hoje = hojeISO();
+  return h('div', { class: 'ca-ag' },
+    h('div', { class: 'ca-aviso' }, icon('clock', 16), h('span', null, PRAZO_GUIAS)),
+    D.empresa && !D.empresa.cidade ? h('small', { class: 'ca-mut' }, 'Feriados nacionais e do estado. Os municipais aparecem quando o escritório informar a cidade da empresa.') : null,
+    ...ms.map((M) => h('div', null, h('div', { class: 'ca-sec' }, M.nome),
+      M.itens.length ? h('div', { class: 'ca-card ca-agl' }, ...M.itens.map((x) => h('button', { type: 'button', class: 'ca-agi' + (x.feriado ? ' fer' : '') + (x.data < hoje && x.sit[1] !== 'ok' ? ' passou' : ''), onclick: () => (x.guia && abrirGuia ? abrirGuia(x.guia) : null) },
+        h('span', { class: 'ca-agd' }, h('b', null, String(x.data).slice(8, 10)), h('small', null, MESES[Number(String(x.data).slice(5, 7)) - 1].slice(0, 3))),
+        h('span', { class: 'ca-agt' }, h('b', null, x.titulo), x.prevista ? h('small', { class: 'ca-mut' }, 'O escritório ainda vai enviar esta guia') : x.valor != null ? h('small', { class: 'ca-mut' }, brl(x.valor)) : x.obs ? h('small', { class: 'ca-mut' }, x.obs) : null),
+        pill(x.sit))))
+        : h('div', { class: 'ca-card ca-mut' }, 'Nenhum vencimento neste mês.'))));
+}
+
+// ------------------------------------------------------------------ certidões
+export function telaCertidoes(ctx) {
+  const { D, api, recarregar, preview } = ctx;
+  const hoje = hojeISO();
+  const box = h('div', { class: 'ca-certs' });
+  const ultima = (k) => (D.certidoes || []).filter((c) => (c.dados?.modelo || '') === k).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0] || null;
+  const linha = (c) => {
+    const u = ultima(c.k);
+    const pedida = u && u.do_cliente && u.status !== 'concluido';
+    const valida = u && u.arquivo && u.status === 'concluido' && (!u.venc || u.venc >= hoje);
+    const sit = pedida ? ['Solicitada', 'ab'] : valida ? [u.venc ? `Válida até ${dmy(u.venc)}` : 'Enviada', 'ok'] : u && u.arquivo ? ['Vencida', 'venc'] : null;
+    const pedir = async (b) => {
+      if (!api) return; b.disabled = true;
+      try { await api.pedir({ tipo: 'certidao', titulo: c.nome, texto: '', dados: { modelo: c.k } }, []); toast('Certidão solicitada. ' + PRAZO_CERT); recarregar?.(); } catch (e) { toast(e.message); b.disabled = false; }
+    };
+    return h('div', { class: 'ca-card ca-cert' },
+      h('div', { class: 'ca-gl' }, h('span', null, h('b', null, c.nome), h('small', { class: 'ca-mut' }, c.sub)), sit ? pill(sit) : null),
+      pedida ? h('small', { class: 'ca-mut' }, `Pedida em ${dmy(u.criado_em)}. ${PRAZO_CERT}`) : null,
+      h('div', { class: 'ca-bts' },
+        u && u.arquivo ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.ver(u) }, icon('doc', 14), ' Ver') : null,
+        u && u.arquivo ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixar(u) }, icon('baixar', 14), ' Baixar') : null,
+        pedida ? null : h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-cert-' + c.k, disabled: preview, onclick: (e) => pedir(e.currentTarget) }, valida ? 'Pedir atualizada' : 'Solicitar')));
+  };
+  rc(box, h('div', { class: 'ca-aviso' }, icon('clock', 16), h('span', null, 'Toque em Solicitar e o escritório emite para você. ' + PRAZO_CERT)), ...CERTIDOES.map(linha));
+  return box;
+}
+
+// ------------------------------------------------------------------ pedidos ao escritório
+export function listaPedidos(ctx, tipos, vazioTxt) {
+  const { D } = ctx;
+  const l = (D.pedidosTodos || []).filter((x) => tipos.includes(x.tipo));
+  if (!l.length) return h('div', { class: 'ca-vazio' }, icon('caixa', 22), h('p', null, vazioTxt));
+  return h('div', null, ...l.map((x) => h('button', { type: 'button', class: 'ca-card ca-ped', onclick: () => ctx.abrirPedido(x) },
+    h('div', { class: 'ca-gl' }, h('b', null, x.titulo, !x.visto ? h('span', { class: 'ca-novo' }, 'novo') : null), pill(sitTxt(x))),
+    h('small', { class: 'ca-mut' }, `Pedido em ${dmy(x.criado_em)}${x.texto ? ' · ' + String(x.texto).slice(0, 60) : ''}`),
+    x.status === 'concluido' && x.arquivo ? h('small', { class: 'ca-okt' }, '✓ Arquivo do escritório disponível') : null)));
+}
+export function detalhePedido(ctx, x) {
+  const { api } = ctx;
+  const d = x.dados || {};
+  const arqs = [x.arquivo ? { a: x.arquivo, n: x.arquivo_nome, prin: true } : null, d.xml?.a ? { a: d.xml.a, n: d.xml.n || 'nota.xml' } : null, ...(d.entregas || [])].filter(Boolean);
+  return h('div', { class: 'ca-form' },
+    h('div', { class: 'ca-gl' }, h('b', null, x.titulo), pill(sitTxt(x))),
+    h('div', { class: 'ca-pass' }, ...['Solicitação enviada', x.tipo === 'nota' ? 'Em emissão' : 'Em andamento', x.tipo === 'nota' ? 'Nota pronta' : 'Concluído'].map((t, i) => h('span', { class: (['aberto', 'andamento', 'concluido'].indexOf(x.status === 'respondido' ? 'concluido' : x.status) >= i) ? 'ok' : '' }, h('i', null, String(i + 1)), t))),
+    x.status === 'concluido' && arqs.length ? h('div', { class: 'ca-card ca-pronto' }, h('b', null, x.tipo === 'nota' ? 'Sua nota está pronta' : 'Arquivos do escritório'),
+      ...arqs.map((f) => h('div', { class: 'ca-gl' }, h('span', null, '📄 ', f.n || 'arquivo'), h('span', { class: 'ca-bts' },
+        /\.pdf$/i.test(f.n || '') ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(f.a, f.n) }, 'Ver / imprimir') : null,
+        h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, icon('baixar', 14), ' Baixar'))))) : null,
+    d.resposta || x.resposta_texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Resposta do escritório'), h('p', { class: 'ca-pre' }, d.resposta || x.resposta_texto)) : null,
+    d.senhaCert && x.status === 'concluido' ? (() => { const v = h('b', { class: 'ca-senha' }, '••••••••'); return h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Senha do certificado'), h('div', { class: 'ca-gl' }, v, h('span', { class: 'ca-bts' }, h('button', { type: 'button', class: 'ca-bt', onclick: (e) => { const ab = v.textContent.startsWith('•'); v.textContent = ab ? d.senhaCert : '••••••••'; e.currentTarget.textContent = ab ? 'Ocultar' : 'Mostrar'; } }, 'Mostrar'), h('button', { type: 'button', class: 'ca-bt', onclick: async () => { try { await navigator.clipboard.writeText(d.senhaCert); toast('Senha copiada.'); } catch { toast('Não consegui copiar.'); } } }, 'Copiar'))), h('small', { class: 'ca-mut' }, 'Guarde a senha em lugar seguro. Não mande por mensagem.')); })() : null,
+    x.tipo === 'nota' ? resumoNota(d) : x.texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'O que você pediu'), h('p', { class: 'ca-pre' }, x.texto)) : null,
+    (d.anexos || []).length ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Seus anexos'), ...d.anexos.map((f) => h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, '📎 ', f.n))) : null);
+}
+
+export function formPedido(ctx) {
+  const { api, recarregar, fechar } = ctx;
+  const st = { assunto: ASSUNTOS[0], texto: '' };
+  const arqs = [];
+  const err = h('small', { class: 'ca-err' });
+  const enviar = async (b) => {
+    if (st.texto.trim().length < 5) { err.textContent = 'Conte em poucas palavras o que você precisa.'; return; }
+    b.disabled = true;
+    try { await api.pedir({ tipo: 'pedido', titulo: st.assunto, texto: st.texto.trim(), dados: { assunto: st.assunto } }, arqs); toast('Pedido enviado ao escritório.'); fechar?.(); recarregar?.(); } catch (e) { err.textContent = e.message; b.disabled = false; }
+  };
+  return h('div', { class: 'ca-form' },
+    campo('Assunto', 'Escolha o tipo de pedido. Se não achar, use “Outro”.', sel(st, 'assunto', ASSUNTOS, { id: 'ca-ped-assunto' })),
+    campo('O que você precisa', 'Explique com detalhes: o escritório responde por aqui.', h('textarea', { class: 'ca-ta', id: 'ca-ped-txt', rows: 4, placeholder: 'Ex.: preciso de uma declaração de faturamento dos últimos 12 meses', oninput: (e) => { st.texto = e.target.value; err.textContent = ''; } }), true),
+    campo('Anexos', 'Documentos ou fotos que ajudem o escritório.', anexos(arqs)),
+    err, h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-ped-ok', onclick: (e) => enviar(e.currentTarget) }, 'Enviar pedido'));
+}
+
+// ------------------------------------------------------------------ certificado digital
+export function formCertificado(ctx) {
+  const { api, recarregar, fechar } = ctx;
+  const st = { modelo: 'A1 (arquivo)', titular: 'Da empresa (e-CNPJ)', obs: '' };
+  const err = h('small', { class: 'ca-err' });
+  return h('div', { class: 'ca-form' },
+    h('div', { class: 'ca-aviso' }, icon('cert', 16), h('span', null, 'O escritório providencia o certificado e envia o arquivo e a senha aqui no app, só para você.')),
+    campo('Tipo', 'A1 é um arquivo instalado no computador (vale 1 ano). A3 fica num cartão ou token (vale até 3 anos).', sel(st, 'modelo', ['A1 (arquivo)', 'A3 (cartão ou token)', 'Não sei'], { id: 'ca-cd-modelo' })),
+    campo('Para quem', 'e-CNPJ é o certificado da empresa. e-CPF é o certificado de uma pessoa (sócio).', sel(st, 'titular', ['Da empresa (e-CNPJ)', 'De um sócio (e-CPF)'], { id: 'ca-cd-titular' })),
+    campo('Observação', 'Ex.: o certificado atual vence em março; prefiro atendimento por vídeo.', h('textarea', { class: 'ca-ta', rows: 2, id: 'ca-cd-obs', oninput: (e) => { st.obs = e.target.value; } })),
+    err, h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-cd-ok', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await api.pedir({ tipo: 'pedido', titulo: 'Certificado digital', texto: [st.modelo, st.titular, st.obs.trim()].filter(Boolean).join(' · '), dados: { assunto: 'Certificado digital', certificado: { modelo: st.modelo, titular: st.titular } } }, []); toast('Pedido de certificado enviado ao escritório.'); fechar?.(); recarregar?.(); } catch (er) { err.textContent = er.message; b.disabled = false; } } }, 'Solicitar certificado'));
+}
+
+// ------------------------------------------------------------------ solicitação de emissão de nota
+const AJ = {
+  doc: 'CNPJ (empresa) ou CPF (pessoa física) de quem vai receber a nota.',
+  nome: 'Nome completo ou razão social, como está no cadastro da Receita.',
+  ie: 'Inscrição Estadual do comprador. Só se ele for contribuinte do ICMS. Se não tiver, deixe em branco ou escreva ISENTO.',
+  end: 'Rua, número, bairro, cidade, UF e CEP de quem recebe a nota.',
+  email: 'E-mail para onde a nota pode ser enviada.',
+  fone: 'Telefone de contato de quem recebe a nota.',
+  nat: 'O motivo da nota: venda, devolução, remessa para conserto, bonificação, transferência…',
+  cf: 'Marque “Sim” se quem compra vai usar o produto e não vai revender (ex.: pessoa física, uso e consumo).',
+  ref: 'Na devolução, a chave de 44 números da nota que está sendo devolvida.',
+  itens: 'Cada produto da nota: descrição, quantidade, unidade (UN, KG, CX…) e valor de cada unidade.',
+  compra: 'Envie o XML (ou o PDF) da nota de compra: o apura. lista os produtos para você escolher, e o escritório sabe exatamente qual produto é.',
+  frete: 'Quem paga o transporte: você (vendedor), o comprador, ou sem frete (o comprador retira).',
+  transp: 'Nome e CNPJ da transportadora, se houver.',
+  vol: 'Quantidade de volumes (caixas, fardos…) e o tipo.',
+  peso: 'Peso bruto total da mercadoria, em quilos.',
+  pag: 'Como o comprador vai pagar.',
+  cond: 'À vista ou a prazo. A prazo: em quantas parcelas e o primeiro vencimento.',
+  obs: 'O que deve sair escrito nas observações da nota (ex.: número do pedido do cliente).',
+  anx: 'Pedido de compra, contrato, fotos ou qualquer documento que ajude.',
+  tom: 'CNPJ ou CPF de quem contratou o serviço (o tomador).',
+  serv: 'O que foi feito, do jeito que deve sair escrito na nota.',
+  valor: 'Valor total do serviço, antes de qualquer desconto de imposto.',
+  local: 'Cidade onde o serviço foi feito. Define para qual prefeitura vai o ISS.',
+  ret: 'Algumas empresas descontam impostos ao pagar (ISS, INSS, IR, PIS, COFINS, CSLL). Se não souber, marque “Não sei”: o escritório confere.',
+  quando: 'Mês em que o serviço foi feito.',
+};
+export function formNota(ctx) {
+  const { api, recarregar, fechar } = ctx;
+  const st = { tipo: 'nfe', doc: '', nome: '', ie: '', end: '', email: '', fone: '', natureza: 'Venda', consumidor: 'Não', chaveRef: '', freteQuem: 'Sem frete', transp: '', transpDoc: '', vol: '', esp: '', peso: '',
+    forma: 'Pix', cond: 'À vista', parc: '', venc1: '', obs: '', servico: '', valor: '', local: '', ret: 'Não', quando: hojeISO().slice(0, 7) };
+  const itens = [{ d: '', q: '1', u: 'UN', v: '' }];
+  const compras = []; const arqs = [];
+  const err = h('small', { class: 'ca-err', id: 'ca-nota-err' });
+  const corpo = h('div', { class: 'ca-form' });
+  const tabItens = h('div', { class: 'ca-itens' });
+  const tot = h('b', { id: 'ca-nota-tot' });
+  const somar = () => { tot.textContent = brl(itens.reduce((t, i) => t + n2(i.q) * n2(i.v), 0)); };
+  const desenhaItens = () => {
+    rc(tabItens, ...itens.map((it, i) => h('div', { class: 'ca-item' },
+      h('input', { class: 'ca-in ca-id', placeholder: 'Descrição do produto', value: it.d, 'aria-label': 'Descrição', oninput: (e) => { it.d = e.target.value; } }),
+      h('div', { class: 'ca-iq' },
+        h('input', { class: 'ca-in', inputmode: 'decimal', placeholder: 'Qtd.', value: it.q, 'aria-label': 'Quantidade', oninput: (e) => { it.q = e.target.value; somar(); } }),
+        h('input', { class: 'ca-in', placeholder: 'Un.', value: it.u, maxlength: 6, 'aria-label': 'Unidade', oninput: (e) => { it.u = e.target.value.toUpperCase(); } }),
+        h('input', { class: 'ca-in', inputmode: 'decimal', placeholder: it.ref ? `compra ${brl(it.ref)}` : 'Valor unit.', value: it.v, 'aria-label': 'Valor unitário', oninput: (e) => { it.v = e.target.value; somar(); } }),
+        itens.length > 1 ? h('button', { type: 'button', class: 'ca-anxx', 'aria-label': 'Tirar produto', onclick: () => { itens.splice(i, 1); desenhaItens(); } }, '×') : null),
+      it.ncm ? h('small', { class: 'ca-mut' }, `NCM ${it.ncm} · da nota de compra`) : null)));
+    somar();
+  };
+  // nota de compra: XML lista os produtos; PDF tenta ler o DANFE
+  const escolhaCompra = h('div');
+  const importarCompra = () => {
+    const i = h('input', { type: 'file', accept: '.xml,application/xml,text/xml,application/pdf', style: { display: 'none' }, onchange: async () => {
+      const f = i.files?.[0]; i.remove(); if (!f) return;
+      compras.push(f);
+      try {
+        const L = await import('../fiscal/leitura.js');
+        let prods = [];
+        if (/\.xml$/i.test(f.name) || /xml/.test(f.type)) prods = L.lerXmlNFe(await f.text(), f.name).itens;
+        else { const pg = await L.textoDoPdf(new Uint8Array(await f.arrayBuffer())); prods = (L.lerDanfe(pg, f.name)[0]?.itens) || []; }
+        if (!prods.length) { toast('Nota anexada. Não consegui listar os produtos: escreva abaixo.'); return; }
+        const marc = new Set();
+        rc(escolhaCompra, h('div', { class: 'ca-card ca-compra' }, h('b', null, `Produtos da nota de compra (${prods.length})`), h('small', { class: 'ca-mut' }, 'Marque os que vão na nota de venda.'),
+          ...prods.map((p, k) => h('label', { class: 'ca-chk' }, h('input', { type: 'checkbox', onchange: (e) => (e.target.checked ? marc.add(k) : marc.delete(k)) }), h('span', null, p.xProd, h('small', { class: 'ca-mut' }, ` · ${p.qCom} ${p.uCom}${p.vProd && p.qCom ? ' · ' + brl(p.vProd / p.qCom) + '/un' : ''}`)))),
+          h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-compra-ok', onclick: () => {
+            const novos = [...marc].map((k) => prods[k]).map((p) => ({ d: p.xProd, q: String(p.qCom || 1).replace('.', ','), u: (p.uCom || 'UN').toUpperCase(), v: '', ref: p.vProd && p.qCom ? p.vProd / p.qCom : null, ncm: p.ncm || '' }));
+            if (!novos.length) { toast('Marque pelo menos um produto.'); return; }
+            if (itens.length === 1 && !itens[0].d) itens.splice(0, 1);
+            itens.push(...novos); rc(escolhaCompra); desenhaItens();
+          } }, 'Usar os marcados')));
+      } catch (e) { toast('Nota anexada. ' + (e.message || 'Não consegui ler a nota.')); }
+    } });
+    document.body.appendChild(i); i.click();
+  };
+  const desenha = () => {
+    const nfe = st.tipo === 'nfe';
+    rc(corpo,
+      h('div', { class: 'ca-seg', role: 'tablist' }, ...[['nfe', 'NF-e', 'nota de comércio (produto)'], ['nfse', 'NFS-e', 'nota de serviço']].map(([k, t, s]) => h('button', { type: 'button', class: st.tipo === k ? 'on' : '', id: 'ca-nota-' + k, onclick: () => { st.tipo = k; desenha(); } }, h('b', null, t), h('small', null, s)))),
+      h('div', { class: 'ca-sec' }, nfe ? 'Para quem é a nota' : 'Quem contratou o serviço'),
+      campo('CNPJ ou CPF', nfe ? AJ.doc : AJ.tom, inp(st, 'doc', { id: 'ca-n-doc', inputmode: 'numeric', placeholder: '00.000.000/0000-00' }), true),
+      campo('Nome ou razão social', AJ.nome, inp(st, 'nome', { id: 'ca-n-nome', maxlength: 120 }), true),
+      nfe ? campo('Inscrição estadual', AJ.ie, inp(st, 'ie', { id: 'ca-n-ie' })) : null,
+      campo('Endereço completo', AJ.end, inp(st, 'end', { id: 'ca-n-end', placeholder: 'Rua, número, bairro, cidade/UF, CEP' }), true),
+      h('div', { class: 'ca-2' }, campo('E-mail', AJ.email, inp(st, 'email', { id: 'ca-n-email', type: 'email' })), campo('Telefone', AJ.fone, inp(st, 'fone', { id: 'ca-n-fone', inputmode: 'tel' }))),
+      ...(nfe ? [
+        h('div', { class: 'ca-sec' }, 'Operação'),
+        h('div', { class: 'ca-2' }, campo('Natureza da operação', AJ.nat, sel(st, 'natureza', ['Venda', 'Devolução', 'Remessa para conserto', 'Remessa em bonificação', 'Transferência', 'Outra'], { id: 'ca-n-nat', depois: desenha })),
+          campo('Consumidor final?', AJ.cf, sel(st, 'consumidor', ['Não', 'Sim'], { id: 'ca-n-cf' }))),
+        st.natureza === 'Devolução' ? campo('Chave da nota devolvida', AJ.ref, inp(st, 'chaveRef', { id: 'ca-n-ref', inputmode: 'numeric', maxlength: 54 }), true) : null,
+        h('div', { class: 'ca-sec' }, 'Produtos'),
+        h('div', { class: 'ca-cp' }, rot('Importar nota de compra', AJ.compra), h('button', { type: 'button', class: 'ca-bt', id: 'ca-n-compra', onclick: importarCompra }, icon('upload', 14), ' Importar nota de compra (XML ou PDF)'), compras.length ? h('small', { class: 'ca-mut' }, compras.map((f) => '📎 ' + f.name).join(' · ')) : null, escolhaCompra),
+        h('div', { class: 'ca-cp' }, rot('Itens da nota', AJ.itens, true), tabItens, h('div', { class: 'ca-gl' }, h('button', { type: 'button', class: 'ca-bt', id: 'ca-n-mais', onclick: () => { itens.push({ d: '', q: '1', u: 'UN', v: '' }); desenhaItens(); } }, '+ Produto'), h('span', null, 'Total ', tot))),
+        h('div', { class: 'ca-sec' }, 'Frete'),
+        campo('Quem paga o frete', AJ.frete, sel(st, 'freteQuem', ['Sem frete', 'Por conta do vendedor (eu)', 'Por conta do comprador', 'Por conta de terceiros'], { id: 'ca-n-frete', depois: desenha })),
+        st.freteQuem !== 'Sem frete' ? h('div', null,
+          h('div', { class: 'ca-2' }, campo('Transportadora', AJ.transp, inp(st, 'transp', { id: 'ca-n-transp' })), campo('CNPJ da transportadora', AJ.transp, inp(st, 'transpDoc', { inputmode: 'numeric' }))),
+          h('div', { class: 'ca-2' }, campo('Volumes', AJ.vol, inp(st, 'vol', { inputmode: 'numeric', placeholder: 'Ex.: 3' })), campo('Tipo de volume', AJ.vol, inp(st, 'esp', { placeholder: 'Ex.: caixas' }))),
+          campo('Peso bruto (kg)', AJ.peso, inp(st, 'peso', { inputmode: 'decimal' }))) : null,
+        h('div', { class: 'ca-sec' }, 'Pagamento'),
+        h('div', { class: 'ca-2' }, campo('Forma de pagamento', AJ.pag, sel(st, 'forma', ['Pix', 'Dinheiro', 'Boleto', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Sem pagamento'], { id: 'ca-n-forma' })),
+          campo('Condição', AJ.cond, sel(st, 'cond', ['À vista', 'A prazo'], { id: 'ca-n-cond', depois: desenha }))),
+        st.cond === 'A prazo' ? h('div', { class: 'ca-2' }, campo('Parcelas', AJ.cond, inp(st, 'parc', { inputmode: 'numeric', placeholder: 'Ex.: 3' }), true), campo('1º vencimento', AJ.cond, inp(st, 'venc1', { type: 'date' }))) : null,
+      ] : [
+        h('div', { class: 'ca-sec' }, 'Serviço'),
+        campo('Descrição do serviço', AJ.serv, h('textarea', { class: 'ca-ta', id: 'ca-n-serv', rows: 3, oninput: (e) => { st.servico = e.target.value; } }, st.servico), true),
+        h('div', { class: 'ca-2' }, campo('Valor do serviço (R$)', AJ.valor, inp(st, 'valor', { id: 'ca-n-valor', inputmode: 'decimal', placeholder: '0,00' }), true), campo('Mês do serviço', AJ.quando, inp(st, 'quando', { type: 'month' }))),
+        campo('Local da prestação', AJ.local, inp(st, 'local', { id: 'ca-n-local', placeholder: 'Cidade/UF' }), true),
+        campo('Tem retenção de impostos?', AJ.ret, sel(st, 'ret', ['Não', 'Sim', 'Não sei'], { id: 'ca-n-ret' })),
+      ]),
+      h('div', { class: 'ca-sec' }, 'Mais informações'),
+      campo('Observações da nota', AJ.obs, h('textarea', { class: 'ca-ta', rows: 2, id: 'ca-n-obs', oninput: (e) => { st.obs = e.target.value; } }, st.obs)),
+      campo('Anexos', AJ.anx, anexos(arqs)),
+      err,
+      h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-nota-ok', onclick: (e) => enviar(e.currentTarget) }, 'Enviar solicitação'));
+    if (nfe) desenhaItens();
+  };
+  const enviar = async (b) => {
+    const doc = st.doc.replace(/\D/g, '');
+    const falta = [];
+    if (![11, 14].includes(doc.length)) falta.push('CNPJ ou CPF');
+    if (st.nome.trim().length < 3) falta.push('nome');
+    if (st.end.trim().length < 8) falta.push('endereço');
+    if (st.tipo === 'nfe') {
+      const ok = itens.filter((i) => i.d.trim() && n2(i.q) > 0 && n2(i.v) > 0);
+      if (!ok.length || ok.length !== itens.filter((i) => i.d.trim() || i.v).length) falta.push('produtos (descrição, quantidade e valor)');
+      if (st.natureza === 'Devolução' && st.chaveRef.replace(/\D/g, '').length !== 44) falta.push('chave da nota devolvida');
+      if (st.cond === 'A prazo' && !(Number(st.parc) > 0)) falta.push('número de parcelas');
+    } else {
+      if (st.servico.trim().length < 5) falta.push('descrição do serviço');
+      if (!(n2(st.valor) > 0)) falta.push('valor do serviço');
+      if (st.local.trim().length < 3) falta.push('local da prestação');
+    }
+    if (falta.length) { err.textContent = 'Falta preencher: ' + falta.join(', ') + '.'; return; }
+    const nfe = st.tipo === 'nfe';
+    const total = nfe ? itens.reduce((t, i) => t + n2(i.q) * n2(i.v), 0) : n2(st.valor);
+    const dados = { tipo: st.tipo, dest: { doc, nome: st.nome.trim(), ie: st.ie.trim(), end: st.end.trim(), email: st.email.trim(), fone: st.fone.trim() }, obs: st.obs.trim(), total: Math.round(total * 100) / 100,
+      ...(nfe ? { natureza: st.natureza, consumidor: st.consumidor, chaveRef: st.chaveRef.replace(/\D/g, ''), itens: itens.filter((i) => i.d.trim()).map((i) => ({ d: i.d.trim(), q: n2(i.q), u: i.u || 'UN', v: n2(i.v), ncm: i.ncm || '' })),
+        frete: { quem: st.freteQuem, transp: st.transp.trim(), doc: st.transpDoc.replace(/\D/g, ''), vol: st.vol, esp: st.esp, peso: st.peso }, pag: { forma: st.forma, cond: st.cond, parc: st.parc, venc1: st.venc1 } }
+        : { servico: st.servico.trim(), valor: n2(st.valor), local: st.local.trim(), ret: st.ret, quando: st.quando }) };
+    b.disabled = true;
+    try {
+      await api.pedir({ tipo: 'nota', titulo: `${nfe ? 'NF-e' : 'NFS-e'} para ${st.nome.trim()}`.slice(0, 160), texto: brl(total), dados }, [...compras.map((f) => Object.assign(f, { compra: true })), ...arqs]);
+      toast('Solicitação enviada. Você recebe aviso quando a nota estiver pronta.'); fechar?.(); recarregar?.();
+    } catch (e) { err.textContent = e.message; b.disabled = false; }
+  };
+  desenha();
+  return corpo;
+}
+// resumo do pedido de nota (o cliente e o escritório veem o mesmo)
+export function resumoNota(d = {}) {
+  const l = (t, v) => (v ? h('div', { class: 'ca-rl' }, h('small', null, t), h('span', null, v)) : null);
+  const nfe = d.tipo !== 'nfse';
+  return h('div', { class: 'ca-card ca-resn' },
+    h('b', null, nfe ? 'NF-e · nota de comércio (produto)' : 'NFS-e · nota de serviço'),
+    l(nfe ? 'Destinatário' : 'Tomador', [d.dest?.nome, docFmt(d.dest?.doc)].filter(Boolean).join(' · ')),
+    l('Inscrição estadual', d.dest?.ie), l('Endereço', d.dest?.end), l('Contato', [d.dest?.email, d.dest?.fone].filter(Boolean).join(' · ')),
+    ...(nfe ? [
+      l('Natureza da operação', d.natureza), l('Consumidor final', d.consumidor), l('Nota devolvida', d.chaveRef),
+      (d.itens || []).length ? h('table', { class: 'ca-tit' }, h('thead', null, h('tr', null, h('th', null, 'Produto'), h('th', null, 'Qtd.'), h('th', null, 'Un.'), h('th', null, 'Unit.'), h('th', null, 'Total'))),
+        h('tbody', null, ...d.itens.map((i) => h('tr', null, h('td', null, i.d, i.ncm ? h('small', { class: 'ca-mut' }, ` NCM ${i.ncm}`) : null), h('td', null, String(i.q).replace('.', ',')), h('td', null, i.u), h('td', null, brl(i.v)), h('td', null, brl(i.q * i.v)))))) : null,
+      l('Frete', [d.frete?.quem, d.frete?.transp, d.frete?.doc ? docFmt(d.frete.doc) : '', d.frete?.vol ? `${d.frete.vol} ${d.frete.esp || 'volumes'}` : '', d.frete?.peso ? `${d.frete.peso} kg` : ''].filter(Boolean).join(' · ')),
+      l('Pagamento', [d.pag?.forma, d.pag?.cond, d.pag?.parc ? `${d.pag.parc}x` : '', d.pag?.venc1 ? `1º venc. ${dmy(d.pag.venc1)}` : ''].filter(Boolean).join(' · ')),
+    ] : [l('Serviço', d.servico), l('Mês do serviço', compTxt(d.quando)), l('Local da prestação', d.local), l('Retenção de impostos', d.ret)]),
+    l('Valor total', d.total != null ? brl(d.total) : ''), l('Observações', d.obs));
+}
+
+// ------------------------------------------------------------------ comunicados, honorários e meus dados
+export function telaComunicados(ctx) {
+  const { D, api, abrirCom } = ctx;
+  const nv = D.comunicados.filter((c) => !c.visto);
+  return h('div', null,
+    nv.length ? h('div', { class: 'ca-gl ca-topo2' }, h('small', { class: 'ca-mut' }, `${nv.length} não lido${nv.length > 1 ? 's' : ''}`), h('button', { type: 'button', class: 'ca-lnk', id: 'ca-com-todos', onclick: (e) => { api?.ver(nv.map((c) => c.id)); for (const c of nv) c.visto = true; e.currentTarget.parentNode.remove(); ctx.redesenhar?.(); } }, 'Marcar todos como lidos')) : null,
+    D.comunicados.length ? h('div', { class: 'ca-com' }, ...D.comunicados.map((c) => h('button', { type: 'button', class: 'ca-card' + (c.visto ? '' : ' nv'), onclick: () => abrirCom(c) }, icon('msg', 16), h('b', null, c.titulo), h('small', { class: 'ca-mut' }, dmy(c.criado_em)))))
+      : h('div', { class: 'ca-vazio' }, icon('msg', 22), h('p', null, 'Nenhum comunicado do escritório.')));
+}
+export function telaHonorarios(ctx) {
+  const { D, cartao } = ctx;
+  const l = (D.pagar || []).filter((g) => g.tipo === 'honorario');
+  if (!l.length) return h('div', { class: 'ca-vazio' }, icon('pagar', 22), h('p', null, 'Nenhum honorário lançado ainda.'));
+  const porAno = {};
+  for (const g of l) (porAno[String(g.comp || g.venc || '').slice(0, 4) || '—'] ||= []).push(g);
+  return h('div', null, ...Object.keys(porAno).sort().reverse().map((a) => {
+    const gs = porAno[a].sort((x, y) => String(y.comp || y.venc).localeCompare(String(x.comp || x.venc)));
+    const pago = gs.filter((g) => g.status === 'pago').reduce((t, g) => t + (Number(g.valor) || 0), 0);
+    return h('div', null, h('div', { class: 'ca-gl ca-sec' }, h('span', null, a), h('span', null, `pago ${brl(pago)}`)), ...gs.map(cartao));
+  }));
+}
+export function telaMeusDados(ctx) {
+  const { api, nome } = ctx;
+  const st = { nome: nome || '', s1: '', s2: '' };
+  const e1 = h('small', { class: 'ca-err' }); const e2 = h('small', { class: 'ca-err' });
+  return h('div', { class: 'ca-form' },
+    h('div', { class: 'ca-card ca-form' }, h('b', null, 'Como você quer ser chamado'), inp(st, 'nome', { id: 'ca-md-nome', maxlength: 40 }), e1,
+      h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-md-nome-ok', onclick: async (e) => { if (st.nome.trim().length < 2) { e1.textContent = 'Escreva seu nome.'; return; } e.currentTarget.disabled = true; try { await api.salvarNome(st.nome.trim()); toast('Nome salvo.'); } catch (er) { e1.textContent = er.message; } e.currentTarget.disabled = false; } }, 'Salvar nome')),
+    h('div', { class: 'ca-card ca-form' }, h('b', null, 'Trocar a senha'),
+      inp(st, 's1', { type: 'password', id: 'ca-md-s1', placeholder: 'Nova senha (mínimo 8 caracteres)', autocomplete: 'new-password' }),
+      inp(st, 's2', { type: 'password', id: 'ca-md-s2', placeholder: 'Repita a nova senha', autocomplete: 'new-password' }), e2,
+      h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-md-senha-ok', onclick: async (e) => { if (st.s1.length < 8) { e2.textContent = 'A senha precisa de pelo menos 8 caracteres.'; return; } if (st.s1 !== st.s2) { e2.textContent = 'As duas senhas não são iguais.'; return; } e.currentTarget.disabled = true; try { await api.trocarSenha(st.s1); toast('Senha trocada.'); st.s1 = st.s2 = ''; document.getElementById('ca-md-s1').value = ''; document.getElementById('ca-md-s2').value = ''; } catch (er) { e2.textContent = er.message; } e.currentTarget.disabled = false; } }, 'Trocar senha')));
+}

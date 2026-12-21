@@ -1,0 +1,187 @@
+// apura. — Área do Cliente, lado do escritório: atendimento dos pedidos do cliente (pedidos, notas, certidões),
+// a página de cada cliente (tudo da empresa, envio individual e a agenda de guias previstas).
+import { h, icon, fmtCNPJ, toast } from '../ui.js';
+import { abrirModal } from './fronteira.js';
+import { caminhoCli, abrirArquivoCli } from './cliente.js';
+import { TIPOS, formItem, avisoWhats, empsDoEsc } from './clienteItens.js';
+import { resumoNota, sitTxt, CERTIDOES } from './clienteServicos.js';
+
+const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
+const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
+const nomeEmp = (e) => `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}`;
+const hojeISO = () => new Date().toISOString().slice(0, 10);
+const COR = { ab: 'warn', ok: 'ok', venc: 'err', esp: '' };
+const chipSit = (it) => { const [t, c] = sitTxt(it); return h('span', { class: 'chip ' + (COR[c] || '') }, t); };
+const NOME_TIPO = { pedido: 'Pedido', nota: 'Emissão de nota', certidao: 'Certidão' };
+
+// ------------------------------------------------------------------ pedidos dos clientes (atendimento)
+const est = { aba: 'todos', sit: 'abertos', q: '' };
+export async function viewCliPedidos({ S, cabecalho, recarregar }) {
+  if (!S.escritorio) return h('div', null, cabecalho('Pedidos dos clientes', 'Área do Cliente'), h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Escolha um escritório')));
+  let itens;
+  try { itens = (await Promise.all(['pedido', 'nota', 'certidao'].map((t) => S.store.cliItens(S.escritorio, t)))).flat().sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))); }
+  catch (e) { return h('div', null, cabecalho('Pedidos dos clientes', 'Área do Cliente'), h('div', { class: 'msg erro' }, e.message)); }
+  const novos = new Set(itens.filter((i) => i.novo).map((i) => i.id));
+  if (novos.size) S.store.cliEscVer?.(S.escritorio, ['pedido', 'nota', 'certidao']).then(() => S.atualizarAvisosCli?.());
+  const corpo = h('div');
+  const passa = (i) => (est.aba === 'todos' || i.tipo === est.aba)
+    && (est.sit === 'todos' || (est.sit === 'abertos' ? ['aberto', 'andamento'].includes(i.status) && i.do_cliente : i.status === 'concluido'))
+    && (!est.q || `${i.titulo} ${i.razao || ''} ${i.cnpj || ''}`.toLowerCase().includes(est.q.toLowerCase()));
+  const desenha = () => {
+    const l = itens.filter(passa);
+    const n = (t) => itens.filter((i) => (t === 'todos' || i.tipo === t) && i.do_cliente && ['aberto', 'andamento'].includes(i.status)).length;
+    rc(corpo,
+      h('div', { class: 'cli-fl' }, ...[['todos', 'Todos'], ['nota', 'Notas fiscais'], ['certidao', 'Certidões'], ['pedido', 'Pedidos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.aba === k ? ' on' : ''), id: 'cli-pa-' + k, onclick: () => { est.aba = k; desenha(); } }, t, n(k) ? h('span', { class: 'cli-nl' }, String(n(k))) : null)),
+        h('span', { class: 'cli-sep' }), ...[['abertos', 'Em aberto'], ['concluidos', 'Concluídos'], ['todos', 'Todos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.sit === k ? ' on' : ''), onclick: () => { est.sit = k; desenha(); } }, t))),
+      l.length ? h('div', { class: 'card cli-tab' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, h('th', null, 'Pedido'), h('th', null, 'Empresa'), h('th', null, 'Pedido em'), h('th', null, 'Situação'), h('th', null, ''))),
+        h('tbody', null, ...l.map((i) => h('tr', { class: 'cli-lin' + (novos.has(i.id) ? ' cli-novo' : ''), 'data-id': i.id },
+          h('td', null, h('b', null, i.titulo), novos.has(i.id) ? h('span', { class: 'cli-nv' }, 'novo') : null, h('div', { class: 'small muted' }, `${NOME_TIPO[i.tipo]}${i.do_cliente ? ' · pedido pelo cliente' : ' · enviada pelo escritório'}${i.tipo === 'nota' && i.dados?.total ? ' · ' + brl(i.dados.total) : ''}`)),
+          h('td', null, i.razao ? nomeEmp(i) : '—', h('div', { class: 'small muted' }, i.cnpj ? fmtCNPJ(i.cnpj) : '')),
+          h('td', { class: 'nowrap' }, dmy(i.criado_em)),
+          h('td', null, chipSit(i)),
+          h('td', { class: 'r' }, h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: i, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender')))))))
+        : h('div', { class: 'vazio2' }, icon('enviar', 26), h('b', null, itens.length ? 'Nada neste filtro' : 'Nenhum pedido ainda'), h('p', null, itens.length ? 'Troque o filtro acima.' : 'Quando o cliente pedir uma nota, uma certidão ou outro serviço pelo app, aparece aqui.')));
+  };
+  desenha();
+  const emps = empsDoEsc(S);
+  return h('div', null, cabecalho('Pedidos dos clientes', 'Emissão de notas, certidões e pedidos feitos pelo app', [
+    h('input', { class: 'input cli-busca', placeholder: 'Buscar', value: est.q, oninput: (e) => { est.q = e.target.value; desenha(); } }),
+    h('button', { class: 'btn ghost', id: 'cli-cert-nova', onclick: () => formItem({ S, tipo: 'certidao', emps, depois: recarregar }) }, '+ Enviar certidão')]), corpo);
+}
+
+// detalhe e resposta de um pedido
+export function atender({ S, it, depois }) {
+  const d = it.dados || {};
+  const ehCert = d.assunto === 'Certificado digital';
+  const st = { pdf: null, xml: null, outros: [], venc: it.venc || '', resposta: d.resposta || '', notificar: true, senhaCert: d.senhaCert || '' };
+  const err = h('div', { class: 'small', style: { color: '#B42318', minHeight: '16px' }, id: 'cli-at-err' });
+  const arqBt = (id, rot, aceita, k) => { const nome = h('span', { class: 'small' }, '—'); const fi = h('input', { type: 'file', id, accept: aceita, style: { display: 'none' }, onchange: (e) => { const f = e.target.files?.[0]; if (f) { st[k] = f; nome.textContent = f.name; } } }); return h('div', { class: 'cli-arq' }, h('label', { class: 'btn ghost sm', for: id }, rot), nome, fi); };
+  const anexosCli = (d.anexos || []).length ? h('div', { class: 'cli-anxs' }, h('small', { class: 'muted' }, 'Anexos do cliente'), ...d.anexos.map((f) => h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, f.a, f.n) }, '📎 ', f.n, f.compra ? ' (nota de compra)' : ''))) : null;
+  const entregue = [it.arquivo ? { a: it.arquivo, n: it.arquivo_nome } : null, d.xml?.a ? { a: d.xml.a, n: d.xml.n } : null, ...(d.entregas || [])].filter(Boolean);
+  const salvar = async (status, b) => {
+    err.textContent = '';
+    const concluir = status === 'concluido';
+    if (concluir && it.tipo === 'nota' && !st.pdf && !it.arquivo) { err.textContent = 'Anexe o PDF da nota (DANFE ou DANFSe).'; return; }
+    if (concluir && it.tipo === 'certidao' && !st.pdf && !it.arquivo) { err.textContent = 'Anexe o PDF da certidão.'; return; }
+    if (concluir && it.tipo === 'certidao' && !st.venc) { err.textContent = 'Informe a validade da certidão.'; return; }
+    if (concluir && it.tipo === 'pedido' && !st.pdf && !st.resposta.trim() && !it.arquivo) { err.textContent = 'Escreva a resposta ou anexe um arquivo.'; return; }
+    if (concluir && ehCert && (!st.pdf && !it.arquivo)) { err.textContent = 'Anexe o arquivo do certificado (.pfx ou .p12). Se for A3, anexe o comprovante e escreva a orientação.'; return; }
+    b.disabled = true;
+    try {
+      const up = (f) => S.store.cliUpload(caminhoCli(S.escritorio, it.empresa_id, f.name), f);
+      const dados = { ...d, resposta: st.resposta.trim(), ...(ehCert && st.senhaCert ? { senhaCert: st.senhaCert } : {}) };
+      let arquivo = it.arquivo || ''; let arquivoNome = it.arquivo_nome || '';
+      if (st.pdf) { arquivo = await up(st.pdf); arquivoNome = st.pdf.name; }
+      if (st.xml) dados.xml = { a: await up(st.xml), n: st.xml.name };
+      for (const f of st.outros) (dados.entregas ||= []).push({ a: await up(f), n: f.name });
+      const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: it.comp || '', venc: it.tipo === 'certidao' ? st.venc : it.venc || '', valor: it.valor ?? '', dados, arquivo, arquivo_nome: arquivoNome, status };
+      await S.store.cliSalvarItem(S.escritorio, p);
+      fechar(); depois?.();
+      if (st.notificar && status !== it.status) avisoWhats(S, { ...p, valor: null }); else toast('Salvo.');
+    } catch (e) { err.textContent = e.message; b.disabled = false; }
+  };
+  const concluido = it.status === 'concluido';
+  const partes = [
+    h('div', { class: 'cli-dcab' }, h('div', null, h('b', null, it.titulo), h('div', { class: 'small muted' }, `${it.razao ? nomeEmp(it) + ' · ' : ''}${it.cnpj ? fmtCNPJ(it.cnpj) + ' · ' : ''}pedido em ${dmy(it.criado_em)}`)), chipSit(it)),
+    it.tipo === 'nota' ? h('div', { class: 'cli-dped' }, resumoNota(d)) : it.tipo === 'certidao' ? h('p', null, `Modelo: ${(CERTIDOES.find((c) => c.k === d.modelo) || {}).nome || it.titulo}`) : it.texto ? h('div', { class: 'cli-ptxt' }, it.texto) : null,
+    anexosCli,
+    entregue.length ? h('div', { class: 'cli-anxs' }, h('small', { class: 'muted' }, 'Já entregue ao cliente'), ...entregue.map((f) => h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, f.a, f.n) }, '📄 ', f.n))) : null,
+    h('div', { class: 'cli-resp2' }, h('b', null, concluido ? 'Atualizar a entrega' : 'Responder ao cliente'),
+      it.tipo === 'nota' ? h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'PDF da nota (DANFE / DANFSe)'), arqBt('cli-at-pdf', 'Escolher PDF', 'application/pdf', 'pdf')), h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'XML da nota'), arqBt('cli-at-xml', 'Escolher XML', '.xml,application/xml,text/xml', 'xml')))
+        : h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, it.tipo === 'certidao' ? 'PDF da certidão' : ehCert ? 'Arquivo do certificado (.pfx)' : 'Arquivo (opcional)'), arqBt('cli-at-pdf', 'Escolher arquivo', it.tipo === 'certidao' ? 'application/pdf' : '', 'pdf')),
+          it.tipo === 'certidao' ? h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Validade'), h('input', { class: 'input', type: 'date', id: 'cli-at-venc', value: st.venc, oninput: (e) => { st.venc = e.target.value; } })) : null,
+          ehCert ? h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Senha do certificado'), h('input', { class: 'input', type: 'password', id: 'cli-at-senha', autocomplete: 'new-password', value: st.senhaCert, oninput: (e) => { st.senhaCert = e.target.value; } }), h('small', { class: 'muted' }, 'Só o cliente desta empresa e a equipe do escritório veem.')) : null),
+      h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Mensagem para o cliente (opcional)'), h('textarea', { class: 'input', rows: 2, id: 'cli-at-resp', oninput: (e) => { st.resposta = e.target.value; } }, st.resposta)),
+      h('label', { class: 'cli-at cli-notif' }, h('input', { type: 'checkbox', id: 'cli-at-notif', checked: true, onchange: (e) => { st.notificar = e.target.checked; } }), h('span', null, icon('msg', 14), ' Notificar o cliente pelo WhatsApp'))),
+    err,
+    h('div', { class: 'cli-facts' },
+      it.do_cliente && it.status === 'aberto' ? h('button', { class: 'btn ghost', id: 'cli-at-andamento', onclick: (e) => salvar('andamento', e.currentTarget) }, it.tipo === 'nota' ? 'Marcar “Em emissão”' : 'Marcar “Em andamento”') : h('span'),
+      h('button', { class: 'btn primary', id: 'cli-at-concluir', onclick: (e) => salvar('concluido', e.currentTarget) }, concluido ? 'Salvar' : it.tipo === 'nota' ? 'Concluir: nota pronta' : 'Concluir e enviar')),
+  ];
+  const fechar = abrirModal(NOME_TIPO[it.tipo], [h('div', { class: 'cli-form cli-atend' }, ...partes)], [], it.tipo === 'nota');
+}
+
+// ------------------------------------------------------------------ clientes (uma página por empresa)
+const estC = { q: '' };
+export async function viewCliClientes({ S, cabecalho, irEsc }) {
+  if (!S.escritorio) return h('div', null, cabecalho('Clientes', 'Área do Cliente'), h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Escolha um escritório')));
+  const emps = empsDoEsc(S);
+  const [acessos, guias, pedidos] = await Promise.all([S.store.clienteAcessos(S.escritorio).catch(() => []), S.store.cliItens(S.escritorio, 'guia', null).catch(() => []), Promise.all(['pedido', 'nota', 'certidao'].map((t) => S.store.cliItens(S.escritorio, t).catch(() => []))).then((l) => l.flat())]);
+  const hoje = hojeISO();
+  const corpo = h('div');
+  const desenha = () => {
+    const l = emps.filter((e) => !estC.q || `${nomeEmp(e)} ${e.cnpj}`.toLowerCase().includes(estC.q.toLowerCase()) || String(e.cnpj).includes(estC.q.replace(/\D/g, '') || '#'));
+    rc(corpo, l.length ? h('div', { class: 'card cli-tab' }, h('table', { class: 'tbl' },
+      h('thead', null, h('tr', null, h('th', null, 'Empresa'), h('th', null, 'Clientes com acesso'), h('th', { class: 'r' }, 'Guias em aberto'), h('th', null, 'Pedidos'), h('th', null, ''))),
+      h('tbody', null, ...l.map((e) => {
+        const ac = acessos.filter((a) => a.ativo !== false && (a.empresas || []).includes(e.id));
+        const ab = guias.filter((g) => g.empresa_id === e.id && g.status === 'aberto');
+        const venc = ab.filter((g) => g.venc && g.venc < hoje).length;
+        const ped = pedidos.filter((p) => p.empresa_id === e.id && p.do_cliente && ['aberto', 'andamento'].includes(p.status)).length;
+        return h('tr', { class: 'cli-lin cli-clk', onclick: () => { S.cliEmp = e.id; irEsc('cli_empresa'); } },
+          h('td', null, h('b', null, nomeEmp(e)), h('div', { class: 'small muted' }, fmtCNPJ(e.cnpj))),
+          h('td', null, ac.length ? ac.map((a) => a.nome).join(', ') : h('span', { class: 'muted' }, 'nenhum')),
+          h('td', { class: 'r nowrap' }, ab.length ? `${ab.length} · ${brl(ab.reduce((t, g) => t + (Number(g.valor) || 0), 0))}` : '—', venc ? h('div', { class: 'small err' }, `${venc} vencida${venc > 1 ? 's' : ''}`) : null),
+          h('td', null, ped ? h('span', { class: 'chip warn' }, `${ped} em aberto`) : h('span', { class: 'muted' }, '—')),
+          h('td', { class: 'r' }, h('span', { class: 'cli-ir' }, '→')));
+      })))) : h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Nenhuma empresa'), h('p', null, emps.length ? 'Nada encontrado na busca.' : 'Cadastre as empresas do escritório para usar a Área do Cliente.')));
+  };
+  desenha();
+  return h('div', null, cabecalho('Clientes', 'Uma página por empresa: guias, pedidos, documentos e a agenda de guias previstas', [h('input', { class: 'input cli-busca', placeholder: 'Buscar empresa ou CNPJ', value: estC.q, oninput: (ev) => { estC.q = ev.target.value; desenha(); } })]), corpo);
+}
+
+// guias que costumam vir todo mês (o cliente vê "aguardando envio" na agenda)
+export const PREVISTAS = [
+  { chave: 'DAS', titulo: 'DAS · Simples Nacional', dia: 20 }, { chave: 'DCTFWEB', titulo: 'DARF DCTFWeb', dia: 20 }, { chave: 'FGTS', titulo: 'FGTS Digital', dia: 20 },
+  { chave: 'DARF-6912', titulo: 'DARF PIS 6912', dia: 25 }, { chave: 'DARF-5856', titulo: 'DARF COFINS 5856', dia: 25 }, { chave: 'DARF-8109', titulo: 'DARF PIS 8109', dia: 25 }, { chave: 'DARF-2172', titulo: 'DARF COFINS 2172', dia: 25 },
+  { chave: 'ICMS-1101', titulo: 'ICMS 1101 · Normal', dia: 15 }, { chave: 'ISS', titulo: 'ISS', dia: 10 }, { chave: 'DAS-PARC', titulo: 'DAS · Parcelamento', dia: 30 }, { chave: 'ICMS-PARC', titulo: 'ICMS · Parcelamento', dia: 25 },
+];
+export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
+  const emps = empsDoEsc(S);
+  const e = emps.find((x) => x.id === S.cliEmp);
+  if (!e) { setTimeout(() => irEsc('cli_clientes'), 0); return h('div'); }
+  const [itens, acessos, agenda] = await Promise.all([S.store.cliItensEmp(e.id).catch((er) => { toast(er.message); return []; }), S.store.clienteAcessos(S.escritorio).catch(() => []), S.store.cliAgenda(S.escritorio).catch(() => [])]);
+  const ag = agenda.filter((a) => a.empresa_id === e.id);
+  const ac = acessos.filter((a) => a.ativo !== false && (a.empresas || []).includes(e.id));
+  const hoje = hojeISO();
+  const grupo = (titulo, l, vazio, linha) => h('div', { class: 'card cli-card' }, h('h3', null, titulo, l.length ? h('small', { class: 'muted' }, ` · ${l.length}`) : null), l.length ? h('div', { class: 'cli-elist' }, ...l.slice(0, 12).map(linha)) : h('p', { class: 'small muted' }, vazio));
+  const lin = (i, dir) => h('div', { class: 'cli-eli' + (i.novo ? ' cli-novo' : '') }, h('span', null, h('b', null, i.titulo), h('small', { class: 'muted' }, ` ${dir}`)), h('span', { class: 'cli-elr' },
+    i.arquivo ? h('button', { class: 'btn ghost sm', title: 'Baixar', onclick: () => abrirArquivoCli(S.store, i.arquivo, i.arquivo_nome) }, icon('baixar', 13)) : null,
+    ['pedido', 'nota', 'certidao'].includes(i.tipo) && i.do_cliente ? h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: { ...i, razao: e.razao, estabelecimento: e.estabelecimento, cnpj: e.cnpj }, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender')
+      : h('button', { class: 'btn ghost sm', onclick: () => formItem({ S, tipo: i.tipo, emps, item: { ...i, razao: e.razao }, depois: recarregar }) }, 'Alterar')));
+  const sitG = (g) => (g.status === 'pago' ? h('span', { class: 'chip ok' }, 'Pago') : g.venc && g.venc < hoje ? h('span', { class: 'chip err' }, 'Vencida') : h('span', { class: 'chip warn' }, g.visto_em ? 'Em aberto' : 'Não vista'));
+  const guias = itens.filter((i) => ['guia', 'honorario'].includes(i.tipo));
+  // agenda de guias previstas
+  const agBox = h('div');
+  const pintaAg = () => {
+    const usadas = new Set(ag.map((a) => a.chave));
+    const sugHist = [...new Map(guias.filter((g) => g.tipo === 'guia' && g.dados?.chave && !usadas.has(g.dados.chave)).map((g) => [g.dados.chave, { chave: g.dados.chave, titulo: g.titulo.replace(/ · parcela .*/, ''), dia: Number(String(g.venc || '').slice(8, 10)) || 20 }])).values()];
+    const nova = { chave: '', titulo: '', dia: 20 };
+    const selC = h('select', { class: 'input cli-ins', id: 'cli-ag-chave', onchange: (ev) => { const p = PREVISTAS.find((x) => x.chave === ev.target.value); if (p) { nova.chave = p.chave; nova.titulo = p.titulo; nova.dia = p.dia; inDia.value = p.dia; } } }, h('option', { value: '' }, 'Escolha a guia'), ...PREVISTAS.filter((p) => !usadas.has(p.chave)).map((p) => h('option', { value: p.chave }, p.titulo)));
+    const inDia = h('input', { class: 'input cli-ins', type: 'number', min: 1, max: 31, value: 20, id: 'cli-ag-dia', style: { width: '70px' }, oninput: (ev) => { nova.dia = Number(ev.target.value); } });
+    const add = async (p) => { if (!p.chave) { toast('Escolha a guia.'); return; } if (!(p.dia >= 1 && p.dia <= 31)) { toast('Dia de 1 a 31.'); return; } try { await S.store.cliAgendaSalvar(S.escritorio, { empresa_id: e.id, ...p }); const x = ag.find((y) => y.chave === p.chave); if (x) Object.assign(x, p); else ag.push({ id: 'n' + Date.now(), ...p }); const l = await S.store.cliAgenda(S.escritorio).catch(() => null); if (l) { ag.length = 0; ag.push(...l.filter((a) => a.empresa_id === e.id)); } pintaAg(); toast('Incluída na agenda do cliente.'); } catch (er) { toast(er.message); } };
+    rc(agBox,
+      ag.length ? h('div', { class: 'cli-elist' }, ...ag.sort((a, b) => a.dia - b.dia).map((a) => h('div', { class: 'cli-eli' }, h('span', null, h('b', null, `Dia ${a.dia}`), ` · ${a.titulo}`), h('button', { class: 'btn ghost sm', title: 'Tirar da agenda', onclick: async () => { try { await S.store.cliAgendaExcluir(a.id); ag.splice(ag.indexOf(a), 1); pintaAg(); } catch (er) { toast(er.message); } } }, '×'))))
+        : h('p', { class: 'small muted' }, 'Nenhuma guia prevista. Inclua as guias que esta empresa paga todo mês: o cliente vê “aguardando envio” na agenda até a guia chegar.'),
+      sugHist.length ? h('div', { class: 'cli-sugs' }, h('small', { class: 'muted' }, 'Pelas guias já enviadas: '), ...sugHist.map((p) => h('button', { class: 'chip', onclick: () => add(p) }, `+ ${p.titulo} (dia ${p.dia})`))) : null,
+      h('div', { class: 'cli-agadd' }, selC, h('span', { class: 'small muted' }, 'dia'), inDia, h('button', { class: 'btn ghost sm', id: 'cli-ag-add', onclick: () => add({ ...nova, dia: Number(inDia.value) }) }, 'Incluir')));
+  };
+  pintaAg();
+  return h('div', null,
+    cabecalho(nomeEmp(e), `CNPJ ${fmtCNPJ(e.cnpj)} · ${ac.length ? 'clientes: ' + ac.map((a) => a.nome).join(', ') : 'nenhum cliente com acesso ainda'}`, [
+      h('button', { class: 'btn ghost', onclick: () => irEsc('cli_clientes') }, '← Clientes'),
+      h('button', { class: 'btn ghost', id: 'cli-e-doc', onclick: () => escolherTipo({ S, e, emps, depois: recarregar }) }, '+ Enviar outro'),
+      h('button', { class: 'btn primary', id: 'cli-e-guia', onclick: () => formItem({ S, tipo: 'guia', emps, fixa: e, depois: recarregar }) }, '+ Enviar guia')]),
+    h('div', { class: 'cli-egrid' },
+      h('div', null,
+        grupo('Guias e honorários', guias, 'Nenhuma guia enviada ainda.', (g) => h('div', { class: 'cli-eli' + (g.novo ? ' cli-novo' : '') }, h('span', null, h('b', null, g.titulo), h('small', { class: 'muted' }, ` vence ${dmy(g.venc)} · ${brl(g.valor)}`)), h('span', { class: 'cli-elr' }, sitG(g), g.resposta_arquivo ? h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, g.resposta_arquivo, g.resposta_nome) }, 'Comprovante') : null, h('button', { class: 'btn ghost sm', onclick: () => formItem({ S, tipo: g.tipo, emps, item: { ...g, razao: e.razao }, depois: recarregar }) }, 'Alterar')))),
+        grupo('Pedidos, notas e certidões', itens.filter((i) => ['pedido', 'nota', 'certidao'].includes(i.tipo)), 'Nenhum pedido.', (i) => h('div', { class: 'cli-eli' + (i.novo ? ' cli-novo' : '') }, h('span', null, h('b', null, i.titulo), ' ', chipSit(i)), h('span', { class: 'cli-elr' }, h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: { ...i, razao: e.razao, estabelecimento: e.estabelecimento, cnpj: e.cnpj }, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender'))))),
+      h('div', null,
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Agenda de guias previstas'), agBox),
+        grupo('Documentos', itens.filter((i) => ['recebido', 'arquivo', 'solicitacao', 'parcelamento'].includes(i.tipo)), 'Nenhum documento.', (i) => lin(i, `${TIPOS[i.tipo]?.um || ''} · ${dmy(i.criado_em)}`)))));
+}
+function escolherTipo({ S, e, emps, depois }) {
+  const fechar = abrirModal('Enviar para ' + nomeEmp(e), [h('div', { class: 'cli-tipos' }, ...['recebido', 'certidao', 'arquivo', 'solicitacao', 'honorario', 'parcelamento'].map((t) => h('button', { class: 'cli-tipo', onclick: () => { fechar(); formItem({ S, tipo: t, emps, fixa: e, depois }); } }, icon(TIPOS[t].ic, 18), h('span', null, { recebido: 'Documento ou recibo', certidao: 'Certidão', arquivo: 'Arquivo permanente', solicitacao: 'Pedir documento', honorario: 'Honorário', parcelamento: 'Parcelamento' }[t]))))]);
+}

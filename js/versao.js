@@ -1,6 +1,20 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.24.1';
+export const VERSAO = '1.25.0';
 export const NOVIDADES = [
+  { versao: '1.25.0', data: '2026-12-21', itens: [
+    'Área do Cliente · guias: o apura. lê o PDF (DAS, DARF, DCTFWeb, parcelamentos, DAR-PB, DAM/ISS de prefeituras, FGTS Digital), acha a empresa pelo CNPJ ou pela Inscrição Estadual de dentro do PDF e confere o valor com o código de barras; guia de outra empresa ou com valor diferente fica travada',
+    'Envio de guias em lote (vários PDFs de uma vez, com revisão por empresa e CNPJ, aviso de guia repetida e “Desfazer” por 5 minutos) e envio individual na página de cada cliente',
+    'Guias dos módulos (PIS e COFINS, ICMS, retenções, ISS): botão “Enviar ao cliente” já preenchido; o PDF anexado é conferido com o valor e o código apurados',
+    'Convite do cliente pelo próprio apura.: link pronto pelo WhatsApp (ou e-mail), também para criar nova senha',
+    'Avisos para o escritório: guias pagas, respostas, pedidos e mensagens novas no menu, na tela inicial e como notificação no aparelho enquanto o apura. estiver aberto',
+    '“Notificar o cliente” em todo envio, com mensagens prontas para cada tipo (guia, nota pronta, certidão, pedido, comunicado…)',
+    'Novas telas do escritório: Clientes (uma página por empresa, com a agenda de guias previstas), Pedidos dos clientes e Certidões',
+    'App do cliente: agenda de vencimentos com guias, feriados e alvará; certidões negativas; pedido de certificado digital; “Fazer um pedido”; solicitação de emissão de nota (NF-e ou NFS-e, com explicação em cada campo e importação da nota de compra); foto pela câmera; copiar código de barras; filtros; comunicados; meus dados; honorários por ano; ver o PDF sem baixar; atualiza sozinho',
+    'Cadastro: regime MEI, Sociedade de advogados / Unipessoal de Advocacia, município e alvará anual (Salvador já com o prazo da TFF). Calendário próprio de cada empresa (abaixo do Cadastro), com feriados',
+    'Obrigações e fechamento pelo regime: Simples Nacional não entrega EFD-Contribuições; empresa só de serviços não tem SPED Fiscal, ICMS nem Fronteira; MEI tem DAS-MEI e DASN-SIMEI',
+    'SPED Fiscal: aviso quando a empresa emite CFOP 5101/6101 (produção própria) sem estar marcada como Indústria; competências concluídas antes da 1.24.1 ganham o detalhe clicável sozinhas',
+    'apura. instalável no celular (ícone próprio); logo do escritório no app sem moldura branca',
+  ] },
   { versao: '1.24.1', data: '2026-12-21', itens: [
     'SPED Fiscal · demonstrativo: as barras de “Entradas por classificação” abrem as notas (número, fornecedor, emissão e valor) e os itens de cada uma, com busca; o PDF traz a lista das notas de cada classificação',
     'Uso e consumo separado em EPI, Máquinas (novo), Manutenção, Escritório e Diversos, também no demonstrativo; peças e lubrificação de máquinas vão para Máquinas',
