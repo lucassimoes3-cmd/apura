@@ -1945,3 +1945,88 @@ body.cliente { background: #E9EBF0; }
 .cli-bal.eu { align-self: flex-end; background: var(--blue-50); border-color: var(--blue-100); border-radius: 12px 12px 4px 12px; } .cli-bal small { color: var(--mut); font-size: 11px; } .cli-bal .btn { align-self: flex-start; }
 .cli-envia { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); } .cli-envia .input { flex: 1; } .cli-envia label { cursor: pointer; }
 @media (max-width: 900px) { .cli-msgs { grid-template-columns: 1fr; height: auto; } .cli-convs { border-right: 0; border-bottom: 1px solid var(--line); max-height: 200px; } .cli-chat { min-height: 300px; } }
+/* 1.24.1 varredura: telas no celular sem passar da borda */
+@media (max-width: 900px) { .bwrap { grid-template-columns: minmax(0, 1fr); } .blado { position: static; } .bwrap > * { min-width: 0; } }
+@media (max-width: 760px) {
+  .crow .fdots, .crow .certp, .crow .ci { display: none; }
+  .cart .search { width: 100%; } .so-filtros, .ch2 { flex-wrap: wrap; gap: 8px; } .cfil { flex-wrap: wrap; width: 100%; flex: 1 1 100%; } .crow .cn b { white-space: normal; overflow-wrap: break-word; }
+  .crow { flex-wrap: wrap; row-gap: 4px; } .crow .cn { flex: 1 1 0; min-width: 150px; } .crow .pill { margin-left: auto; }
+  .pit { grid-template-columns: 8px 58px minmax(0, 1fr); } .pit > :nth-child(n+4) { grid-column: 3; justify-self: start; }
+  .chead { flex-wrap: wrap; } .chead > div { min-width: 0; }
+  .cli-grid { grid-template-columns: minmax(0, 1fr); } .cli-grid > * { min-width: 0; }
+  .cli-prev { position: static; } .cli-cel { width: min(340px, 100%); height: 600px; }
+  .cli-pends { grid-template-columns: minmax(0, 1fr); }
+  .cli-f3 { grid-template-columns: 1fr; } .cli-form { min-width: 0; }
+  #content .card, #content .chead, #content .vazio2 { min-width: 0; }
+  .impg { grid-template-columns: minmax(0, 1fr); } .impn b { white-space: normal; } .impfed { text-align: left; }
+  .bhero { flex-wrap: wrap; align-items: flex-start; } .brg { grid-template-columns: 72px minmax(0, 1fr); } .brg .bn { grid-column: 2; align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
+}
+/* tabelas viram cartões no celular (os rótulos vêm do cabeçalho) */
+@media (max-width: 640px) {
+  table.cartoes thead { display: none; }
+  table.cartoes, table.cartoes tbody, table.cartoes tr, table.cartoes td { display: block; width: 100%; box-sizing: border-box; }
+  table.cartoes tr { border-bottom: 1px solid var(--line); padding: 8px 12px; }
+  table.cartoes td { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0 !important; border: 0 !important; text-align: right !important; white-space: normal !important; }
+  table.cartoes td::before { content: attr(data-rot); color: var(--mut); font-size: 12px; text-align: left; flex: none; max-width: 45%; }
+  table.cartoes td[data-rot=""]::before { content: none; } table.cartoes td[data-rot=""] { justify-content: flex-start; text-align: left !important; }
+  table.cartoes td:first-child { display: block; text-align: left !important; } table.cartoes td:first-child::before { content: none; }
+  table.cartoes td.r, table.cartoes td:last-child:has(button) { justify-content: flex-start; flex-wrap: wrap; } table.cartoes td.r::before { content: none; }
+  .tcard:has(table.cartoes), .cli-tab:has(table.cartoes) { overflow-x: visible; }
+  table.cartoes tfoot tr { display: flex; justify-content: space-between; }
+}
+/* 1.24.1 SPED Fiscal · detalhe das classificações */
+.dbl.clic { cursor: pointer; border-radius: 8px; margin: 0 -6px; padding: 2px 6px; transition: background var(--t1) ease; } .dbl.clic:hover, .dbl.clic:focus-visible { background: var(--blue-50); outline: none; } .dbl.clic .dbr { text-decoration: underline dotted var(--mut2); text-underline-offset: 3px; }
+.dclic { font-weight: 400; font-size: 11.5px; }
+.modal.lg:has(.dcls) { width: 960px; }
+.dcls { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dsubs { display: flex; gap: 8px; flex-wrap: wrap; }
+.dsub { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; font: inherit; min-width: 120px; }
+.dsub small { color: var(--mut); font-size: 12px; } .dsub b { font-size: 15px; } .dsub.on { border: 2px solid var(--blue); padding: 7px 13px; background: var(--blue-50); }
+.dcltab { max-height: 56vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+.dcltab table { width: 100%; } .dcltab thead th { position: sticky; top: 0; background: #fff; z-index: 1; } .dcltab tfoot td { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 12px; }
+.dcltab tr.clic { cursor: pointer; } .dcltab tr.ab { background: var(--blue-50); } .dcltab tr.dit td { font-size: 12.5px; background: #FAFBFC; padding-top: 6px; padding-bottom: 6px; } .dcltab tr.dit .pill { margin-left: 6px; font-size: 10.5px; }
+.so-print { display: none; }
+@media print { .so-print { display: block !important; } .dpdf { break-before: page; } .dpdf h3 { font-size: 14px; margin: 0 0 8px; } .dpdfb { margin-bottom: 14px; } .dpdfb h4 { font-size: 12.5px; margin: 10px 0 6px; break-after: avoid; }
+  .dpdft { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-bottom: 6px; } .dpdft th, .dpdft td { border-bottom: 1px solid #E6E8EE; padding: 3px 6px; text-align: left; } .dpdft .r { text-align: right; } .dpdft tr { break-inside: avoid; } }
+/* 1.24.1 Área do Cliente: login com a marca do escritório, boas-vindas e layout de PC */
+.auth.cli { --cli-topo: #14213D; --cli-dest: #1E5AB8; background: #EEF0F4; }
+.auth.cli .abox { border-top: 5px solid var(--cli-topo); }
+.auth.cli .btn.primary { background: var(--cli-dest); border-color: var(--cli-dest); }
+.auth.cli .alinks a { color: var(--cli-dest); }
+.auth.cli .afoot { color: #A3A7B0; font-size: 11px; } .auth.cli .afoot b { color: #2E7DD7; font-weight: 600; }
+.auth.cli .ca-login { background: #F3F4F7; } .auth.cli .ca-login b { color: var(--cli-topo); }
+.ca-lmarca { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 4px 0 18px; text-align: center; }
+.ca-lmarca img { max-width: 220px; max-height: 72px; object-fit: contain; } .ca-lmarca b { font-size: 18px; color: var(--cli-topo); }
+.ca-lmarca .ca-mono { width: 52px; height: 52px; border-radius: 14px; background: var(--cli-topo); color: #fff; font-size: 16px; }
+.ca-boas { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: #EEF0F4; padding: 20px; box-sizing: border-box; }
+.ca-boasc { width: min(400px, 100%); background: #fff; border-radius: 18px; padding: 28px 24px 16px; border-top: 5px solid var(--ca-topo); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 60px -30px rgba(16,24,40,.3); }
+.ca-boasc .ca-marca { flex-direction: column; color: var(--ca-topo); margin-bottom: 6px; } .ca-boasc .ca-logo { max-height: 56px; background: none; padding: 0; } .ca-boasc .ca-mono { background: var(--ca-topo); color: #fff; width: 44px; height: 44px; }
+.ca-boasc h2 { margin: 4px 0 0; font-size: 22px; text-align: center; } .ca-boasc p { margin: 0 0 4px; text-align: center; } .ca-boasc .ca-by { padding-top: 10px; }
+/* PC */
+.ca-tela.pc { background: #E9EBF0; } .ca-tela.pc > .ca-app.ca-pc { max-width: none; width: 100%; box-shadow: none; }
+.ca-app.ca-pc { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
+.ca-side { background: var(--ca-topo); color: #fff; display: flex; flex-direction: column; padding: 18px 12px 10px; gap: 14px; position: sticky; top: 0; height: 100vh; height: 100dvh; box-sizing: border-box; }
+.ca-side .ca-marca { padding: 0 6px 6px; } .ca-side .ca-logo { max-width: 120px; }
+.ca-side nav { display: flex; flex-direction: column; gap: 2px; }
+.ca-sn { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; color: rgba(255,255,255,.82); padding: 9px 10px; border-radius: 10px; font: inherit; font-size: 13.5px; cursor: pointer; text-align: left; position: relative; }
+.ca-sn:hover { background: rgba(255,255,255,.08); color: #fff; } .ca-sn.on { background: rgba(255,255,255,.14); color: #fff; font-weight: 600; } .ca-sn .ca-n { position: static; margin-left: auto; background: #fff; color: var(--ca-topo); }
+.ca-sfim { margin-top: auto; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid rgba(255,255,255,.12); padding-top: 10px; }
+.ca-eu2 { display: flex; align-items: center; gap: 10px; padding: 4px 8px 6px; } .ca-eu2 span:last-child { display: flex; flex-direction: column; } .ca-eu2 small { color: rgba(255,255,255,.6); font-size: 11.5px; } .ca-eu2 .ca-av { background: rgba(255,255,255,.15); color: #fff; }
+.ca-side .ca-by { color: rgba(255,255,255,.5); padding: 6px 0 0; } .ca-side .ca-by b { color: #8DB8F0; }
+.ca-main { display: flex; flex-direction: column; min-width: 0; background: #F3F4F7; }
+.ca-ptopo { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 28px 4px; } .ca-ptopo h2 { margin: 0; font-size: 22px; }
+.ca-ptopo .ca-emp { background: #fff; color: #1B1F27; border: 1px solid #E3E5EA; max-width: 460px; } .ca-ptopo .ca-emp small { color: #6B7180; opacity: 1; }
+.ca-pc .ca-corpo { padding: 14px 28px 24px; flex: 1; }
+.ca-pc .ca-folha { padding: 0 14px; } .ca-pc .ca-fcorpo { max-width: 900px; }
+.ca-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ca-kpc { background: #fff; border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 1px 2px rgba(16,24,40,.05); } .ca-kpc small { color: #6B7180; font-size: 12px; } .ca-kpc b { font-size: 20px; }
+.ca-kpc.dest { background: var(--ca-topo); color: #fff; } .ca-kpc.dest small { color: rgba(255,255,255,.75); } .ca-kpc.venc b { color: #C2410C; }
+.ca-pcg { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.ca-pccol { display: flex; flex-direction: column; gap: 12px; }
+.ca-pcx { gap: 8px; } .ca-pcx > .ca-gl b { font-size: 14px; }
+.ca-lnk { border: 0; background: none; color: var(--ca-dest); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ca-pcl { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid #F0F1F4; }
+.ca-pcl > span:first-child { display: flex; flex-direction: column; min-width: 0; } .ca-pcl.s { grid-template-columns: minmax(0, 1fr) auto; }
+.ca-pcb { display: flex; gap: 6px; } .ca-pcb .ca-bt { padding: 5px 10px; font-size: 12.5px; }
+.cli-end { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; } .cli-end .input { flex: 1; min-width: 140px; }
+.ca-side .ca-marca { flex-direction: column; align-items: flex-start; gap: 8px; } .ca-side .ca-marca b { white-space: normal; font-size: 14px; }

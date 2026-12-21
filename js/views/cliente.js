@@ -14,6 +14,7 @@ export const PALETAS = {
 const pal = (k) => PALETAS[k] || PALETAS.azul;
 const emailOk = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || '').trim());
 const nomeEmp = (e) => `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}`;
+const slug = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 const foneTxt = (w) => { const d = String(w || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
 
 // ------------------------------------------------------------------ app do cliente (o mesmo desenho na prévia e no celular)
@@ -26,7 +27,7 @@ export function montarDados(itens = [], msgsNaoLidas = 0) {
   return { pagar: [...t('guia'), ...t('honorario')].sort((a, b) => String(b.venc || '').localeCompare(String(a.venc || ''))), enviar: t('solicitacao'), recebidos: t('recebido'), comunicados: t('comunicado'), arquivo: t('arquivo'), parcelamentos: t('parcelamento'), mensagens: msgsNaoLidas };
 }
 // api (cliente logado): { baixar(item, resposta?), pagar(item, file), responder(item, texto, file), ver(ids), msgs(), enviarMsg(texto, file) }
-export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados = null, preview = false, aoTrocar, aoSair, instalar, api = null, recarregar }) {
+export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados = null, preview = false, aoTrocar, aoSair, instalar, api = null, recarregar, pc = false }) {
   const P = pal(marca?.paleta);
   const emp = empresas.find((e) => e.id === empresaId) || empresas[0] || null;
   const D = dados || montarDados();
@@ -105,6 +106,23 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     folha('Mensagens', 'msg', h('div', { class: 'ca-chatbox' }, lista, h('div', { class: 'ca-envia' }, bAnexo, txt, bEnv)));
     carregar();
   };
+  // PC: tudo numa tela só, compacto (valores em linha, guias à esquerda, comunicados e documentos à direita)
+  const inicioPc = () => {
+    const kp = (t, v, cls = '') => h('div', { class: 'ca-kpc ' + cls }, h('small', null, t), h('b', null, brl(v)));
+    const linhaG = (g) => h('div', { class: 'ca-pcl' }, h('span', null, h('b', null, g.titulo, novo(g)), h('small', { class: 'ca-mut' }, [g.venc ? `vence ${dmy(g.venc)}` : '', g.comp ? `comp. ${compTxt(g.comp)}` : ''].filter(Boolean).join(' · '))),
+      h('b', { class: 'ca-val' }, g.valor != null ? brl(g.valor) : ''), h('span', { class: 'ca-pill ' + (g.status === 'pago' ? 'ok' : g.venc && g.venc < hoje ? 'venc' : 'ab') }, g.status === 'pago' ? 'Pago' : g.venc && g.venc < hoje ? 'Vencida' : 'Em aberto'),
+      h('span', { class: 'ca-pcb' }, g.arquivo || preview ? bBaixar(g) : null, g.status !== 'pago' ? h('button', { type: 'button', class: 'ca-bt pri', onclick: () => pagar(g) }, '✓ Paga') : null));
+    const caixa = (t, abrir, corpo) => h('div', { class: 'ca-card ca-pcx' }, h('div', { class: 'ca-gl' }, h('b', null, t), abrir ? h('button', { type: 'button', class: 'ca-lnk', onclick: abrir }, 'Ver tudo ›') : null), corpo);
+    const pend = D.enviar.filter((x) => x.status === 'aberto');
+    return h('div', { class: 'ca-pag ca-pcpag' },
+      h('div', { class: 'ca-kpis' }, kp('Em aberto', soma(aberto), 'dest'), kp('Próximos 7 dias', soma(aberto.filter((g) => g.venc > hoje && g.venc <= em7))), kp('Hoje', soma(aberto.filter((g) => g.venc === hoje))), kp('Vencido', soma(aberto.filter((g) => g.venc && g.venc < hoje)), 'venc')),
+      h('div', { class: 'ca-pcg' },
+        caixa('A pagar', abrirPagar, D.pagar.length ? h('div', null, ...[...aberto, ...D.pagar.filter((g) => g.status === 'pago')].slice(0, 8).map(linhaG)) : vazio('Nenhuma guia por aqui ainda.')),
+        h('div', { class: 'ca-pccol' },
+          caixa('Comunicados', null, D.comunicados.length ? h('div', { class: 'ca-com' }, ...D.comunicados.slice(0, 4).map((c) => h('button', { type: 'button', class: 'ca-card' + (c.visto ? '' : ' nv'), onclick: () => abrirCom(c) }, icon('msg', 16), h('b', null, c.titulo), h('small', { class: 'ca-mut' }, dmy(c.criado_em))))) : h('small', { class: 'ca-mut' }, 'Nenhum comunicado do escritório.')),
+          caixa('A enviar', abrirEnviar, pend.length ? h('div', null, ...pend.slice(0, 4).map((x) => h('div', { class: 'ca-pcl s' }, h('span', null, h('b', null, x.titulo), h('small', { class: 'ca-mut' }, x.venc ? `prazo ${dmy(x.venc)}` : '')), h('button', { type: 'button', class: 'ca-bt pri', onclick: () => (api ? responder(x) : null) }, 'Responder')))) : h('small', { class: 'ca-mut' }, 'Nada pendente.')),
+          caixa('Recebidos', abrirReceb, D.recebidos.length ? h('div', null, ...D.recebidos.slice(0, 4).map((x) => h('div', { class: 'ca-pcl s' }, h('span', null, h('b', null, x.titulo, novo(x)), h('small', { class: 'ca-mut' }, dmy(x.criado_em))), x.arquivo ? bBaixar(x) : null))) : h('small', { class: 'ca-mut' }, 'Nenhum documento ainda.')))));
+  };
   const corpoApp = h('div', { class: 'ca-corpo' });
   const navInf = h('div', { class: 'ca-nav' });
   const desenha = () => {
@@ -127,6 +145,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
         h('div', { class: 'ca-li ca-eu' }, h('span', { class: 'ca-av' }, iniciais(nome)), h('span', null, h('b', null, nome || ''), h('small', { class: 'ca-mut' }, escritorio || ''))),
         instalar ? linha('instalar', 'celular', 'Instalar no celular', 0, instalar) : null,
         aoSair ? linha('sair', 'sair', 'Sair', 0, aoSair) : null));
+    if (pc) { rc(corpoApp, inicioPc()); return; }
     rc(corpoApp, aba === 'inicio' ? ini : menu);
     rc(navInf, ...[['inicio', 'conf', 'Contador'], ['menu', 'grid', 'Menu']].map(([k, ic, t]) => h('button', { type: 'button', class: aba === k ? 'on' : '', id: 'ca-aba-' + k, onclick: () => { aba = k; desenha(); } }, icon(ic, 18), h('span', null, t))));
   };
@@ -135,6 +154,20 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     h('div', { class: 'ca-marca' }, marca?.logo ? h('img', { class: 'ca-logo', src: marca.logo, alt: escritorio || 'Logo do escritório' }) : h('span', { class: 'ca-mono' }, iniciais(escritorio)), h('b', null, escritorio || 'Seu escritório')),
     emp ? h('button', { class: 'ca-emp', type: 'button', id: 'ca-emp', onclick: () => { if (empresas.length > 1 && aoTrocar) aoTrocar(); } },
       h('span', null, h('b', null, nomeEmp(emp)), h('small', null, fmtCNPJ(emp.cnpj))), empresas.length > 1 ? h('span', { class: 'ca-troca' }, '⇅') : null) : null);
+  if (pc) {
+    const item = (k, ic, t, n, abrir) => h('button', { type: 'button', class: 'ca-sn' + (k === 'inicio' ? ' on' : ''), id: 'ca-pc-' + k, onclick: abrir }, icon(ic, 18), h('span', null, t), n ? h('span', { class: 'ca-n' }, String(n)) : null);
+    const side = h('aside', { class: 'ca-side' },
+      h('div', { class: 'ca-marca' }, marca?.logo ? h('img', { class: 'ca-logo', src: marca.logo, alt: escritorio || 'Logo do escritório' }) : h('span', { class: 'ca-mono' }, iniciais(escritorio)), h('b', null, escritorio || 'Seu escritório')),
+      h('nav', null, item('inicio', 'grid', 'Início', 0, () => desenha()), item('pagar', 'pagar', 'A pagar', aberto.length, abrirPagar), item('enviar', 'enviar', 'A enviar', D.enviar.filter((x) => x.status === 'aberto').length, abrirEnviar), item('recebidos', 'caixa', 'Recebidos', D.recebidos.filter((x) => !x.visto).length, abrirReceb),
+        item('mensagens', 'msg', 'Mensagens', D.mensagens, abrirMsg), item('arquivo', 'arquivo', 'Arquivo permanente', 0, abrirArq), item('parcelamentos', 'parcela', 'Parcelamentos', 0, abrirParc)),
+      h('div', { class: 'ca-sfim' }, h('div', { class: 'ca-eu2' }, h('span', { class: 'ca-av' }, iniciais(nome)), h('span', null, h('b', null, nome || ''), h('small', null, 'Cliente'))),
+        aoSair ? h('button', { type: 'button', class: 'ca-sn', id: 'ca-sair', onclick: aoSair }, icon('sair', 18), h('span', null, 'Sair')) : null, h('div', { class: 'ca-by' }, 'by ', h('b', null, 'apuraweb'))));
+    const topoPc = h('header', { class: 'ca-ptopo' }, h('h2', null, `Olá, ${String(nome || '').split(' ')[0]}`),
+      emp ? h('button', { class: 'ca-emp', type: 'button', id: 'ca-emp', onclick: () => { if (empresas.length > 1 && aoTrocar) aoTrocar(); } }, h('span', null, h('b', null, nomeEmp(emp)), h('small', null, fmtCNPJ(emp.cnpj))), empresas.length > 1 ? h('span', { class: 'ca-troca' }, '⇅') : null) : null);
+    const appPc = h('div', { class: 'ca-app ca-pc' }, side, h('main', { class: 'ca-main' }, topoPc, corpoApp));
+    appPc.style.setProperty('--ca-topo', P.topo); appPc.style.setProperty('--ca-dest', P.destaque);
+    return appPc;
+  }
   const app = h('div', { class: 'ca-app' + (preview ? ' preview' : '') }, topo, corpoApp, navInf, h('div', { class: 'ca-by' }, 'by ', h('b', null, 'apuraweb')));
   app.style.setProperty('--ca-topo', P.topo); app.style.setProperty('--ca-dest', P.destaque);
   return app;
@@ -149,11 +182,12 @@ export async function abrirArquivoCli(store, caminho, nome) {
   try { const url = await store.cliLink(caminho, nome); if (w) w.location.href = url; else location.href = url; } catch (e) { if (w) w.close(); toast(e.message); }
 }
 export function telaClienteApp({ root, S, acessos, sair }) {
+  const mqPc = matchMedia('(min-width: 900px)');
   let ai = 0; let ei = 0;
   try { const g = JSON.parse(localStorage.getItem('apura.cli.sel') || 'null'); if (g) { ai = Math.min(g.a || 0, acessos.length - 1); ei = g.e || 0; } } catch { /* */ }
   // instalável: manifesto e ícone só na área do cliente
   if (!document.querySelector('link[rel=manifest]')) {
-    document.head.append(h('link', { rel: 'manifest', href: '/cliente.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: '/assets/apple-touch-icon.png' }),
+    document.head.append(h('link', { rel: 'manifest', href: '/cliente.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: '/assets/cliente-180.png' }),
       h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Meu contador' }));
   }
   let pedido = null;
@@ -184,7 +218,9 @@ export function telaClienteApp({ root, S, acessos, sair }) {
       msgs: () => st.cliMsgs(emp.id),
       enviarMsg: async (t, f) => { const c = await up(f); await st.cliEnviarMsg(emp.id, t, c, f?.name || ''); },
     } : null;
-    rc(root, h('div', { class: 'ca-tela' }, appCliente({ marca: { logo: a.logo, paleta: a.paleta }, escritorio: a.escritorio, empresas: a.empresas, empresaId: emp?.id, nome: a.nome, dados, api, recarregar: desenha, aoSair: sair, instalar,
+    try { if (a.endereco) localStorage.setItem('apura.cli.end', a.endereco); } catch { /* */ }
+    const chamar = S?.perfil?.chamar || a.nome;
+    rc(root, h('div', { class: 'ca-tela' + (mqPc.matches ? ' pc' : '') }, appCliente({ marca: { logo: a.logo, paleta: a.paleta }, escritorio: a.escritorio, empresas: a.empresas, empresaId: emp?.id, nome: chamar, dados, api, recarregar: desenha, aoSair: sair, instalar, pc: mqPc.matches,
       aoTrocar: () => trocar() })));
   };
   const trocar = () => {
@@ -192,7 +228,26 @@ export function telaClienteApp({ root, S, acessos, sair }) {
     const fechar = abrirModal('Escolher a empresa', [h('div', { class: 'ca-escolha' }, ...ops.map(([x, y, a, e]) => h('button', { type: 'button', class: 'ca-op' + (x === ai && y === ei ? ' on' : ''), onclick: () => { ai = x; ei = y; try { localStorage.setItem('apura.cli.sel', JSON.stringify({ a: ai, e: ei })); } catch { /* */ } fechar(); desenha(); } },
       h('b', null, nomeEmp(e)), h('small', null, `${fmtCNPJ(e.cnpj)}${acessos.length > 1 ? ' · ' + a.escritorio : ''}`))))]);
   };
-  desenha();
+  mqPc.addEventListener?.('change', () => desenha());
+  // primeiro acesso: como o cliente quer ser chamado
+  if (S?.real && !S.perfil?.chamar) perguntarNomeCli({ root, S, acessos, depois: desenha }); else desenha();
+}
+function perguntarNomeCli({ root, S, acessos, depois }) {
+  const a = acessos[0]; const P = pal(a.paleta);
+  const inp = h('input', { class: 'ca-in', id: 'ca-nome', maxlength: 40, value: String(a.nome || '').split(' ')[0], placeholder: 'Seu nome ou apelido' });
+  const err = h('small', { class: 'ca-mut', style: { color: '#B42318', minHeight: '16px' } });
+  const ok = async () => {
+    const v = inp.value.trim(); if (v.length < 2) { err.textContent = 'Escreva como quer ser chamado.'; return; }
+    bt.disabled = true; try { await S.real.salvarChamar(v); S.perfil = { ...(S.perfil || {}), chamar: v }; } catch { /* segue mesmo sem salvar */ } depois();
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+  const bt = h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-nome-ok', onclick: ok }, 'Continuar');
+  const tela = h('div', { class: 'ca-boas' }, h('div', { class: 'ca-boasc' },
+    h('div', { class: 'ca-marca' }, a.logo ? h('img', { class: 'ca-logo', src: a.logo, alt: a.escritorio }) : h('span', { class: 'ca-mono' }, iniciais(a.escritorio)), h('b', null, a.escritorio)),
+    h('h2', null, 'Boas-vindas!'), h('p', { class: 'ca-mut' }, 'Como você quer ser chamado?'), inp, err, bt, h('div', { class: 'ca-by' }, 'by ', h('b', null, 'apuraweb'))));
+  tela.style.setProperty('--ca-topo', P.topo); tela.style.setProperty('--ca-dest', P.destaque);
+  document.body.className = 'cliente';
+  rc(root, tela); setTimeout(() => inp.focus(), 50);
 }
 
 // ------------------------------------------------------------------ escritório: telas do departamento Área do Cliente
@@ -235,7 +290,7 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
   const sem = precisaEscritorio(S, cabecalho, 'Marca do escritório'); if (sem) return sem;
   const atual = await S.store.clienteMarca(S.escritorio);
   const esc = (S.escritorios || []).find((x) => x.id === S.escritorio);
-  const st = { logo: atual.logo || '', paleta: atual.paleta || 'azul', nome: atual.nome || '' };
+  const st = { logo: atual.logo || '', paleta: atual.paleta || 'azul', nome: atual.nome || '', endereco: atual.endereco || '' };
   const prev = h('div', { class: 'cli-cel' });
   const opcoes = h('div', { class: 'cli-pals' });
   const fotoBox = h('div');
@@ -256,7 +311,7 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
   } });
   let tNome = null; const nomeT = () => { clearTimeout(tNome); tNome = setTimeout(desenha, 250); };
   desenha();
-  const salvar = async (b) => { b.disabled = true; try { await S.store.salvarClienteMarca(S.escritorio, st.logo, st.paleta); if (S.store.cliMarcaNome && st.nome !== (atual.nome || '')) await S.store.cliMarcaNome(S.escritorio, st.nome); toast('Marca salva. O app dos clientes já mostra a nova marca.'); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+  const salvar = async (b) => { b.disabled = true; try { await S.store.salvarClienteMarca(S.escritorio, st.logo, st.paleta); if (S.store.cliMarcaNome && st.nome !== (atual.nome || '')) await S.store.cliMarcaNome(S.escritorio, st.nome); if (S.store.cliEndereco && st.endereco !== (atual.endereco || '')) { await S.store.cliEndereco(S.escritorio, st.endereco); atual.endereco = st.endereco; } atual.nome = st.nome; toast('Marca salva. O app dos clientes já mostra a nova marca.'); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
   const bSalvar = h('button', { class: 'btn primary', id: 'cli-marca-salvar', onclick: () => salvar(bSalvar) }, 'Salvar marca');
   return h('div', null,
     cabecalho('Marca do escritório', 'O que o cliente vê no topo do app. O desenho do app é o mesmo para todos.', [bSalvar]),
@@ -264,6 +319,10 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
       h('div', null,
         h('div', { class: 'card cli-card' }, h('h3', null, 'Nome no app'), h('input', { class: 'input', id: 'cli-nome-app', maxlength: 80, value: st.nome, placeholder: esc?.nome || 'Ex.: BS Contabilidade', oninput: (e) => { st.nome = e.target.value; nomeT(); } }),
           h('small', { class: 'muted' }, 'Aparece no topo do app e no aviso do WhatsApp (“… acabou de enviar uma guia”). Vazio: usa o nome do escritório.')),
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Endereço do app'),
+          h('div', { class: 'cli-end' }, h('span', { class: 'muted' }, `${location.host || 'apuraweb.com.br'}/cliente/`), h('input', { class: 'input', id: 'cli-endereco', maxlength: 40, value: st.endereco, placeholder: slug(st.nome || esc?.nome || ''), oninput: (e) => { e.target.value = e.target.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''); st.endereco = e.target.value; } }),
+            h('button', { type: 'button', class: 'btn ghost sm', onclick: async () => { const e = st.endereco || ''; if (!e) { toast('Escreva o endereço e salve a marca.'); return; } try { await navigator.clipboard.writeText(`${location.origin}/cliente/${e}`); toast('Link copiado.'); } catch { toast(`${location.origin}/cliente/${e}`); } } }, 'Copiar link')),
+          h('small', { class: 'muted' }, 'Mande este link aos clientes: o login já abre com a logo, as cores e o nome do escritório. Só letras minúsculas, números e hífen.')),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Logo'), fotoBox, input, err),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Paleta de cores'), opcoes),
         h('div', { class: 'small muted' }, 'No rodapé do app aparece sempre “by apuraweb”, pequeno.')),

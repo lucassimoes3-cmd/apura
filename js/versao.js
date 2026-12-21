@@ -1,6 +1,15 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.24.0';
+export const VERSAO = '1.24.1';
 export const NOVIDADES = [
+  { versao: '1.24.1', data: '2026-12-21', itens: [
+    'SPED Fiscal · demonstrativo: as barras de “Entradas por classificação” abrem as notas (número, fornecedor, emissão e valor) e os itens de cada uma, com busca; o PDF traz a lista das notas de cada classificação',
+    'Uso e consumo separado em EPI, Máquinas (novo), Manutenção, Escritório e Diversos, também no demonstrativo; peças e lubrificação de máquinas vão para Máquinas',
+    'Área do Cliente · endereço próprio do escritório (apuraweb.com.br/cliente/nome): o login e a criação de senha já abrem com a logo, as cores e o nome do escritório; o apuraweb fica só no “by apuraweb”',
+    'App do cliente: no primeiro acesso pergunta como ele quer ser chamado; no computador ganha um layout próprio, com menu lateral e tudo numa tela; aba do navegador com o nome do escritório; ícone de contabilidade no celular',
+    'Modelos de e-mail de convite e de nova senha em português (pasta supabase/emails) para colar no Supabase',
+    'Abertura dos departamentos volta a aparecer sempre que o apura. é aberto (no F5 da mesma aba entra direto)',
+    'Varredura: a palavra “null” não aparece mais solta nas telas (ex.: Histórico de preços vazio); no celular, Empresas, Resumo, Biblioteca, Visão geral e as telas da Área do Cliente não passam mais da borda, e as tabelas viram cartões',
+  ] },
   { versao: '1.24.0', data: '2026-12-21', itens: [
     'Área do Cliente · Guias: envie a guia em PDF com valor, competência e vencimento; na própria linha aparece o histórico (enviado, visto, pago) e o comprovante que o cliente anexar',
     'Aviso no WhatsApp ao enviar: abre com a mensagem pronta (“Bscontabilidadejp acabou de enviar uma guia: ICMS 1101…”) para o número do cliente; é só apertar Enviar',

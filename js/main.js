@@ -27,7 +27,7 @@ import { iniciarMovimento, entrada, esqueleto } from './movimento.js';
 import { viewSimulador, viewPrecos, viewPrecoVenda, viewResumoCompras } from './views/compras.js';
 import { viewBiblioteca } from './views/biblioteca.js';
 import { viewArquivoNotas } from './views/arquivoNotas.js';
-import { viewCliInicio, viewCliAcessos, viewCliMarca, telaClienteApp } from './views/cliente.js';
+import { viewCliInicio, viewCliAcessos, viewCliMarca, telaClienteApp, PALETAS } from './views/cliente.js';
 import { viewCliItens, viewCliMsgs, NAV_CLI } from './views/clienteItens.js';
 import { obrigacoesDe, REGRAS, ehFilial } from './fiscal/biblioteca.js';
 import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
@@ -71,6 +71,12 @@ async function iniciar() {
   try { S.real = await SupabaseStore.criar(); }
   catch { telaLogin({ erro: 'Não foi possível carregar o serviço de login. Verifique a internet e recarregue a página.' }); return; }
 
+  // área do cliente: a marca do escritório já na tela de login
+  if (naAreaCliente()) {
+    try { sessionStorage.setItem('apura.areaCli', '1'); } catch { /* */ }
+    const end = enderecoCliente();
+    if (end) { try { aplicarMarcaCli(await S.real.cliMarcaPublica(end)); } catch { /* sem a marca: entra o login neutro */ } }
+  }
   let modoSenha = null;
   unsubAuth = S.real.aoMudarAuth((evt) => {
     if (evt === 'PASSWORD_RECOVERY') { modoSenha = 'recuperar'; telaDefinirSenha('recuperar'); }
@@ -80,6 +86,8 @@ async function iniciar() {
   if (location.hash || qp.get('error')) history.replaceState(null, '', location.pathname); // limpa tokens da barra
 
   if (erroLink) { telaLogin({ erro: /expired|invalid/i.test(erroLink) ? 'O link expirou ou já foi usado. Peça um novo convite ou use “Esqueci minha senha”.' : erroLink }); return; }
+  // convite ou nova senha de um cliente: a tela já sai com a marca do escritório dele
+  if (sessao && ['invite', 'signup', 'recovery'].includes(tipoLink) && !MARCA_CLI) { try { const l = await S.real.clienteEu(); if (l.length) aplicarMarcaCli({ nome: l[0].escritorio, logo: l[0].logo, paleta: l[0].paleta }); } catch { /* */ } }
   if (sessao && (tipoLink === 'invite' || tipoLink === 'signup')) { telaDefinirSenha('convite'); return; }
   if (sessao && tipoLink === 'recovery') { if (!modoSenha) telaDefinirSenha('recuperar'); return; }
   let demoAtivo = false;
@@ -104,7 +112,7 @@ async function entrarNoSistema() {
   // cliente de um escritório (sem empresas nem escritório próprios): entra direto na área do cliente
   if (!S.store.demo && !S.todasEmpresas.length && !(S.escritorios || []).length && S.store.clienteEu) {
     const cli = await S.store.clienteEu().catch(() => []);
-    if (cli.length) { desligarVoltar(); telaClienteApp({ root, S, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
+    if (cli.length) { desligarVoltar(); aplicarMarcaCli({ nome: cli[0].escritorio, logo: cli[0].logo, paleta: cli[0].paleta }); telaClienteApp({ root, S, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
   }
   // primeira vez: como quer ser chamado (antes dos departamentos)
   if (!S.store.demo && !S.perfil?.chamar) await perguntarNome();
@@ -162,7 +170,9 @@ function telaInicio() {
   document.querySelectorAll(".dropdown").forEach((d) => d.parentNode?.removeChild(d));
   S.empresa = null; aplicarTema(null); try { sessionStorage.removeItem('apura.depto'); } catch { /* */ }
   const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)));
-  const animar = aberturaPendente ? 'abertura' : primeiraTela ? 'direto' : false;
+  // abertura: ao entrar com a senha e sempre que o apura. é aberto numa aba nova; no F5 da mesma aba entra direto
+  let abaNova = false; try { abaNova = !sessionStorage.getItem('apura.aberto'); sessionStorage.setItem('apura.aberto', '1'); } catch { /* */ }
+  const animar = aberturaPendente || (primeiraTela && abaNova) ? 'abertura' : primeiraTela ? 'direto' : false;
   aberturaPendente = false; primeiraTela = false;
   telaDepartamentos({ root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, animar,
     entrar: (k) => entrarDepto(k), resumo: resumoDepto });
@@ -233,13 +243,41 @@ function contextoAtual() { return S.empresa ? `${S.empresa.razao} · ${VIEWS[S.v
 
 // ============================== ACESSO ==============================
 function moldura(...conteudo) {
+  // área do cliente: login e senha com a marca do escritório; o apuraweb aparece só no rodapé, discreto
+  if (MARCA_CLI || naAreaCliente()) {
+    const M = MARCA_CLI; const P = PALETAS[M?.paleta] || PALETAS.azul;
+    const caixa = h('div', { class: 'auth cli' }, h('div', { class: 'abox' },
+      h('div', { class: 'ca-lmarca', id: 'ca-lmarca' }, M?.logo ? h('img', { src: M.logo, alt: M.nome || 'Logo do escritório' }) : M ? h('span', { class: 'ca-mono' }, iniciais(M.nome)) : null, h('b', null, M?.nome || 'Área do cliente')),
+      ...conteudo), h('div', { class: 'afoot' }, 'by ', h('b', null, 'apuraweb')));
+    caixa.style.setProperty('--cli-topo', P.topo); caixa.style.setProperty('--cli-dest', P.destaque);
+    return caixa;
+  }
   return h('div', { class: 'auth' }, h('div', { class: 'deco' }),
     h('div', { class: 'abox' }, logoImg(false), ...conteudo),
     h('div', { class: 'afoot' }, 'apura. · acesso somente por convite'));
 }
+// marca do escritório na área do cliente: nome na aba, logo como ícone e a cor do celular
+let MARCA_CLI = null;
+function aplicarMarcaCli(m) {
+  if (!m) return; MARCA_CLI = m;
+  try { sessionStorage.setItem('apura.areaCli', '1'); } catch { /* */ }
+  document.title = m.nome || 'Área do cliente';
+  const P = PALETAS[m.paleta] || PALETAS.azul;
+  let tc = document.querySelector('meta[name=theme-color]'); if (!tc) { tc = h('meta', { name: 'theme-color' }); document.head.appendChild(tc); } tc.setAttribute('content', P.topo);
+  if (m.logo) { const ic = document.querySelector('link[rel=icon]') || document.head.appendChild(h('link', { rel: 'icon' })); ic.setAttribute('href', m.logo); }
+  if (!document.querySelector('link[rel=manifest]')) document.head.append(h('link', { rel: 'manifest', href: '/cliente.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: '/assets/cliente-180.png' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Meu contador' }));
+}
+// endereço próprio do escritório: apuraweb.com.br/cliente/nome-do-escritorio (nos testes, ?cliente=nome)
+function enderecoCliente() {
+  const m = location.pathname.match(/\/cliente\/([a-z0-9-]{3,40})\/?$/i);
+  const q = new URLSearchParams(location.search).get('cliente');
+  const e = String(m?.[1] || q || '').toLowerCase();
+  if (e) { try { localStorage.setItem('apura.cli.end', e); } catch { /* */ } return e; }
+  try { return localStorage.getItem('apura.cli.end') || ''; } catch { return ''; }
+}
 
 // endereço da área do cliente: apuraweb.com.br/cliente (nos testes, ?cliente)
-const naAreaCliente = () => location.pathname.replace(/\/+$/, '').endsWith('/cliente') || new URLSearchParams(location.search).has('cliente');
+const naAreaCliente = () => /\/cliente(\/|$)/.test(location.pathname) || new URLSearchParams(location.search).has('cliente') || (() => { try { return sessionStorage.getItem('apura.areaCli') === '1'; } catch { return false; } })();
 function telaLogin({ erro, info, aviso }) {
   S.empresa = null; desligarVoltar();
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'username', placeholder: 'seu@email.com', id: 'email' });

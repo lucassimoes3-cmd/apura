@@ -1,5 +1,5 @@
 {
-  "name": "Área do cliente · apuraweb",
+  "name": "Meu contador",
   "short_name": "Meu contador",
   "description": "Guias, comunicados e documentos do seu escritório de contabilidade.",
   "start_url": "/cliente",
@@ -9,8 +9,21 @@
   "theme_color": "#14213D",
   "lang": "pt-BR",
   "icons": [
-    { "src": "/assets/icone-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/assets/icone-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/assets/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/assets/cliente-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/cliente-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/cliente-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

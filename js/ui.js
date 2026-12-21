@@ -1,5 +1,30 @@
 // apura. — utilitários de interface
 // Todo texto vindo de dados é inserido como texto (nunca como HTML).
+// nulos e falsos não viram texto (replaceChildren/append escreveriam “null” na tela)
+if (typeof Element !== 'undefined') for (const m of ['replaceChildren', 'append', 'prepend']) {
+  for (const P of [Element.prototype, DocumentFragment.prototype]) {
+    const orig = P[m]; if (!orig || orig.__apura) continue;
+    const f = function (...k) { return orig.apply(this, k.filter((x) => x != null && x !== false)); }; f.__apura = true; P[m] = f;
+  }
+}
+
+// celular: tabelas simples (cabeçalho de uma linha, sem colspan nem campos) ganham rótulos e viram cartões empilhados
+export function rotularTabelas(raiz = document) {
+  for (const t of raiz.querySelectorAll('table.tbl, .tcard table, .nftab table, table.nftab')) {
+    if (t.dataset.rot === '0' || t.classList.contains('res') || t.closest('.printarea, .rpprev, .overlay')) continue;
+    const ths = [...t.querySelectorAll(':scope > thead > tr:first-child > th')];
+    if (!ths.length || t.querySelector(':scope > thead > tr + tr, [colspan], input:not([type=checkbox]), select, textarea')) { t.dataset.rot = '0'; continue; }
+    const rot = ths.map((x) => x.innerText.trim());
+    for (const tr of t.querySelectorAll(':scope > tbody > tr')) { if (tr.firstElementChild?.hasAttribute('data-rot')) continue; [...tr.children].forEach((td, k) => td.setAttribute('data-rot', rot[k] || '')); }
+    t.dataset.rot = '1'; t.classList.add('cartoes');
+  }
+}
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  let tm = null;
+  const ob = new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(() => { if (innerWidth <= 640) rotularTabelas(); }, 120); });
+  const liga = () => ob.observe(document.body, { childList: true, subtree: true });
+  if (document.body) liga(); else addEventListener('DOMContentLoaded', liga);
+}
 
 export function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);

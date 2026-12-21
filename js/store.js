@@ -453,6 +453,8 @@ export class SupabaseStore {
   async cliResponder(id, texto, arquivo = '', nome = '') { return this._rpcCli2('apura_cli_responder', { aid: id, p_texto: texto, p_arquivo: arquivo, p_nome: nome }); }
   async cliMarcaNome(esc, nome) { return this._rpcCli2('apura_cliente_marca_nome', { esc, p_nome: nome }); }
   async cliWhats(aid, w) { return this._rpcCli2('apura_cliente_whats', { aid, p_whats: w }); }
+  async cliEndereco(esc, e) { const { error } = await this.sb.rpc('apura_cliente_endereco', { esc, p_endereco: e || '' }); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? 'Rode o SQL da versão 1.24.1 (schema_v22.sql) no Supabase para usar o endereço próprio.' : msgSql(error)); }
+  async cliMarcaPublica(e) { const { data, error } = await this.sb.rpc('apura_cliente_marca_publica', { p_endereco: e }); if (error) throw new Error(msgSql(error)); return data || null; }
   async cliUpload(caminho, arquivo) { const { error } = await this.sb.storage.from('cliente').upload(caminho, arquivo, { contentType: arquivo.type || 'application/octet-stream', upsert: false }); if (error) throw new Error(/bucket/i.test(error.message || '') ? PRECISA_V21 : erroAmigavel(error)); return caminho; }
   async cliLink(caminho, nome) { const { data, error } = await this.sb.storage.from('cliente').createSignedUrl(caminho, 300, nome ? { download: nome } : undefined); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
   async verConvite(c) { return this._rpc('apura_ver_convite', { c }); }
@@ -495,11 +497,11 @@ export class SupabaseStore {
     if (error) throw new Error(/só pode ser excluído/i.test(error.message || '') ? AVISO_EXCLUIR_NOTA : erroAmigavel(error));
     if (!data?.length) throw new Error(AVISO_EXCLUIR_NOTA);
   }
-  async sindicatos(empresaId) { const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').eq('empresa_id', empresaId).order('nome'); if (error) { if (semTabela(error)) throw new Error(PRECISA_V18); throw new Error(erroAmigavel(error)); } return data; }
-  async sindicatosDe(ids) { const l = [].concat(ids); if (!l.length) return []; const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').in('empresa_id', l); return error ? [] : data; }
+  async sindicatos(empresaId) { const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').eq('empresa_id', empresaId).order('nome'); if (error) { if (semTabela(error)) throw new Error(PRECISA_V18); throw new Error(erroAmigavel(error)); } return data || []; }
+  async sindicatosDe(ids) { const l = [].concat(ids); if (!l.length) return []; const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').in('empresa_id', l); return error ? [] : data || []; }
   async salvarSindicato(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes_sindicatos').update(r).eq('id', id).select().single() : await this.sb.from('convencoes_sindicatos').insert(r).select().single()); }
   async excluirSindicato(id) { feito(await this.sb.from('convencoes_sindicatos').delete().eq('id', id).select('id')); }
-  async convencoes(empresaId) { const { data, error } = await this.sb.from('convencoes').select('*').eq('empresa_id', empresaId).order('vigencia_ini', { ascending: false }); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data; }
+  async convencoes(empresaId) { const { data, error } = await this.sb.from('convencoes').select('*').eq('empresa_id', empresaId).order('vigencia_ini', { ascending: false }); if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data || []; }
   async salvarConvencao(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes').update(r).eq('id', id).select().single() : await this.sb.from('convencoes').insert(r).select().single()); }
   async excluirConvencao(c) { feito(await this.sb.from('convencoes').delete().eq('id', c.id).select('id')); if (c.arquivo) await this.sb.storage.from('convencoes').remove([c.arquivo]); }
   async guardarConvencaoPdf(empresaId, bytes, nome) {
@@ -650,6 +652,8 @@ export class DemoStore {
   async cliPagar() {}
   async cliResponder() {}
   async cliMarcaNome(esc, nome) { ((this.db.cliMarca ||= {})[esc] ||= { logo: '', paleta: 'azul' }).nome = nome; }
+  async cliEndereco(esc, e) { ((this.db.cliMarca ||= {})[esc] ||= { logo: '', paleta: 'azul' }).endereco = e || null; }
+  async cliMarcaPublica() { return null; }
   async cliWhats(aid, w) { const x = (this.db.cliAcessos || []).find((a) => a.id === aid); if (x) x.whatsapp = String(w || '').replace(/\D/g, '').slice(0, 13); }
   async cliUpload(caminho, arquivo) { (this.db.cliArquivos ||= {})[caminho] = arquivo; return caminho; }
   async cliLink(caminho) { const f = this.db.cliArquivos?.[caminho]; if (!f) throw new Error('Arquivo não encontrado nesta demonstração'); return URL.createObjectURL(f); }

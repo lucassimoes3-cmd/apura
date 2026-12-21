@@ -182,7 +182,8 @@ export const DICAS = {
   farmacia: [{ re: /\b(seringa|algod|luva proc)/i, tipo: 'revenda', motivo: 'Material vendido no balcão: revenda.' }],
   industria: [
     { re: /\b(materia.?prima|resina|polimero|insumo|embalagem|rotulo)/i, tipo: 'insumo', motivo: 'Integra o produto fabricado.' },
-    { re: /\b(lubrific|graxa|ferramenta|rolamento|correia)/i, tipo: 'uso_manut', motivo: 'Manutenção de máquinas: uso e consumo (intermediário só com prova).' },
+    { re: /\b(lubrific|graxa|rolamento|correia)/i, tipo: 'uso_maq', motivo: 'Peças e lubrificação de máquinas: uso e consumo (intermediário só com prova).' },
+    { re: /\b(ferramenta)/i, tipo: 'uso_manut', motivo: 'Manutenção: uso e consumo.' },
   ],
   sorvetes: [{ re: /\b(leite|acucar|polpa|acai|estabiliz|pote|tampa|palito)/i, tipo: 'insumo', motivo: 'Matéria-prima ou embalagem do sorvete (1101/2101).' }],
   concreto: [{ re: /\b(cimento|areia|brita|aditivo|aco\b|vergalh)/i, tipo: 'insumo', motivo: 'Matéria-prima do concreto e pré-moldados.' }],

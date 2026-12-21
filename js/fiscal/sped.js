@@ -28,6 +28,7 @@ export const TIPOS = {
   imob_prod: { nome: 'Imobilizado ligado à produção/estoque', cfop: '551', cfopST: '406', cred: true, pis: '98', imob: true },
   imob_adm: { nome: 'Imobilizado administrativo/comodato', cfop: '551', cfopST: '406', cred: false, pis: '70' },
   uso_epi: { nome: 'Uso e consumo – EPI', cfop: '556', cfopST: '407', cred: false, pis: '70', grupo: 'uso' },
+  uso_maq: { nome: 'Uso e consumo – Máquinas', cfop: '556', cfopST: '407', cred: false, pis: '70', grupo: 'uso' },
   uso_manut: { nome: 'Uso e consumo – Manutenção', cfop: '556', cfopST: '407', cred: false, pis: '70', grupo: 'uso' },
   uso_escrit: { nome: 'Uso e consumo – Escritório', cfop: '556', cfopST: '407', cred: false, pis: '70', grupo: 'uso' },
   uso: { nome: 'Uso e consumo – Diversos', cfop: '556', cfopST: '407', cred: false, pis: '70', grupo: 'uso' },
@@ -38,10 +39,12 @@ export const TIPOS = {
   par_devol: { nome: 'Par venda/devolução (mantém CFOP)', cfop: null, cred: true, pis: '98' },
   manter: { nome: 'Manter como está', cfop: null, cred: null, pis: null },
 };
-export const ORDEM_TIPOS = ['insumo', 'revenda', 'uso_epi', 'uso_manut', 'uso_escrit', 'uso', 'imob_prod', 'imob_adm', 'bonif_insumo', 'bonif_outro', 'compl_insumo', 'transf_ind', 'transf_rev', 'transf_ind_sem', 'transf_rev_sem', 'remessa_emb',
+export const ORDEM_TIPOS = ['insumo', 'revenda', 'uso_epi', 'uso_maq', 'uso_manut', 'uso_escrit', 'uso', 'imob_prod', 'imob_adm', 'bonif_insumo', 'bonif_outro', 'compl_insumo', 'transf_ind', 'transf_rev', 'transf_ind_sem', 'transf_rev_sem', 'remessa_emb',
   'transf_ativo', 'rem_futura', 'fat_futura', 'venda_ordem', 'combustivel', 'alheio', 'ind_terceiros', 'devolucao', 'par_devol', 'saldo_credor', 'manter'];
 
-// uso e consumo separado como os acumuladores do Domínio: EPI, Manutenção, Escritório e Diversos
+// uso e consumo separado como os acumuladores do Domínio: EPI, Máquinas, Manutenção, Escritório e Diversos
+// Máquinas: peças e componentes das máquinas e equipamentos (e lubrificante de máquina); Manutenção: geral e predial
+const RX_MAQ = /\b(ROLAMENTOS?|CORREIAS?|MOTOR(ES)? (ELETRICOS?|TRIFASICOS?|MONOFASICOS?|WEG)|MOTORREDUTOR(ES)?|MOTOREDUTOR(ES)?|REDUTOR(ES)?|ENGRENAGE(M|NS)|MANCA(L|IS)|RETENTOR(ES)?|COMPRESSOR(ES)?|BOMBAS?|VALVULAS? SOLENOIDES?|SOLENOIDE|RESISTENCIAS?|PLACAS? ELETRONICAS?|CONTATORA?S?|CONTATOR(ES)?|RELES?|INVERSOR(ES)? DE FREQUENCIA|SENSOR(ES)?|TERMOSTATOS?|PRESSOSTATOS?|ACOPLAMENTOS?|POLIAS?|CORRENTES? (DE )?(TRANSMISSAO|ROLOS?)|ROSCA SEM FIM|O-?RINGS?|ANEL (DE )?VEDACAO|ANEIS? ORING|GAXETAS?|SELOS? MECANICOS?|PALHETAS?|LAMINAS?|NAVALHAS?|ESTEIRAS?|BICOS? INJETOR(ES)?|GAS REFRIGERANTE|FLUIDO REFRIGERANTE|R ?404A?|R ?22\b|GRAXA|OLEO (HIDRAULICO|LUBRIFICANTE|DE CORTE|PARA COMPRESSOR)|LUBRIFICANTES?|PECAS? (DE|PARA) (MAQUINAS?|EQUIPAMENTOS?)|REPARO (DE|PARA) MAQUINA)\b/;
 const RX_EPI = /\b(EPI|LUVAS?|BOTAS?|BOTINAS?|CAPACETES?|PROTETOR (AURICULAR|SOLAR|FACIAL)|OCULOS (DE )?(PROTE|SEGURAN)|MASCARAS?|RESPIRADOR|AVENTAL|CINTO (DE )?SEGURAN|TALABARTE|PERNEIRA|MANGOTE|TOUCA|PROTETOR)\b/;
 const RX_ESC = /\b(PAPEL A4|PAPEL SULFITE|SULFITE|RESMAS?|CANETAS?|LAPIS|GRAMPOS?|GRAMPEADOR|CLIPS?|PASTAS?|ENVELOPES?|TONER|CARTUCHOS?|ETIQUETAS?|CADERNOS?|MARCA[ -]?TEXTO|CORRETIVO|FITA ADESIVA|DUREX|BORRACHA|REGUA|CALCULADORA|AGENDA|BLOCO (DE )?NOTAS|POST[ -]?IT|PERFURADOR|ARQUIVO MORTO|BOBINA (TERMICA|PAPEL)|PAPEL (TERMICO|BOBINA))\b/;
 const RX_MAN = /\b(CIMENTO|AREIA|BRITA|TIJOLOS?|ARGAMASSA|REJUNTE|TINTAS?|MASSA (CORRIDA|ACRILICA)|SELADOR|VERNIZ|PINCEL|ROLO DE PINTURA|LIXA|PARAFUSOS?|PREGOS?|BUCHAS?|TUBOS?|CONEXAO|CONEXOES|JOELHO|REGISTRO|TORNEIRA|VALVULA|FIO|FIOS|CABO ELETRICO|DISJUNTOR|TOMADA|INTERRUPTOR|LAMPADAS?|REATOR|PISO|CERAMICA|PORCELANATO|AZULEJO|VASO SANITARIO|PIA|CUBA|CHUVEIRO|DUCHA|FECHADURA|DOBRADICA|SILICONE|IMPERMEABILIZANTE|TELHAS?|CAIXA D.?AGUA|PNEUS?|OLEO (DE )?MOTOR|FILTRO (DE )?(OLEO|AR|COMBUSTIVEL)|PASTILHA (DE )?FREIO|LONA (DE )?FREIO|DISCO DE FREIO|CORREIA|AMORTECEDOR|ROLAMENTO|BATERIA|VELA (DE )?IGNICAO|EMBREAGEM|MANUTENCAO|REPARO|CONSERTO)\b/;
@@ -49,6 +52,7 @@ export function subUso(desc, ncm = '') {
   const d = String(desc || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); const n = String(ncm || '');
   if (RX_EPI.test(d) || /^(6116|6216|6506|9004)/.test(n)) return 'uso_epi';
   if (RX_ESC.test(d) || /^(4802|4817|4820|9608|9609|9610|9611|3215)/.test(n)) return 'uso_escrit';
+  if (RX_MAQ.test(d) || /^(4010|8409|8412|841(3|4)9|8418(9|69)|84199|84219|84229|84389|8431|8466|8482|8483|8484|8487|8501|85049|8505|8533|90(25|26|32))/.test(n)) return 'uso_maq';
   if (RX_MAN.test(d) || /^(2505|2517|2522|2523|3208|3209|3210|3214|3917|3922|6810|690[4-8]|6910|7318|7308|8301|8302|8481|8536|8539|8544|4011|8507|8511|8708)/.test(n)) return 'uso_manut';
   return 'uso';
 }
@@ -81,7 +85,7 @@ export function lerSpedEfd(texto) {
 // itens de uma nota de entrada (C170; se não houver, o próprio C190 vira "item")
 export function itensDaNota(sp, d) {
   if (d.c170.length) return d.c170.map((i) => { const r = sp.L[i]; return { tipoLinha: 'C170', i, n: r[2], cod: r[3], desc: r[4] || sp.prod[r[3]]?.desc || '', ncm: sp.prod[r[3]]?.ncm || '',
-    vItem: num(r[7]), vDesc: num(r[8]), cst: r[10], cfop: r[11], bc: num(r[13]), aliq: num(r[14]), icms: num(r[15]), cstIpi: r[20], ipi: num(r[24]) }; });
+    qtd: num(r[5]), un: r[6] || '', vItem: num(r[7]), vDesc: num(r[8]), cst: r[10], cfop: r[11], bc: num(r[13]), aliq: num(r[14]), icms: num(r[15]), cstIpi: r[20], ipi: num(r[24]) }; });
   return d.c190.map((i, k) => { const r = sp.L[i]; return { tipoLinha: 'C190', i, n: String(k + 1), cod: '', desc: 'Resumo da nota (C190)', ncm: '',
     vItem: num(r[5]), vDesc: 0, cst: r[2], cfop: r[3], bc: num(r[6]), aliq: num(r[4]), icms: num(r[7]), cstIpi: '', ipi: num(r[11]) }; });
 }

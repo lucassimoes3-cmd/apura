@@ -3,7 +3,7 @@
 //   { titulo, kpis:[{rotulo, valor (centavos|número|texto), tipo:'moeda'|'num'|'txt', destaque}], antesDepois:[{rotulo, antes, depois, tipo}],
 //     grafico:{titulo, itens:[{rotulo, valor}]}, eventos:[{quando, quem, texto}], decisoes:[{texto, base}], achados:{erro, atencao, ok} }
 import { h, icon, fmtMoeda, fmtDataHora, compLonga, compLabel, compBarra, toast, confirmar } from '../ui.js';
-import { imprimir } from './fronteira.js';
+import { imprimir, abrirModal } from './fronteira.js';
 
 const fmt = (x, tipo = 'moeda') => (x === null || x === undefined || x === '' ? '—' : typeof x === 'string' ? x : tipo === 'moeda' ? fmtMoeda(x / 100) : tipo === 'num' ? Number(x).toLocaleString('pt-BR') : String(x));
 // número que sobe contando (respeita quem prefere sem movimento)
@@ -19,9 +19,9 @@ function mini(valores, cor = 'var(--blue)') { // mini-gráfico de linha (último
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', `0 0 ${w} ${hh}`); s.setAttribute('class', 'spark');
   s.innerHTML = `<polyline points="${pts}" fill="none" stroke="${cor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`; return s;
 }
-export function barras(itens, { tipo = 'moeda' } = {}) {
+export function barras(itens, { tipo = 'moeda', abrir = null } = {}) {
   const max = Math.max(1, ...itens.map((x) => Math.abs(x.valor || 0)));
-  return h('div', { class: 'dbar' }, ...itens.map((x, i) => h('div', { class: 'dbl' }, h('span', { class: 'dbr' }, x.rotulo),
+  return h('div', { class: 'dbar' }, ...itens.map((x, i) => h('div', { class: 'dbl' + (abrir?.(x) ? ' clic' : ''), ...(abrir?.(x) ? { role: 'button', tabindex: 0, title: 'Ver as notas e os itens', onclick: () => abrir(x)(), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(x)(); } } } : {}) }, h('span', { class: 'dbr' }, x.rotulo),
     h('span', { class: 'dbt' }, h('i', { style: { width: (Math.abs(x.valor || 0) / max * 100).toFixed(1) + '%', animationDelay: (i * 60) + 'ms', background: x.cor || '' } })), h('b', null, fmt(x.valor, tipo)))));
 }
 
@@ -56,7 +56,10 @@ export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refaz
   const d = reg?.resultado?.demo || {}; const ok = reg?.status === 'concluida' && !alerta;
   const kp = (d.kpis || []).map((k, i) => { const s = h('strong'); contar(s, k.valor, k.tipo || 'moeda'); return h('div', { class: 'dk' + (k.destaque ? ' destaque' : ''), style: { animationDelay: (i * 70) + 'ms' } }, h('small', null, k.rotulo), s, k.sub ? h('em', null, k.sub) : null); });
   const ad = (d.antesDepois || []).length ? h('div', { class: 'dcard' }, h('h4', null, 'Antes × depois'), h('table', { class: 'dad' }, h('tbody', null, ...d.antesDepois.map((x) => h('tr', null, h('td', null, x.rotulo), h('td', { class: 'ant' }, fmt(x.antes, x.tipo || 'moeda')), h('td', { class: 'seta' }, '→'), h('td', { class: 'dep' }, fmt(x.depois, x.tipo || 'moeda'))))))) : null;
-  const gr = d.grafico?.itens?.length ? h('div', { class: 'dcard' }, h('h4', null, d.grafico.titulo || 'Composição'), barras(d.grafico.itens, { tipo: d.grafico.tipo || 'moeda' })) : null;
+  const det = d.grafico?.detalhes || null;
+  const gr = d.grafico?.itens?.length ? h('div', { class: 'dcard' }, h('h4', null, d.grafico.titulo || 'Composição', det ? h('small', { class: 'muted dclic' }, ' · clique para ver as notas') : null),
+    barras(d.grafico.itens, { tipo: d.grafico.tipo || 'moeda', abrir: det ? (x) => (det[x.rotulo] ? () => detalheClasse(x.rotulo, x.valor, det[x.rotulo]) : null) : null })) : null;
+  const detPdf = det ? detalheParaPdf(d.grafico.itens, det) : null;
   const ev = (d.eventos || []).length ? h('div', { class: 'dcard' }, h('h4', null, 'Linha do tempo'), h('ol', { class: 'dtl' }, ...d.eventos.map((e, i) => h('li', { style: { animationDelay: (i * 80) + 'ms' } }, h('i'), h('span', null, e.texto), h('small', null, [e.quem, e.quando ? (/^\d{4}-\d{2}-\d{2}$/.test(e.quando) ? e.quando.split('-').reverse().join('/') : fmtDataHora(e.quando)) : ''].filter(Boolean).join(' · ')))))) : null;
   const de = (d.decisoes || []).length ? h('div', { class: 'dcard' }, h('h4', null, d.decisoesTitulo || 'Decisões tomadas'), h('ul', { class: 'ddec' }, ...d.decisoes.map((x) => h('li', null, h('span', null, x.texto), x.base ? h('small', null, x.base) : null)))) : null;
   const arq = arquivos.length ? h('div', { class: 'dcard' }, h('h4', null, 'Arquivos'), h('div', { class: 'dfiles' }, ...arquivos.map(([nome, fn]) => h('button', { class: 'btn ghost sm', onclick: fn }, icon('doc', 14), nome)))) : null;
@@ -70,7 +73,7 @@ export function demonstrativo({ emp, comp, modulo, reg, voltar, continuar, refaz
         excluir ? h('button', { class: 'btn ghost sm dexcl', id: 'btn-excluir-comp', onclick: excluir }, 'Excluir competência') : null)),
     kp.length ? h('div', { class: 'dkpis' }, ...kp) : null,
     ...antes,
-    h('div', { class: 'dgrid2' }, ad, gr, de, ev, arq, ...extra));
+    h('div', { class: 'dgrid2' }, ad, gr, de, ev, arq, ...extra), detPdf);
   return pagina;
 }
 // evento padrão para a linha do tempo
@@ -95,4 +98,41 @@ export async function excluirCompetencia({ S, emp, comp, chave, nome, limpar, de
     await depois?.();
     return true;
   } catch (e) { toast('Não foi possível excluir: ' + e.message); return false; }
+}
+
+// ---------------------------------------------------------------- detalhe de uma classificação (notas e itens)
+const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
+const nomeNota = (n) => `${n.n}${n.s && n.s !== '0' && n.s !== '1' ? '-' + n.s : ''}`;
+function detalheClasse(rotulo, total, D) {
+  let sub = ''; let q = ''; const abertas = new Set();
+  const corpo = h('div', { class: 'dcls' });
+  const desenha = () => {
+    const ql = q.toLowerCase();
+    const notas = D.notas.map((n) => { const it = n.it.filter((x) => (!sub || x[4] === sub)); return { ...n, it, v: sub ? it.reduce((t, x) => t + x[3], 0) : n.v }; })
+      .filter((n) => n.it.length && (!ql || `${n.n} ${n.f} ${n.c || ''} ${n.it.map((x) => x[0]).join(' ')}`.toLowerCase().includes(ql)));
+    const tot = notas.reduce((t, n) => t + n.v, 0);
+    corpo.replaceChildren(
+      D.subs.length ? h('div', { class: 'dsubs' }, ...[['', total], ...D.subs].map(([k, v]) => h('button', { type: 'button', class: 'dsub' + (sub === k ? ' on' : ''), onclick: () => { sub = k; desenha(); } }, h('small', null, k || 'Todos'), h('b', null, fmt(v))))) : null,
+      h('input', { class: 'input', id: 'dcls-busca', placeholder: 'Buscar nota, fornecedor ou produto', value: q, oninput: (e) => { q = e.target.value; const p = e.target.selectionStart; desenha(); const i2 = document.getElementById('dcls-busca'); i2.focus(); i2.setSelectionRange(p, p); } }),
+      h('div', { class: 'dcltab' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, h('th', null, 'Nota'), h('th', null, 'Fornecedor'), h('th', null, 'Emissão'), h('th', { class: 'r' }, 'Valor da nota'), h('th', { class: 'r' }, sub || rotulo))),
+        h('tbody', null, ...notas.flatMap((n) => {
+          const k = n.n + '|' + n.c; const ab = abertas.has(k);
+          return [h('tr', { class: 'clic' + (ab ? ' ab' : ''), onclick: () => { ab ? abertas.delete(k) : abertas.add(k); desenha(); } },
+            h('td', null, h('b', null, (ab ? '▾ ' : '▸ ') + nomeNota(n))), h('td', null, n.f), h('td', null, dmy(n.dt)), h('td', { class: 'r' }, fmt(n.tot)), h('td', { class: 'r' }, h('b', null, fmt(n.v)))),
+          ...(ab ? n.it.map((x) => h('tr', { class: 'dit' }, h('td', null), h('td', { colspan: 2 }, x[0], x[4] && !sub ? h('span', { class: 'pill gray' }, x[4]) : null), h('td', { class: 'r muted' }, x[1] ? `${Number(x[1]).toLocaleString('pt-BR', { maximumFractionDigits: 4 })} ${x[2]}` : ''), h('td', { class: 'r' }, fmt(x[3])))) : [])];
+        })),
+        h('tfoot', null, h('tr', null, h('td', { colspan: 4 }, `${notas.length} nota${notas.length === 1 ? '' : 's'}`), h('td', { class: 'r' }, h('b', null, fmt(tot))))))));
+  };
+  desenha();
+  abrirModal(`${rotulo} · ${fmt(total)}`, [corpo], [], true);
+}
+// no PDF: totais por tipo e a lista das notas de cada classificação
+function detalheParaPdf(itens, det) {
+  const blocos = itens.filter((x) => det[x.rotulo]).map((x) => { const D = det[x.rotulo];
+    return h('div', { class: 'dpdfb' }, h('h4', null, `${x.rotulo} · ${fmt(x.valor)}`),
+      D.subs.length ? h('table', { class: 'dpdft' }, h('tbody', null, ...D.subs.map(([k, v]) => h('tr', null, h('td', null, k), h('td', { class: 'r' }, fmt(v)))))) : null,
+      h('table', { class: 'dpdft' }, h('thead', null, h('tr', null, h('th', null, 'Nota'), h('th', null, 'Fornecedor'), h('th', null, 'Emissão'), ...(D.subs.length ? [h('th', null, 'Tipo')] : []), h('th', { class: 'r' }, 'Valor da nota'), h('th', { class: 'r' }, 'Nesta classificação'))),
+        h('tbody', null, ...D.notas.map((n) => h('tr', null, h('td', null, nomeNota(n)), h('td', null, n.f), h('td', null, dmy(n.dt)), ...(D.subs.length ? [h('td', null, [...new Set(n.it.map((y) => y[4]))].join(', '))] : []), h('td', { class: 'r' }, fmt(n.tot)), h('td', { class: 'r' }, fmt(n.v))))))); });
+  return h('div', { class: 'so-print dpdf' }, h('h3', null, 'Detalhe das entradas por classificação'), ...blocos);
 }

@@ -62,12 +62,26 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       { rotulo: 'Crédito das entradas', valor: Math.round((R ? R.creditoDepois : d.creditoC || 0) * 100) }, { rotulo: 'Notas de entrada', valor: d.notas || 0, tipo: 'num' },
       R?.garantido?.lancado ? { rotulo: 'Crédito do garantido (E111)', valor: R.garantido.valor } : { rotulo: 'Itens alterados', valor: R ? R.mudancas.filter((m) => m.tipo === 'item').length : 0, tipo: 'num' }];
     const ad = R ? [{ rotulo: 'Crédito das entradas', antes: Math.round(R.creditoAntes * 100), depois: Math.round(R.creditoDepois * 100) }, ...(e ? [{ rotulo: e.depois.recolher ? 'ICMS a recolher' : 'Saldo credor', antes: e.antes.recolher || e.antes.transportar, depois: e.depois.recolher || e.depois.transportar }] : [])] : [];
-    const porTipo = {}; for (const y of (F.sp ? linhas() : [])) if (!y.per && y.c.tipo) { const g = TIPOS[y.c.tipo]?.grupo === 'uso' ? 'Uso e consumo' : (TIPOS[y.c.tipo]?.nome || y.c.tipo).split(' (')[0]; porTipo[g] = (porTipo[g] || 0) + Math.round(((y.x.vItem || 0) - (y.x.vDesc || 0)) * 100); }
+    // entradas por classificação, com o detalhe de cada uma (tipos do uso e consumo, notas e itens) para o demonstrativo
+    const porTipo = {}; const detalhes = {};
+    for (const y of (F.sp ? linhas() : [])) {
+      if (y.per || !y.c.tipo) continue;
+      const T0 = TIPOS[y.c.tipo]; const uso = T0?.grupo === 'uso';
+      const g = uso ? 'Uso e consumo' : (T0?.nome || y.c.tipo).split(' (')[0];
+      const v = Math.round(((y.x.vItem || 0) - (y.x.vDesc || 0)) * 100);
+      porTipo[g] = (porTipo[g] || 0) + v;
+      const D0 = (detalhes[g] ||= { subs: {}, notas: {} });
+      const sub = uso ? (T0.nome.split('– ')[1] || 'Diversos') : '';
+      if (sub) D0.subs[sub] = (D0.subs[sub] || 0) + v;
+      const nt = (D0.notas[y.d.i] ||= { n: y.info.numero, s: y.info.serie, f: y.info.emit.nome, c: y.info.emit.cnpj, dt: y.info.emissao, tot: Math.round((y.info.vDoc || 0) * 100), v: 0, it: [] });
+      nt.v += v; nt.it.push([limparDescricao(y.x.desc), y.x.qtd || 0, y.x.un || '', v, sub]);
+    }
+    const detOut = Object.fromEntries(Object.entries(detalhes).map(([g, D0]) => [g, { subs: Object.entries(D0.subs).sort((a, b) => b[1] - a[1]), notas: Object.values(D0.notas).sort((a, b) => b.v - a.v) }]));
     const decisoes = [];
     if (F.resp.transf !== undefined) decisoes.push({ texto: F.resp.transf ? 'A empresa destaca ICMS nas transferências' : 'A empresa não destaca ICMS nas transferências' });
     if (R?.garantido?.lancado) decisoes.push({ texto: `Crédito do garantido (revenda) lançado no E111 PB020012: ${fmtMoeda(R.garantido.valor / 100)}`, base: 'Só revenda; uso e consumo e ativo sem crédito (LC 87/96, art. 33, I)' });
     if (F.periodo?.size) decisoes.push({ texto: `${F.periodo.size} nota(s) para apurar no período seguinte` });
-    return { titulo: 'SPED Fiscal', kpis, antesDepois: ad, grafico: { titulo: 'Entradas por classificação', itens: Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([rotulo, valor]) => ({ rotulo, valor })) }, eventos: F.eventos || [], decisoes };
+    return { titulo: 'SPED Fiscal', kpis, antesDepois: ad, grafico: { titulo: 'Entradas por classificação', itens: Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([rotulo, valor]) => ({ rotulo, valor })), detalhes: detOut }, eventos: F.eventos || [], decisoes };
   }
   // receita das saídas e débitos (para a integração com o SPED Contribuições)
   function numerosSped() {
@@ -422,7 +436,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       { nome: 'Itens alterados', titulo: `SPED ${compBarra(S.comp)} · ${emp.razao} · antes e depois`, colunas: [{ titulo: 'NF', largura: 10 }, { titulo: 'Fornecedor', largura: 30 }, { titulo: 'Produto', largura: 36 }, { titulo: 'Tipo', largura: 28 },
         { titulo: 'CFOP antes', largura: 9 }, { titulo: 'CFOP depois', largura: 9 }, { titulo: 'CST antes', largura: 8 }, { titulo: 'CST depois', largura: 8 }, { titulo: 'ICMS antes', tipo: 'moeda' }, { titulo: 'ICMS depois', tipo: 'moeda' }, { titulo: 'Diferença', tipo: 'moeda' }], linhas: linhasR },
       { nome: 'Uso e consumo por acumulador', titulo: 'Uso e consumo separado como os acumuladores do Domínio', colunas: [{ titulo: 'Acumulador', largura: 34 }, { titulo: 'Itens', largura: 8 }, { titulo: 'Valor', tipo: 'moeda' }],
-        linhas: ['uso_epi', 'uso_manut', 'uso_escrit', 'uso'].map((t) => { const ys = linhas().filter((y) => !y.per && y.c.tipo === t); return [TIPOS[t].nome, ys.length, r2(ys.reduce((s2, y) => s2 + (y.x.vItem || 0), 0))]; }) },
+        linhas: ['uso_epi', 'uso_maq', 'uso_manut', 'uso_escrit', 'uso'].map((t) => { const ys = linhas().filter((y) => !y.per && y.c.tipo === t); return [TIPOS[t].nome, ys.length, r2(ys.reduce((s2, y) => s2 + (y.x.vItem || 0), 0))]; }) },
       ...(R.garantido?.lancado ? [{ nome: 'Crédito do garantido', titulo: `Crédito do garantido lançado no SPED · E111 PB020012 · ${fmtMoeda(R.garantido.valor / 100)}`, colunas: [{ titulo: 'Receita', largura: 10 }, { titulo: 'Referência', largura: 12 }, { titulo: 'DAR', largura: 16 }, { titulo: 'Crédito (revenda)', tipo: 'moeda' }],
         linhas: R.garantido.faturas.map((g) => [g.rec, g.ref, g.dar || '—', g.credito]) }] : []),
       { nome: 'Notas fora do TXT', colunas: [{ titulo: 'NF', largura: 10 }, { titulo: 'Fornecedor', largura: 34 }, { titulo: 'Emissão', largura: 11 }, { titulo: 'Valor', tipo: 'moeda' }, { titulo: 'Motivo', largura: 18 }], linhas: rem },
