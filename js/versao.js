@@ -1,6 +1,16 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.26.0';
+export const VERSAO = '1.27.0';
 export const NOVIDADES = [
+  { versao: '1.27.0', data: '2026-12-23', itens: [
+    'DP · Auditoria de ponto: novo “Relatório da auditoria” em PDF ou Excel (esta empresa ou várias, cada uma no seu bloco), com empresa, funcionário, dia, batidas do dia, erro, motivo, o que fazer e a coluna “Resposta do gerente”. Sai mesmo com pendências abertas',
+    'DP · Auditoria de ponto: diz qual batida falta (entrada, saída ou volta do intervalo, saída), aponta “Sem intervalo ou ausência” nos dias de 2 batidas (para o gerente confirmar), acha batidas trocadas (fora de ordem ou no horário de outra, pelo horário normal de cada funcionário) e intervalos fora do padrão. Os fechamentos abertos são reanalisados, com o que já foi tratado mantido',
+    'Área do Cliente: “+ Enviar nota” — o escritório envia o PDF e o XML de uma nota emitida (sem pedido); o XML preenche número, para quem, valor e produtos ou serviço, e trava XML de outra empresa',
+    'App do cliente: Notas fiscais em lista com número, para quem, valor e data, busca e botões PDF e XML; ao concluir um pedido de nota, o número é lido do XML',
+    'App do cliente: “Copiar Nota:” no pedido de nota — escolhe uma das últimas notas e o formulário vem preenchido (data e anexos não são copiados)',
+    'Notificações: o motivo aparece na própria tela quando não dá para ativar (e nada fica parado sem resposta)',
+    'App do contador: aberto com um login de cliente, avisa e oferece entrar com outra conta',
+    'App do contador no celular: listas de Pedidos e Clientes em cartões sem texto sobreposto; número vermelho nas abas; aviso não cobre mais a barra de baixo',
+  ] },
   { versao: '1.26.0', data: '2026-12-21', itens: [
     'Notificações no celular e no computador, mesmo com o app fechado: o cliente recebe guia nova, pedido do escritório, nota pronta, certidão, comunicado e resposta; o contador recebe pedido novo, guia paga, documento enviado e mensagem. Precisa do schema_v26.sql e da função apura-push',
     'App do contador no celular: apuraweb.com.br/contador abre direto na Área do Cliente, com abas embaixo (Início, Clientes, Pedidos, Mensagens, Mais) e instala como “apura. Contador”. Com vários escritórios, a escolha é por cartões com as novidades de cada um',

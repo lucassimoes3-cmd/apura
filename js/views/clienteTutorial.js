@@ -32,14 +32,21 @@ export function tutorialInstalar({ root = document.body, P, store, pedidoInstala
   const topo = (t) => h('div', { class: 'tu-top' }, h('b', null, t), h('button', { type: 'button', class: 'tu-x', 'aria-label': 'Fechar', id: 'tu-fechar', onclick: fechar }, '×'));
   const passoNotif = () => {
     const est = pushEstado();
+    const erro = h('div', { class: 'tu-erro', id: 'tu-erro', role: 'alert', hidden: true });
     rc(caixa, topo('Avisos no celular'),
       h('div', { class: 'tu-notif' }, h('span', { class: 'tu-sino' }, icon('sino', 30)),
         h('b', null, 'Receba os avisos do escritório'),
         h('p', null, 'Guia nova, resposta do escritório, nota pronta e comunicados chegam como notificação, mesmo com o app fechado.'),
         est === 'instalar' ? h('p', { class: 'tu-obs' }, 'No iPhone, as notificações funcionam depois de instalar o app na Tela de Início. Abra pelo ícone e ative em Menu › Notificações.') : null,
-        est === 'bloqueado' ? h('p', { class: 'tu-obs' }, 'As notificações estão bloqueadas neste celular. Libere em Ajustes › Notificações e volte aqui.') : null),
+        est === 'bloqueado' ? h('p', { class: 'tu-obs' }, 'As notificações estão bloqueadas neste celular. Libere em Ajustes › Notificações e volte aqui.') : null,
+        est === 'ligado' ? h('p', { class: 'tu-obs' }, 'As notificações já estão permitidas neste celular.') : null,
+        est === 'sem' ? h('p', { class: 'tu-obs' }, 'Este navegador não recebe notificações. No celular, use o Safari (iPhone) ou o Chrome (Android).') : null, erro),
       h('div', { class: 'tu-acts' },
-        ['pedir', 'ligado'].includes(est) ? h('button', { type: 'button', class: 'ca-bt pri lg', id: 'tu-notif-on', disabled: est === 'ligado', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await ativarPush(store, 'cliente'); toast('Notificações ativadas neste aparelho.'); fechar(); } catch (er) { toast(er.message); b.disabled = false; } } }, est === 'ligado' ? '✓ Notificações ativadas' : 'Ativar notificações') : null,
+        ['pedir', 'ligado'].includes(est) ? h('button', { type: 'button', class: 'ca-bt pri lg', id: 'tu-notif-on', onclick: async (e) => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = 'Ativando…'; erro.textContent = ''; erro.hidden = true;
+          try { await ativarPush(store, 'cliente'); toast('Notificações ativadas neste aparelho.'); rc(caixa, topo('Avisos no celular'), h('div', { class: 'tu-notif' }, h('span', { class: 'ca-ok-anim' }, '✓'), h('b', null, 'Notificações ativadas'), h('p', null, 'Pronto: os avisos do escritório chegam neste celular.')), h('div', { class: 'tu-acts' }, h('button', { type: 'button', class: 'ca-bt pri lg', id: 'tu-ok', onclick: fechar }, 'Concluir'))); }
+          catch (er) { erro.textContent = er.message || 'Não foi possível ativar agora. Tente de novo.'; erro.hidden = false; b.disabled = false; b.textContent = 'Tentar de novo'; }
+        } }, est === 'ligado' ? 'Ativar de novo neste aparelho' : 'Ativar notificações') : null,
         h('button', { type: 'button', class: 'ca-bt lg', id: 'tu-depois', onclick: fechar }, est === 'ligado' ? 'Concluir' : 'Agora não')));
   };
   const desenha = () => {

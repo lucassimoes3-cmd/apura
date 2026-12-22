@@ -6,6 +6,7 @@ import { caminhoCli, abrirArquivoCli } from './cliente.js';
 import { TIPOS, formItem, avisoWhats, empsDoEsc, gerarFixas } from './clienteItens.js';
 import { resumoNota, sitTxt, CERTIDOES } from './clienteServicos.js';
 import { pushParaCliente } from '../push.js';
+import { lerXmlNota } from '../fiscal/notaXml.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -56,6 +57,7 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
   const emps = empsDoEsc(S);
   return h('div', null, cabecalho('Pedidos dos clientes', 'Emissão de notas, certidões e pedidos feitos pelo app', [
     h('input', { class: 'input cli-busca', placeholder: 'Buscar', value: est.q, oninput: (e) => { est.q = e.target.value; desenha(); } }),
+    h('button', { class: 'btn ghost', id: 'cli-nota-nova', onclick: () => enviarNota({ S, emps, depois: recarregar }) }, '+ Enviar nota'),
     h('button', { class: 'btn ghost', id: 'cli-cert-nova', onclick: () => formItem({ S, tipo: 'certidao', emps, depois: recarregar }) }, '+ Enviar certidão')]), corpo);
 }
 
@@ -99,7 +101,11 @@ export function atender({ S, it, depois }) {
       const dados = { ...d, resposta: st.resposta.trim(), ...(ehCert && st.senhaCert ? { senhaCert: st.senhaCert } : {}) };
       let arquivo = it.arquivo || ''; let arquivoNome = it.arquivo_nome || '';
       if (st.pdf) { arquivo = await up(st.pdf); arquivoNome = st.pdf.name; }
-      if (st.xml) dados.xml = { a: await up(st.xml), n: st.xml.name };
+      if (st.xml) {
+        dados.xml = { a: await up(st.xml), n: st.xml.name };
+        // número, emissão e valor da nota emitida (lidos do XML) para a lista de notas do cliente
+        if (it.tipo === 'nota') try { const x = lerXmlNota(await st.xml.text()); dados.nf = { num: x.num, serie: x.serie || '', emissao: x.emissao, chave: x.chave, total: x.total }; } catch { /* XML sem leitura: segue sem número */ }
+      }
       for (const f of st.outros) (dados.entregas ||= []).push({ a: await up(f), n: f.name });
       const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: it.comp || '', venc: it.tipo === 'certidao' || ehCert ? st.venc : it.venc || '', valor: it.valor ?? '', dados, arquivo, arquivo_nome: arquivoNome, status };
       await S.store.cliSalvarItem(S.escritorio, p);
@@ -279,4 +285,61 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
 }
 function escolherTipo({ S, e, emps, depois }) {
   const fechar = abrirModal('Enviar para ' + nomeEmp(e), [h('div', { class: 'cli-tipos' }, ...['recebido', 'certidao', 'arquivo', 'solicitacao', 'honorario', 'parcelamento'].map((t) => h('button', { class: 'cli-tipo', onclick: () => { fechar(); formItem({ S, tipo: t, emps, fixa: e, depois }); } }, icon(TIPOS[t].ic, 18), h('span', null, { recebido: 'Documento ou recibo', certidao: 'Certidão', arquivo: 'Arquivo permanente', solicitacao: 'Pedir documento', honorario: 'Honorário', parcelamento: 'Parcelamento' }[t]))))]);
+}
+
+// ------------------------------------------------------------------ enviar uma nota emitida (sem pedido do cliente)
+// o PDF e o XML ficam em Notas fiscais do cliente; o XML preenche número, para quem, valor e o conteúdo (usado no "Copiar Nota:")
+export function enviarNota({ S, emps, fixa = null, depois }) {
+  const st = { emp: fixa?.id || (emps.length === 1 ? emps[0].id : ''), pdf: null, xml: null, x: null, notificar: true };
+  const err = h('small', { class: 'cli-err', id: 'cli-nn-err' });
+  const leitura = h('div', { id: 'cli-nn-leit' });
+  const nomeArqEl = { pdf: h('small', { class: 'muted' }), xml: h('small', { class: 'muted' }) };
+  const pintaLeitura = () => {
+    if (!st.x) { rc(leitura, st.xml ? h('div', { class: 'msg warn slim' }, 'Não consegui ler este XML. A nota vai sem número e valor.') : h('p', { class: 'small muted' }, 'Com o XML, o apura. preenche o número, para quem foi, o valor e os produtos ou serviço. O cliente também pode copiar a nota depois.')); return; }
+    const x = st.x;
+    const empX = emps.find((e) => e.id === st.emp);
+    rc(leitura, h('div', { class: 'cli-nnres' },
+      h('div', null, h('small', { class: 'muted' }, x.tipo === 'nfse' ? 'NFS-e' : 'NF-e'), h('b', null, `Nº ${Number(x.num || 0).toLocaleString('pt-BR')}`)),
+      h('div', null, h('small', { class: 'muted' }, x.tipo === 'nfse' ? 'Tomador' : 'Destinatário'), h('b', null, x.dest.nome || '—'), h('small', { class: 'muted' }, x.dest.doc ? fmtCNPJ(x.dest.doc) : '')),
+      h('div', null, h('small', { class: 'muted' }, 'Valor'), h('b', null, brl(x.total))),
+      h('div', null, h('small', { class: 'muted' }, 'Emissão'), h('b', null, dmy(x.emissao)))),
+      empX && x.emit && x.emit !== String(empX.cnpj || '').replace(/\D/g, '') ? h('div', { class: 'msg err slim', id: 'cli-nn-trava' }, 'Este XML é de outra empresa (emitente diferente). Confira antes de enviar.') : null);
+  };
+  const arq = (k, accept, rot) => {
+    const inp = h('input', { type: 'file', accept, style: { display: 'none' }, id: 'cli-nn-' + k, onchange: async () => {
+      const f = inp.files?.[0]; if (!f) return; st[k] = f; nomeArqEl[k].textContent = '📎 ' + f.name;
+      if (k === 'xml') { try { const t = await f.text(); st.x = lerXmlNota(t); } catch { st.x = null; } pintaLeitura(); }
+    } });
+    return h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, rot), h('button', { type: 'button', class: 'btn ghost sm', onclick: () => inp.click() }, icon('upload', 14), ' Escolher'), inp, nomeArqEl[k]);
+  };
+  const selEmp = h('select', { class: 'input', id: 'cli-nn-emp', disabled: !!fixa, onchange: (e) => { st.emp = e.target.value; pintaLeitura(); } }, h('option', { value: '' }, 'Escolha a empresa…'), ...emps.map((e) => h('option', { value: e.id, selected: e.id === st.emp }, `${e.razao}${e.estabelecimento && e.estabelecimento !== 'Matriz' ? ' · ' + e.estabelecimento : ''}`)));
+  pintaLeitura();
+  const enviar = async (b) => {
+    err.textContent = '';
+    if (!st.emp) { err.textContent = 'Escolha a empresa.'; return; }
+    if (!st.pdf && !st.xml) { err.textContent = 'Anexe o PDF da nota (e o XML, se tiver).'; return; }
+    const empX = emps.find((e) => e.id === st.emp);
+    if (st.x?.emit && empX?.cnpj && st.x.emit !== String(empX.cnpj).replace(/\D/g, '')) { err.textContent = 'O XML é de outra empresa. Escolha a empresa certa ou troque o arquivo.'; return; }
+    b.disabled = true;
+    try {
+      const up = (f) => S.store.cliUpload(caminhoCli(S.escritorio, st.emp, f.name), f);
+      const x = st.x;
+      const dados = x ? { tipo: x.tipo, dest: x.dest, total: x.total, ...(x.tipo === 'nfe' ? { natureza: x.natureza, itens: x.itens } : { servico: x.servico, valor: x.total, local: x.local }), nf: { num: x.num, serie: x.serie || '', emissao: x.emissao, chave: x.chave, total: x.total }, enviada: true } : { enviada: true };
+      let arquivo = ''; let arquivoNome = '';
+      if (st.pdf) { arquivo = await up(st.pdf); arquivoNome = st.pdf.name; }
+      if (st.xml) dados.xml = { a: await up(st.xml), n: st.xml.name };
+      const titulo = x ? `${x.tipo === 'nfse' ? 'NFS-e' : 'NF-e'} ${x.num ? 'nº ' + x.num + ' ' : ''}para ${x.dest.nome || 'cliente'}`.slice(0, 160) : (st.pdf?.name || 'Nota fiscal').replace(/\.pdf$/i, '');
+      const p = { tipo: 'nota', empresa_id: st.emp, titulo, texto: x ? brl(x.total) : '', comp: (x?.emissao || '').slice(0, 7), venc: '', valor: '', dados, arquivo, arquivo_nome: arquivoNome, status: 'concluido' };
+      const id = await S.store.cliSalvarItem(S.escritorio, p);
+      pushParaCliente(S, { ...p, id }, S.escritorio, true);
+      fechar(); depois?.();
+      if (st.notificar) avisoWhats(S, { ...p, id, valor: null }); else toast('Nota enviada ao cliente.');
+    } catch (e) { err.textContent = e.message; b.disabled = false; }
+  };
+  const fechar = abrirModal('Enviar nota ao cliente', [h('div', { class: 'cli-form' },
+    h('div', { class: 'cli-fc' }, h('label', { class: 'lbl', for: 'cli-nn-emp' }, 'Empresa'), selEmp),
+    h('div', { class: 'cli-f2' }, arq('pdf', 'application/pdf', 'PDF da nota (DANFE / DANFSe)'), arq('xml', '.xml,application/xml,text/xml', 'XML da nota')),
+    leitura,
+    h('label', { class: 'cli-chk' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { st.notificar = e.target.checked; } }), ' Avisar o cliente pelo WhatsApp depois de enviar'),
+    err)], [['Enviar ao cliente', (e) => enviar(e.currentTarget), 'primary']]);
 }

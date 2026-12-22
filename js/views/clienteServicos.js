@@ -3,6 +3,7 @@
 import { h, icon, toast } from '../ui.js';
 import { feriadosDoAno } from '../feriados.js';
 
+import { linhaNota } from '../fiscal/notaXml.js';
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
@@ -140,20 +141,46 @@ export function listaPedidos(ctx, tipos, vazioTxt) {
     h('small', { class: 'ca-mut' }, `Pedido em ${dmy(x.criado_em)}${x.texto ? ' · ' + String(x.texto).slice(0, 60) : ''}`),
     x.status === 'concluido' && x.arquivo ? h('small', { class: 'ca-okt' }, '✓ Arquivo do escritório disponível') : null)));
 }
+// notas fiscais do cliente: as pedidas pelo app e as enviadas pelo escritório, com número, para quem, valor e data
+export function listaNotas(ctx) {
+  const { D, api } = ctx;
+  const todas = D.notas || [];
+  if (!todas.length) return h('div', { class: 'ca-vazio' }, icon('caixa', 22), h('p', null, 'Peça a emissão de uma nota: o escritório emite e ela fica guardada aqui, com o PDF e o XML.'));
+  const lista = h('div', { class: 'ca-notas' });
+  const pinta = (q = '') => {
+    const t = q.trim().toLowerCase(); const td = t.replace(/\D/g, '');
+    const l = todas.filter((x) => { if (!t) return true; const L = linhaNota(x); return [L.numero, L.quem, x.titulo, x.dados?.dest?.doc].join(' ').toLowerCase().includes(t) || (td && (String(x.dados?.nf?.num || '').includes(td) || String(x.dados?.dest?.doc || '').includes(td))); });
+    rc(lista, ...(l.length ? l.map((x) => {
+      const L = linhaNota(x); const d = x.dados || {};
+      const pdf = x.status === 'concluido' && x.arquivo ? { a: x.arquivo, n: x.arquivo_nome || 'nota.pdf' } : null;
+      const xml = x.status === 'concluido' && d.xml?.a ? { a: d.xml.a, n: d.xml.n || 'nota.xml' } : null;
+      return h('div', { class: 'ca-card ca-nota', id: 'ca-nota-' + x.id },
+        h('button', { type: 'button', class: 'ca-notab', onclick: () => ctx.abrirPedido(x) },
+          h('span', { class: 'ca-notat' }, h('b', null, L.numero || L.tipo), L.numero ? h('small', { class: 'ca-mut' }, L.tipo) : null, !x.visto && !d.enviada ? h('span', { class: 'ca-novo' }, 'novo') : null),
+          h('span', { class: 'ca-notaq' }, L.quem || x.titulo),
+          h('span', { class: 'ca-notav' }, h('b', null, L.valor), h('small', { class: 'ca-mut' }, L.data))),
+        x.status !== 'concluido' ? h('div', { class: 'ca-notas-st' }, pill(sitTxt(x))) : (pdf || xml) ? h('div', { class: 'ca-bts' },
+          pdf ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(pdf.a, pdf.n) }, icon('nfse', 14), ' PDF') : null,
+          xml ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(xml.a, xml.n) }, icon('baixar', 14), ' XML') : null) : null);
+    }) : [h('p', { class: 'ca-mut', style: { textAlign: 'center', padding: '18px 0' } }, 'Nenhuma nota com essa busca.')]));
+  };
+  pinta();
+  return h('div', null, todas.length > 4 ? h('input', { class: 'ca-in ca-busca', id: 'ca-notas-busca', type: 'search', placeholder: 'Buscar por número ou cliente', oninput: (e) => pinta(e.target.value) }) : null, lista);
+}
 export function detalhePedido(ctx, x) {
   const { api } = ctx;
   const d = x.dados || {};
   const arqs = [x.arquivo ? { a: x.arquivo, n: x.arquivo_nome, prin: true } : null, d.xml?.a ? { a: d.xml.a, n: d.xml.n || 'nota.xml' } : null, ...(d.entregas || [])].filter(Boolean);
   return h('div', { class: 'ca-form' },
     h('div', { class: 'ca-gl' }, h('b', null, x.titulo), pill(sitTxt(x))),
-    h('div', { class: 'ca-pass' }, ...['Solicitação enviada', x.tipo === 'nota' ? 'Em emissão' : 'Em andamento', x.tipo === 'nota' ? 'Nota pronta' : 'Concluído'].map((t, i) => h('span', { class: (['aberto', 'andamento', 'concluido'].indexOf(x.status === 'respondido' ? 'concluido' : x.status) >= i) ? 'ok' : '' }, h('i', null, String(i + 1)), t))),
+    d.enviada ? h('small', { class: 'ca-mut' }, `Enviada pelo escritório em ${dmy(x.criado_em)}`) : h('div', { class: 'ca-pass' }, ...['Solicitação enviada', x.tipo === 'nota' ? 'Em emissão' : 'Em andamento', x.tipo === 'nota' ? 'Nota pronta' : 'Concluído'].map((t, i) => h('span', { class: (['aberto', 'andamento', 'concluido'].indexOf(x.status === 'respondido' ? 'concluido' : x.status) >= i) ? 'ok' : '' }, h('i', null, String(i + 1)), t))),
     x.status === 'concluido' && arqs.length ? h('div', { class: 'ca-card ca-pronto' }, h('b', null, x.tipo === 'nota' ? 'Sua nota está pronta' : 'Arquivos do escritório'),
       ...arqs.map((f) => h('div', { class: 'ca-gl' }, h('span', null, '📄 ', f.n || 'arquivo'), h('span', { class: 'ca-bts' },
         /\.pdf$/i.test(f.n || '') ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(f.a, f.n) }, 'Ver / imprimir') : null,
         h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, icon('baixar', 14), ' Baixar'))))) : null,
     d.resposta || x.resposta_texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Resposta do escritório'), h('p', { class: 'ca-pre' }, d.resposta || x.resposta_texto)) : null,
     d.senhaCert && x.status === 'concluido' ? (() => { const v = h('b', { class: 'ca-senha' }, '••••••••'); return h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Senha do certificado'), h('div', { class: 'ca-gl' }, v, h('span', { class: 'ca-bts' }, h('button', { type: 'button', class: 'ca-bt', onclick: (e) => { const ab = v.textContent.startsWith('•'); v.textContent = ab ? d.senhaCert : '••••••••'; e.currentTarget.textContent = ab ? 'Ocultar' : 'Mostrar'; } }, 'Mostrar'), h('button', { type: 'button', class: 'ca-bt', onclick: async () => { try { await navigator.clipboard.writeText(d.senhaCert); toast('Senha copiada.'); } catch { toast('Não consegui copiar.'); } } }, 'Copiar'))), h('small', { class: 'ca-mut' }, 'Guarde a senha em lugar seguro. Não mande por mensagem.')); })() : null,
-    x.tipo === 'nota' ? resumoNota(d) : x.texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'O que você pediu'), h('p', { class: 'ca-pre' }, x.texto)) : null,
+    x.tipo === 'nota' ? (d.dest?.nome || d.dest?.doc ? resumoNota(d) : null) : x.texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'O que você pediu'), h('p', { class: 'ca-pre' }, x.texto)) : null,
     (d.anexos || []).length ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Seus anexos'), ...d.anexos.map((f) => h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, '📎 ', f.n))) : null);
 }
 
@@ -264,9 +291,29 @@ export function formNota(ctx) {
     } });
     document.body.appendChild(i); i.click();
   };
+  // Copiar Nota: as últimas notas (com os dados de quem recebeu) preenchem o formulário; data e anexos não vão
+  const copiaveis = (ctx.D?.notas || []).filter((x) => x.dados?.dest?.nome || x.dados?.dest?.doc).slice(0, 5);
+  let copiada = null;
+  const copiar = (x) => {
+    const d = x.dados || {}; const de = d.dest || {};
+    Object.assign(st, { tipo: d.tipo === 'nfse' ? 'nfse' : 'nfe', doc: docFmt(de.doc || ''), nome: de.nome || '', ie: de.ie || '', end: de.end || '', email: de.email || '', fone: de.fone || '', obs: d.obs || '', chaveRef: '', venc1: '', quando: hojeISO().slice(0, 7) });
+    if (st.tipo === 'nfe') {
+      Object.assign(st, { natureza: d.natureza && ['Venda', 'Devolução', 'Remessa para conserto', 'Remessa em bonificação', 'Transferência'].includes(d.natureza) ? d.natureza : (d.natureza ? 'Outra' : 'Venda'), consumidor: d.consumidor || 'Não',
+        freteQuem: d.frete?.quem || 'Sem frete', transp: d.frete?.transp || '', transpDoc: d.frete?.doc || '', vol: d.frete?.vol || '', esp: d.frete?.esp || '', peso: d.frete?.peso || '',
+        forma: d.pag?.forma || 'Pix', cond: d.pag?.cond || 'À vista', parc: d.pag?.parc || '' });
+      if (st.natureza === 'Devolução') st.natureza = 'Venda';
+      const its = (d.itens || []).map((i) => ({ d: i.d || '', q: String(i.q ?? 1).replace('.', ','), u: i.u || 'UN', v: i.v ? String(i.v).replace('.', ',') : '', ncm: i.ncm || '' }));
+      itens.splice(0, itens.length, ...(its.length ? its : [{ d: '', q: '1', u: 'UN', v: '' }]));
+    } else Object.assign(st, { servico: d.servico || '', valor: d.valor != null ? String(d.valor).replace('.', ',') : (d.total != null ? String(d.total).replace('.', ',') : ''), local: d.local || '', ret: d.ret || 'Não' });
+    copiada = x.id; desenha(); toast('Dados copiados. Confira o valor e envie.');
+  };
+  const blocoCopiar = () => (copiaveis.length ? h('div', { class: 'ca-copiar', id: 'ca-copiar' }, h('div', { class: 'ca-sec' }, 'Copiar Nota:'),
+    ...copiaveis.map((x) => { const L = linhaNota(x); return h('button', { type: 'button', class: 'ca-copn' + (copiada === x.id ? ' on' : ''), id: 'ca-copn-' + x.id, onclick: () => copiar(x) },
+      h('span', null, h('b', null, L.numero || L.tipo), ` · ${L.quem}`), h('small', { class: 'ca-mut' }, [L.valor, L.data].filter(Boolean).join(' · '))); })) : null);
   const desenha = () => {
     const nfe = st.tipo === 'nfe';
     rc(corpo,
+      blocoCopiar(),
       h('div', { class: 'ca-seg', role: 'tablist' }, ...[['nfe', 'NF-e', 'nota de comércio (produto)'], ['nfse', 'NFS-e', 'nota de serviço']].map(([k, t, s]) => h('button', { type: 'button', class: st.tipo === k ? 'on' : '', id: 'ca-nota-' + k, onclick: () => { st.tipo = k; desenha(); } }, h('b', null, t), h('small', null, s)))),
       h('div', { class: 'ca-sec' }, nfe ? 'Para quem é a nota' : 'Quem contratou o serviço'),
       campo('CNPJ ou CPF', nfe ? AJ.doc : AJ.tom, inp(st, 'doc', { id: 'ca-n-doc', inputmode: 'numeric', placeholder: '00.000.000/0000-00' }), true),

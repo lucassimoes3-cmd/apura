@@ -137,6 +137,17 @@ async function entrarNoSistema() {
   // cliente de um escritório (sem empresas nem escritório próprios): entra direto na área do cliente
   if (!S.store.demo && !S.todasEmpresas.length && !(S.escritorios || []).length && S.store.clienteEu) {
     const cli = await S.store.clienteEu().catch(() => []);
+    // app do contador aberto com um login de cliente: avisa e oferece trocar de conta
+    if (cli.length && naContador()) {
+      desligarVoltar();
+      const em = (await S.real.sb?.auth?.getUser?.().catch(() => null))?.data?.user?.email || '';
+      root.replaceChildren(moldura(
+        h('h2', { id: 'contador-cli' }, 'Este é o app do contador'),
+        h('p', { class: 'muted', style: { margin: '6px 0 16px' } }, `Você entrou com um acesso de cliente${em ? ' (' + em + ')' : ''}. Para atender os clientes, entre com o login do escritório.`),
+        h('button', { class: 'btn primary', id: 'contador-trocar', style: { width: '100%' }, onclick: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }, 'Entrar com outra conta'),
+        h('a', { class: 'small', id: 'contador-ir-cli', href: '/cliente', style: { display: 'block', textAlign: 'center', marginTop: '14px' } }, 'Abrir a Área do Cliente')));
+      return;
+    }
     if (cli.length) { desligarVoltar(); aplicarMarcaCli({ nome: cli[0].escritorio, logo: cli[0].logo, paleta: cli[0].paleta }); telaClienteApp({ root, S, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
   }
   vigiarClientes();

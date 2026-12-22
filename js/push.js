@@ -12,12 +12,18 @@ export async function ativarPush(store, papel = 'cliente') {
   if (!pushSuportado()) throw new Error(ehIphone() && !instalado() ? 'No iPhone, as notificações funcionam com o app instalado na Tela de Início.' : 'Este navegador não recebe notificações.');
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw new Error('Notificações não permitidas. Libere nos ajustes do celular, em Notificações.');
+  // nada fica esperando para sempre: cada etapa tem limite de tempo e devolve o motivo
+  const limite = (pr, seg, msg) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), seg * 1000))]);
   const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('/sw.js'));
-  await navigator.serviceWorker.ready;
-  const r = await store.pushChave();
+  await limite(navigator.serviceWorker.ready, 10, 'O celular não terminou de preparar o app. Feche o app, abra de novo pelo ícone e tente outra vez.');
+  const r = await limite(store.pushChave(), 15, 'O servidor não respondeu. Confira a internet e tente de novo.');
+  if (!r?.publica) throw new Error(r?.erro || 'As notificações ainda não estão ligadas no servidor do escritório.');
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(r.publica) });
-  await store.pushSalvar(sub.endpoint, ab64(sub.getKey('p256dh')), ab64(sub.getKey('auth')), papel);
+  if (!sub) {
+    try { sub = await limite(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(r.publica) }), 15, 'O celular não liberou o registro das notificações. Tente de novo.'); }
+    catch (e) { throw new Error(/liberou/.test(e.message) ? e.message : 'O celular não aceitou o registro das notificações. Feche o app, abra de novo pelo ícone e tente outra vez.'); }
+  }
+  await limite(store.pushSalvar(sub.endpoint, ab64(sub.getKey('p256dh')), ab64(sub.getKey('auth')), papel), 15, 'O servidor não respondeu. Tente de novo.');
   return true;
 }
 // manda a notificação sem travar a tela (se falhar, o resto segue normal)

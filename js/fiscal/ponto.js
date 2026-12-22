@@ -119,6 +119,38 @@ export function caudaDe(c) {
   if (somaDias(seg, 6) <= c.fim) return [];
   return c.dias.filter((d) => d.data >= seg).map((d) => ({ data: d.data, ocorr: d.ocorr, marcas: d.marcas.map((m) => ({ h: m.h })) }));
 }
+// horário normal do funcionário no mês: mediana de cada batida nos dias com 4 batidas em ordem (entrada, saída e volta do intervalo, saída)
+export const NOMES_BATIDA = ['entrada', 'saída para o intervalo', 'volta do intervalo', 'saída'];
+export function padraoDe(c) {
+  const dias = c.dias.filter((d) => d.marcas.length === 4).map((d) => d.marcas.map((m) => paraMin(m.h))).filter((v) => v.every((x) => x !== null) && v.every((x, i) => i === 0 || x > v[i - 1]));
+  if (dias.length < 4) return null;
+  const med = (a) => { const o = [...a].sort((x, y) => x - y); const k = o.length >> 1; return o.length % 2 ? o[k] : Math.round((o[k - 1] + o[k]) / 2); };
+  return [0, 1, 2, 3].map((i) => med(dias.map((v) => v[i])));
+}
+// qual batida falta num dia de 3 batidas: o encaixe nos 4 horários normais com a menor distância
+export function qualFalta(min, pad) {
+  if (!pad || min.length !== 3) return null;
+  let melhor = null;
+  for (let falta = 0; falta < 4; falta++) {
+    const slots = [0, 1, 2, 3].filter((i) => i !== falta);
+    const custo = slots.reduce((t, sl, k) => t + Math.abs(min[k] - pad[sl]), 0);
+    if (!melhor || custo < melhor.custo) melhor = { falta, custo };
+  }
+  return melhor.custo <= 240 ? NOMES_BATIDA[melhor.falta] : null;
+}
+// batidas fora do lugar: horários fora de ordem ou uma batida no horário de outra (ex.: a entrada no horário do intervalo)
+export function trocadas(min, pad) {
+  if (min.some((x) => x === null)) return null;
+  for (let i = 1; i < min.length; i++) if (min[i] < min[i - 1] && !(i === min.length - 1 && min[0] >= 17 * 60)) return { tipo: 'ordem', i };
+  if (pad && min.length === 4) {
+    for (let i = 0; i < 4; i++) {
+      const dPropria = Math.abs(min[i] - pad[i]);
+      const outra = [0, 1, 2, 3].filter((j) => j !== i).map((j) => ({ j, d: Math.abs(min[i] - pad[j]) })).sort((a, b) => a.d - b.d)[0];
+      if (dPropria >= 150 && outra.d <= 45) return { tipo: 'lugar', i, j: outra.j };
+    }
+  }
+  return null;
+}
 export function auditar(c, ctx = {}) {
   const oc = []; const ind = [];
   const add = (o) => oc.push({ id: id(), status: 'pendente', just: '', hist: [], ...o });
@@ -128,12 +160,30 @@ export function auditar(c, ctx = {}) {
   if (!c.nome) add({ ...base, data: '', tipo: 'Funcionário', impeditiva: false, desc: 'Nome do funcionário não identificado.', info: '—', acao: 'Confira o cartão.' });
   // dias
   const semControle = REGRAS.semControle.test(c.funcao || '');
+  const pad = padraoDe(c);
+  const hm = (x) => fmtHora(x);
   for (const d of semControle ? [] : c.dias) {
     if (c.admissao && d.data < c.admissao) continue;
     const n = d.marcas.length; const ocorr = d.ocorr;
     const info = [d.marcas.map((m) => m.h + (m.manual ? '*' : '')).join(' '), ocorr].filter(Boolean).join(' · ') || 'sem marcação';
-    if (n % 2 === 1) add({ ...base, data: d.data, tipo: 'Batidas ímpares', impeditiva: true, desc: `${n} batida(s) no dia: a quantidade precisa ser par (4 ou 6).`, info, acao: 'Corrija a marcação no Secullum ou justifique.' });
+    const min = d.marcas.map((m) => paraMin(m.h));
+    if (n % 2 === 1) {
+      const qf = n === 3 ? qualFalta(min, pad) : null;
+      add({ ...base, data: d.data, tipo: 'Falta uma batida', impeditiva: true, desc: n === 1 ? 'Só uma batida no dia: faltam as outras marcações.' : `${n} batidas no dia: falta uma${qf ? `, provavelmente a ${qf}` : ''}. O certo é 4 (ou 6, com dois intervalos).`, info, acao: 'Corrija a marcação no Secullum ou justifique.' });
+    } else if (n === 2 && !ocorr) add({ ...base, data: d.data, tipo: 'Sem intervalo ou ausência', impeditiva: false, gerente: true, desc: `Só entrada e saída (${d.marcas.map((m) => m.h).join(' e ')}): não bateu o intervalo ou se ausentou.`, info, acao: 'Confirmar com o gerente da loja.' });
     else if (n && n !== 4 && n !== 6 && !ocorr) add({ ...base, data: d.data, tipo: 'Quantidade de batidas', impeditiva: false, desc: `${n} batidas no dia: o esperado é 4 ou 6.`, info, acao: 'Confira a jornada do dia.' });
+    // batidas trocadas e tempos que não fecham (dias com 4 ou 6 batidas)
+    if ((n === 4 || n === 6) && min.every((x) => x !== null)) {
+      const tr = trocadas(min, pad);
+      if (tr?.tipo === 'ordem') add({ ...base, data: d.data, tipo: 'Batidas trocadas', impeditiva: false, desc: `As batidas estão fora de ordem (${d.marcas.map((m) => m.h).join(' · ')}): a ${n === 4 ? NOMES_BATIDA[tr.i] : `${tr.i + 1}ª batida`} (${d.marcas[tr.i].h}) vem antes da anterior.${pad && n === 4 ? ` Horário normal: ${pad.map(hm).join(' · ')}.` : ''}`, info, acao: 'Corrija a posição das batidas no Secullum.' });
+      else if (tr?.tipo === 'lugar') add({ ...base, data: d.data, tipo: 'Batidas trocadas', impeditiva: false, desc: `Possível batida trocada: a ${NOMES_BATIDA[tr.i]} (${d.marcas[tr.i].h}) está no horário da ${NOMES_BATIDA[tr.j]} (normal ~${hm(pad[tr.j])}). Horário normal: ${pad.map(hm).join(' · ')}.`, info, acao: 'Confira e corrija a posição das batidas no Secullum.' });
+      else {
+        const int = min[2] - min[1]; const t1 = min[1] - min[0]; const t2 = min[3] - min[2];
+        if (t1 < 30 || t2 < 30) add({ ...base, data: d.data, tipo: 'Batidas trocadas', impeditiva: false, desc: `Turno de só ${hm(Math.min(t1, t2))} entre duas batidas: sinal de batida fora do lugar ou repetida.`, info, acao: 'Confira as batidas do dia no Secullum.' });
+        else if (n === 4 && int < 60) add({ ...base, data: d.data, tipo: 'Intervalo curto', impeditiva: false, desc: `Intervalo de ${hm(int)} (${d.marcas[1].h} às ${d.marcas[2].h}): o mínimo é 1 hora para jornada acima de 6 horas.`, info, acao: 'Confira a marcação ou a jornada do dia.' });
+        else if (n === 4 && int > 120) add({ ...base, data: d.data, tipo: 'Intervalo longo', impeditiva: false, desc: `Intervalo de ${hm(int)} (${d.marcas[1].h} às ${d.marcas[2].h}): acima de 2 horas.`, info, acao: 'Confira a marcação ou se há acordo para intervalo maior.' });
+      }
+    }
     if (!n && !ocorr && !d.fer) add({ ...base, data: d.data, tipo: 'Dia sem marcação', impeditiva: false, desc: 'Dia sem batidas e sem ocorrência (folga, atestado, férias).', info, acao: 'Confira se houve falta, folga ou atestado não lançado.' });
     if (ocorr && !SEM_TRABALHO.test(ocorr)) add({ ...base, data: d.data, tipo: 'Ocorrência não reconhecida', impeditiva: false, desc: `Ocorrência "${ocorr}" não reconhecida pelo apura.`, info, acao: 'Confira e justifique.' });
     if (/^FALTA/.test(ocorr) && !n) add({ ...base, data: d.data, tipo: 'Falta no dia', impeditiva: false, desc: 'Falta lançada no cartão. Confira o desconto na folha (dia e DSR).', info, acao: 'Confira se há atestado ou abono; se não, desconte.' });

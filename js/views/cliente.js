@@ -4,7 +4,7 @@ import { abrirModal } from './fronteira.js';
 import { pendenciasCli, cobrarHoje, gerarFixas } from './clienteItens.js';
 import { pushParaEscritorio, pushEstado, instalado, ativarPush } from '../push.js';
 import { tutorialInstalar } from './clienteTutorial.js';
-import { anexos, montarAgenda, telaAgenda, telaCertidoes, listaPedidos, detalhePedido, formPedido, formNota, formCertificado, proximos2dias, telaComunicados, telaHonorarios, telaMeusDados, sitTxt } from './clienteServicos.js';
+import { anexos, montarAgenda, telaAgenda, telaCertidoes, listaPedidos, listaNotas, detalhePedido, formPedido, formNota, formCertificado, proximos2dias, telaComunicados, telaHonorarios, telaMeusDados, sitTxt } from './clienteServicos.js';
 // troca o conteúdo ignorando os vazios (replaceChildren escreveria “null”)
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 
@@ -27,7 +27,7 @@ const compTxt = (c) => (c ? `${c.slice(5, 7)}/${c.slice(0, 4)}` : '');
 export function montarDados(itens = [], msgsNaoLidas = 0, agenda = [], empresa = null) {
   const t = (k) => itens.filter((i) => i.tipo === k);
   return { pagar: [...t('guia'), ...t('honorario')].sort((a, b) => String(b.venc || '').localeCompare(String(a.venc || ''))), enviar: t('solicitacao'), recebidos: t('recebido'), comunicados: t('comunicado'), arquivo: t('arquivo'), parcelamentos: t('parcelamento'),
-    certidoes: t('certidao'), pedidosTodos: itens.filter((i) => i.do_cliente && ['pedido', 'nota', 'certidao'].includes(i.tipo)).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))), agenda, empresa, mensagens: msgsNaoLidas };
+    certidoes: t('certidao'), notas: t('nota').sort((a, b) => String(b.dados?.nf?.emissao || b.criado_em || '').localeCompare(String(a.dados?.nf?.emissao || a.criado_em || ''))), pedidosTodos: itens.filter((i) => i.do_cliente && ['pedido', 'nota', 'certidao'].includes(i.tipo)).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))), agenda, empresa, mensagens: msgsNaoLidas };
 }
 // fora do horário de atendimento? devolve o texto do horário (ex.: "seg a sex, 08:00 às 18:00")
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -141,7 +141,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
   const abrirCertDig = () => { const ov = folha('Certificado digital', 'cert', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formCertificado({ ...ctx, fechar: () => ov.remove() }) : vazio('Na prévia o pedido não é enviado.')); };
   const abrirNovaNota = () => { const ov = folha('Solicitar emissão de nota', 'nfse', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formNota({ ...ctx, fechar: () => ov.remove() }) : vazio('Na prévia a solicitação não é enviada.')); };
   const abrirPedidos = () => folha('Meus pedidos', 'enviar', listaPedidos(ctx, ['pedido', 'certidao'], 'Você ainda não fez nenhum pedido.'), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-ped-novo', onclick: abrirNovoPedido }, '+ Novo'));
-  const abrirNotas = () => folha('Notas fiscais', 'nfse', listaPedidos(ctx, ['nota'], 'Peça a emissão de uma nota: o escritório emite e ela aparece aqui.'), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-nota-nova', onclick: abrirNovaNota }, '+ Solicitar'));
+  const abrirNotas = () => folha('Notas fiscais', 'nfse', listaNotas(ctx), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-nota-nova', onclick: abrirNovaNota }, '+ Solicitar'));
   const abrirComs = () => { const ov = folha('Comunicados', 'msg', h('div')); const pinta = () => ov.querySelector('.ca-fcorpo').replaceChildren(telaComunicados({ ...ctx, redesenhar: pinta })); pinta(); };
   const abrirHon = () => { folha('Honorários', 'tag', telaHonorarios(ctx)); };
   const abrirDados = () => folha('Meus dados', 'users', api ? telaMeusDados(ctx) : vazio('Na prévia os dados não mudam.'));

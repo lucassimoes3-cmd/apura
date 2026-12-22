@@ -8,13 +8,14 @@ import { landingModulo, demonstrativo } from './modulo.js';
 import { sugerirSexo } from '../dp/nomes.js';
 import { integrarPonto, integrarVarias, carregarConfigFolha, nomeSistema } from './integracao_folha.js';
 import { abrirModal } from './fronteira.js';
+import { relatorioAuditoria } from './pontoAuditoria.js';
 
 const ESTADOS = {};
 const STATUS = { pendente: ['Pendente', 'amber'], corrigido: ['Corrigido', 'green'], justificado: ['Justificado', 'blue'], liberado: ['Liberado', 'green'] };
 const compDoFim = (fim) => (fim ? fim.slice(0, 7) : '');
 const resolvida = (o) => o.status !== 'pendente';
 const CLASSIFICAR = 'Classificar funcionária';
-const VERSAO_REGRAS = 2; // 2: impeditivas só batidas ímpares, folgas a mais e classificação; gerentes sem auditoria de batidas
+const VERSAO_REGRAS = 3; // 3: falta de batida com a batida provável, sem intervalo (2 batidas: gerente), batidas trocadas e intervalos fora do padrão · 2: impeditivas só batidas ímpares, folgas a mais e classificação; gerentes sem auditoria de batidas
 // fechamentos salvos antes da 1.14.2: "Classificar funcionária" justificada não marcava a pessoa — a pergunta volta
 const faltaClassificar = (dados) => (dados?.oc || []).some((o) => o.tipo === CLASSIFICAR);
 const reabrirClassificacao = (oc) => { let n = 0; for (const o of oc || []) if (o.tipo === CLASSIFICAR && o.status !== 'pendente') { o.status = 'pendente'; o.just = ''; o.hist = [...(o.hist || []), { quando: new Date().toISOString(), quem: 'apura.', status: 'pendente', just: 'reaberta: marque Mulher ou Homem para calcular os domingos' }]; n++; } return n; };
@@ -173,7 +174,9 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     await carregarCadastro();
     const ant = (await store.faturas(emp.id, prevComp(S.comp) + '-01').catch(() => [])).find((a) => a.dados?.modulo === 'ponto');
     const carryAnt = ant?.resultado?.carry || {}; const caudaAnt = ant?.resultado?.caudas || {};
-    const velhasO = new Map(F.oc.map((o) => [`${o.func}|${o.data}|${o.tipo}`, o]));
+    // nomes antigos das pendências continuam valendo (o que já foi tratado não volta)
+    const NOVO_NOME = { 'Batidas ímpares': 'Falta uma batida' };
+    const velhasO = new Map(F.oc.map((o) => [`${o.func}|${o.data}|${NOVO_NOME[o.tipo] || o.tipo}`, o]));
     const velhasI = new Map(F.ind.map((o) => [`${o.func}|${o.data}|${o.tipo}${o.ajuste ? '|aj' : ''}`, o]));
     const oc = []; const ind = []; F.resumos = {};
     for (const c of F.cartoes) {
@@ -257,6 +260,7 @@ export async function viewPonto({ S, cabecalho, abrir: abrirEmp }) {
     const barra = F.cartoes.length ? h('div', { class: 'acts-end sticky' },
       h('button', { class: 'btn ghost', id: 'pt-reproc', onclick: () => reprocessar(false) }, '↻ Reprocessar análise'),
       ...(liberada ? [h('button', { class: 'btn ghost', id: 'pt-integrar', onclick: integrar }, `Integrar ao ${F.sisFolha}`)] : []),
+      h('button', { class: 'btn ghost', id: 'pt-auditoria', title: 'Relatório dos erros do ponto (PDF ou Excel) para a empresa corrigir', onclick: () => relatorioAuditoria({ S, store, emp, atual: { oc: F.oc } }) }, icon('baixar', 14), ' Relatório da auditoria'),
       h('button', { class: 'btn ghost', id: 'pt-grupo', onclick: excelGrupo }, icon('baixar', 14), ' Excel de várias empresas'),
       h('button', { class: 'btn ghost', id: 'pt-excel', title: imp ? 'Resolva as pendências impeditivas para gerar o Excel' : '', onclick: () => (imp ? toast(`Resolva ou justifique as ${imp} pendência(s) impeditiva(s) para gerar o Excel.`) : excel()) }, icon('baixar', 14), ' Excel desta empresa'),
       h('button', { class: 'btn primary', id: 'pt-liberar', onclick: liberar }, liberada ? 'Atualizar e ver o demonstrativo' : 'Validar e liberar planilha')) : null;
