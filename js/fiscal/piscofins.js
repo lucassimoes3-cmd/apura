@@ -148,7 +148,9 @@ export function lerPlanilhaPC(abas0) {
     if (/^total dos cr[eé]d/i.test(a) && sec === 'ccred') { out.plan.compCredTot = { G: num(v('G' + r)), H: num(v('H' + r)), I: num(v('I' + r)) }; sec = null; continue; }
     if (/^total dos d[eé]bitos de pis/i.test(a)) { out.plan.compDebTot = { G: num(v('G' + r)), H: num(v('H' + r)), I: num(v('I' + r)) }; sec = null; continue; }
     if (/^matriz\b/i.test(a)) sec = 'apm'; else if (/^apura[cç][aã]o das filiais/i.test(a)) sec = 'apf'; else if (/^consolida[cç][aã]o/i.test(a)) sec = 'apc';
-    const m = a.match(/^(\d{4})\s*(.*)$/);
+    // CFOP escrito de qualquer jeito: "1101 Compra…", "1.101 - Compra…", "1.101 – Compra…"
+    const m0 = a.match(/^(\d)\.?(\d{3})\s*[-–—]?\s*(.*)$/);
+    const m = m0 ? [m0[0], m0[1] + m0[2], m0[3]] : null;
     if ((sec === 'cred' || sec === 'deb') && m) {
       const linha = { cfop: m[1], nome: m[2], H: num(v('H' + r)), I: num(v('I' + r)), J: num(v('J' + r)), L: num(v('L' + r)) || ALQ.pis, N: num(v('N' + r)) || ALQ.cof, pH: partes(f('H' + r)?.replace(/^=/, '')) || null, pI: partes(f('I' + r)?.replace(/^=/, '')) || null, pJ: partes(f('J' + r)?.replace(/^=/, '')) || null, plan: { K: num(v('K' + r)), M: num(v('M' + r)), O: num(v('O' + r)) }, row: r };
       out[sec].push(linha);
@@ -158,6 +160,8 @@ export function lerPlanilhaPC(abas0) {
     } else if (sec === 'cdeb' && a) {
       const k = (COMP_DEB.find(([, rx]) => rx.test(a)) || [])[0];
       if (k) out.compDeb[k] = { rotulo: a, G: num(v('G' + r)), H: num(v('H' + r)), I: num(v('I' + r)), fG: f('G' + r), fH: f('H' + r), fI: f('I' + r), row: r };
+    } else if (sec === 'apc' && !a && /recolher/i.test(txt(v('D' + r))) && out.plan.apc?.rec) {
+      out.plan.apc.recTot = { v: num(v('E' + r)), f: f('E' + r) || '' }; // total final da planilha (ex.: =E103+B103: sobra de um tributo usada no outro)
     } else if ((sec === 'apm' || sec === 'apf' || sec === 'apc') && a) {
       const k = /^d[eé]bitos/i.test(a) ? 'deb' : /^cr[eé]ditos/i.test(a) ? 'cred' : /^compensar/i.test(a) ? 'comp' : /recolher/i.test(a) ? 'rec' : /^pis$/i.test(a) ? 'saldo' : null;
       if (k) { (out.plan[sec] ||= {})[k] = { pis: num(v('B' + r)), cof: num(v('E' + r)), fPis: f('B' + r), fCof: f('E' + r) }; }
@@ -197,6 +201,49 @@ export function lerPlanilhaPC(abas0) {
 }
 
 // ------------------------------------------------------------------ cálculo (regras do apura.) + conferência com a planilha
+// ------------------------------------------------------------------ PER/DCOMP
+// Cada valor da linha "Compensar" da planilha é um PER/DCOMP (=65553.83+52317.6 → dois). O escritório pode pôr o número
+// de cada um (P.perdcompNum) e lançar outros (P.perdcompManual: { id, trib: 'pis'|'cof', valor, num }).
+// O débito de cada tributo é quitado primeiro pelos PER/DCOMPs lançados nele; o que sobrar quita o outro tributo
+// (o PER/DCOMP declara o crédito e os débitos que extingue, de qualquer tributo da Receita). Saldo credor do mês não é compensação.
+export function listaPerdcomp(P) {
+  const l = [];
+  for (const t of ['pis', 'cof']) {
+    const c = P.plan?.apc?.comp?.[t] || 0; if (!c) continue;
+    const f = String(P.plan.apc.comp[t === 'pis' ? 'fPis' : 'fCof'] || '').replace(/^=/, '');
+    const pts = /^[\d.+\s]+$/.test(f) ? f.split('+').map(Number).filter((x) => x > 0) : [c];
+    pts.forEach((valor, i) => { const id = `pl-${t}-${i}`; l.push({ id, trib: t, valor, num: P.perdcompNum?.[id] || '', origem: 'planilha' }); });
+  }
+  for (const m of P.perdcompManual || []) if (Number(m.valor) > 0) l.push({ id: m.id, trib: m.trib === 'cof' ? 'cof' : 'pis', valor: Number(m.valor), num: m.num || '', origem: 'manual' });
+  return l;
+}
+export function compensacoes(P, saldo) {
+  const itens = listaPerdcomp(P);
+  const lancado = { pis: itens.filter((i) => i.trib === 'pis').reduce((t, i) => t + i.valor, 0), cof: itens.filter((i) => i.trib === 'cof').reduce((t, i) => t + i.valor, 0) };
+  const dev = { pis: Math.max(saldo.pis, 0), cof: Math.max(saldo.cof, 0) };
+  const proprio = { pis: Math.min(lancado.pis, dev.pis), cof: Math.min(lancado.cof, dev.cof) };
+  const sobra = { pis: lancado.pis - proprio.pis, cof: lancado.cof - proprio.cof };
+  const pisNaCof = Math.min(sobra.pis, dev.cof - proprio.cof); const cofNoPis = Math.min(sobra.cof, dev.pis - proprio.pis);
+  const quita = { pis: proprio.pis + cofNoPis, cof: proprio.cof + pisNaCof };
+  const rec = { pis: saldo.pis < 0 ? saldo.pis : dev.pis - quita.pis, cof: saldo.cof < 0 ? saldo.cof : dev.cof - quita.cof };
+  for (const t of ['pis', 'cof']) if (Math.abs(rec[t]) < 0.005) rec[t] = 0;
+  return { itens, lancado, quita, rec, saldo, pisNaCof, cofNoPis, naoUsado: Math.max(0, sobra.pis - pisNaCof) + Math.max(0, sobra.cof - cofNoPis), total: lancado.pis + lancado.cof };
+}
+// texto explicado (tela, Excel e relatório)
+export function explicaPerdcomp(K) {
+  const x = K.perdcomp; if (!x?.itens.length) return [];
+  const b = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const nome = { pis: 'PIS (6912)', cof: 'COFINS (5856)' };
+  const comNum = x.itens.filter((i) => i.num); const nDist = new Set(comNum.map((i) => i.num.replace(/\D/g, '') || i.num)).size;
+  const L = [`Débitos de PIS e COFINS do mês extintos por compensação em PER/DCOMP: ${b(x.total)}, em ${x.itens.length} lançamento${x.itens.length > 1 ? 's' : ''}${comNum.length === x.itens.length && nDist ? ` (${nDist} PER/DCOMP${nDist > 1 ? 's' : ''})` : ''}.`];
+  x.itens.forEach((i, k) => L.push(`${k + 1}. ${i.num ? 'PER/DCOMP nº ' + i.num : 'PER/DCOMP (nº não informado)'}: ${b(i.valor)}, lançado em ${nome[i.trib]}${i.origem === 'manual' ? ' (lançado no apura.)' : ' (da planilha)'}.`));
+  for (const t of ['pis', 'cof']) if (x.saldo[t] > 0) L.push(`${nome[t]}: débito do mês ${b(x.saldo[t])}; quitado por PER/DCOMP ${b(x.quita[t])}; a recolher ${b(x.rec[t])}.`);
+  if (x.pisNaCof > 0.004) L.push(`A compensação lançada no PIS passou do débito do PIS: a sobra de ${b(x.pisNaCof)} foi usada para quitar COFINS.`);
+  if (x.cofNoPis > 0.004) L.push(`A compensação lançada na COFINS passou do débito da COFINS: a sobra de ${b(x.cofNoPis)} foi usada para quitar PIS.`);
+  if (x.naoUsado > 0.004) L.push(`Sobraram ${b(x.naoUsado)} de PER/DCOMP sem débito para quitar neste mês: confira os valores.`);
+  L.push('A compensação não muda a EFD-Contribuições (o bloco M continua com a contribuição apurada). Na DCTFWeb, vincule cada débito ao seu PER/DCOMP.');
+  return L;
+}
 export function calcular(P, { seguirPlanilha = true } = {}) {
   const alertas = [];
   const linha = (l) => { const K = l.H - l.I - l.J; return { ...l, K, M: K * l.L, O: K * l.N }; };
@@ -278,19 +325,23 @@ export function calcular(P, { seguirPlanilha = true } = {}) {
   matriz.saldo = { pis: matriz.deb.pis - matriz.cred.pis, cof: matriz.deb.cof - matriz.cred.cof };
   const filiais = { deb: { pis: FT.E, cof: FT.F }, cred: { pis: FT.L + FT.P + FT.T, cof: FT.M + FT.Q + FT.U } };
   filiais.saldo = { pis: filiais.deb.pis - filiais.cred.pis, cof: filiais.deb.cof - filiais.cred.cof };
-  const compensar = { pis: P.plan.apc?.comp?.pis || 0, cof: P.plan.apc?.comp?.cof || 0 };
   const cons = { deb: { pis: matriz.deb.pis + filiais.deb.pis, cof: matriz.deb.cof + filiais.deb.cof }, cred: { pis: matriz.cred.pis + filiais.cred.pis, cof: matriz.cred.cof + filiais.cred.cof } };
   cons.saldo = { pis: cons.deb.pis - cons.cred.pis, cof: cons.deb.cof - cons.cred.cof };
-  cons.rec = { pis: cons.saldo.pis - compensar.pis, cof: cons.saldo.cof - compensar.cof };
+  // compensações por PER/DCOMP: quitam o débito do mês; a sobra de um tributo quita o outro; nunca "a recolher" negativo
+  const perdcomp = compensacoes(P, cons.saldo);
+  const compensar = { pis: perdcomp.lancado.pis, cof: perdcomp.lancado.cof };
+  cons.comp = perdcomp.quita;
+  cons.rec = perdcomp.rec;
   // conferência final com a planilha
   const fp = P.plan.final;
   const ok0 = (x, y) => Math.abs(c2(x) - c2(y)) < 0.005 || (c2(x) < 0 && Math.abs(c2(y)) < 0.005); // saldo credor: a planilha mostra 0 a recolher
-  const bate = fp ? ok0(cons.rec.pis, fp.pis) && ok0(cons.rec.cof, fp.cof) : null;
+  const totPlan = P.plan.apc?.recTot?.v ?? (P.plan.apc?.rec ? P.plan.apc.rec.pis + P.plan.apc.rec.cof : null);
+  const bate = fp ? ok0(cons.rec.pis, fp.pis) && ok0(cons.rec.cof, fp.cof) : totPlan != null ? Math.abs(c2(Math.max(cons.rec.pis, 0) + Math.max(cons.rec.cof, 0)) - c2(totPlan)) < 0.005 : null;
   // estoque de abertura: só 12 parcelas
   if ((P.compCred.estoque?.G || 0) > 0) alertas.push({ tipo: 'estoque', onde: 'Estoque de abertura', texto: 'Crédito presumido do estoque de abertura (Lei 10.833/2003, art. 12): vale só em 12 parcelas a partir da entrada no regime não cumulativo. Informe o mês de início para o apura. contar as parcelas.' });
   if (comp.insumos.G > 0) alertas.push({ tipo: 'insumos', onde: 'Uso e consumo como insumo', texto: `Base de ${brl(comp.insumos.G)} (CFOP ${GRUPOS_CRED.insumos.join(', ')}). Só gera crédito o que for insumo pela essencialidade (STJ, REsp 1.221.170); material de escritório, limpeza e EPI comum não.` });
   if (P.layout === 2) for (const a of alertas) if (a.celula) a.celula = celulaLayout2(a.celula);
-  return { cred, deb, comp, compD, totCred, totDeb, fil, FT, matriz, filiais, compensar, cons, bate, alertas, seguirPlanilha };
+  return { cred, deb, comp, compD, totCred, totDeb, fil, FT, matriz, filiais, compensar, perdcomp, cons, bate, alertas, seguirPlanilha };
 }
 
 // ------------------------------------------------------------------ SPED Contribuições do Domínio (grande): lido em partes, sem guardar as linhas

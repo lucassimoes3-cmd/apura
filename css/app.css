@@ -2323,3 +2323,12 @@ body.ca-atualizando .ca-pag { opacity: .55; transition: opacity .2s; }
 .pa-ok { padding: 18px 0; font-weight: 600; color: #067647; }
 .pa-rod { margin-top: 10px; font-size: 9.5px; color: #667085; text-align: right; }
 @media print { body.imprimindo .printarea .pa-doc { width: auto; } }
+/* PIS e COFINS · compensações por PER/DCOMP */
+.pcpd { margin-top: 16px; }
+.pcpd .pcbh { display: flex; justify-content: space-between; align-items: center; }
+.pcpd-add { display: grid; grid-template-columns: 170px 160px 1fr auto; gap: 8px; margin: 10px 0; }
+.pcpd-add[hidden] { display: none; }
+.pcpd .pcpd-num { height: 32px; padding: 4px 8px; max-width: 240px; }
+.pcpd-exp { margin-top: 12px; background: #F8FAFC; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 13px; color: #344054; }
+.pcpd-exp p { margin: 3px 0; }
+.rpexp { margin-top: 8px; font-size: 9pt; color: #344054; } .rpexp p { margin: 2px 0; }

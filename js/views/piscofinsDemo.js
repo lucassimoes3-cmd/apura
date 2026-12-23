@@ -1,6 +1,6 @@
 // apura. — PIS e COFINS: painel do demonstrativo (caixas com resumo e detalhe) e o Demonstrativo em PDF com opções
 import { h, icon, compLonga } from '../ui.js';
-import { calcular, c2, brl } from '../fiscal/piscofins.js';
+import { calcular, c2, brl, explicaPerdcomp } from '../fiscal/piscofins.js';
 import { abrirModal, imprimir } from './fronteira.js';
 
 const ALQ = { pis: 0.0165, cof: 0.076 };
@@ -157,12 +157,19 @@ export function relatorioPC({ emp, comp, D, Dant, guias = [], op, quem }) {
     h('div', { class: 'rpemp' }, h('b', null, emp.razao), h('span', null, `CNPJ ${fmtCNPJ(emp.cnpj)}`), h('span', null, dest.length ? `Matriz, ${dest.map((x) => x.dest).join(', ')} e ${filiais.length} filiais` : `Matriz e ${filiais.length} filiais`)),
     h('div', { class: 'rpres' },
       KPI('PIS a recolher', brl(K.cons.rec.pis), 'Código 6912-01', 'az'), KPI('COFINS a recolher', brl(K.cons.rec.cof), 'Código 5856-01', 'az'),
-      KPI('Total do mês', brl(K.cons.rec.pis + K.cons.rec.cof), venc ? `Vencimento ${dataBR(venc)}` : ''), KPI('Receita do mês', brl(tot.vendasFil + tot.vendasMat), `Base ${brl(tot.baseFil + tot.baseMat)}`)),
+      KPI('Total do mês', brl(Math.max(K.cons.rec.pis, 0) + Math.max(K.cons.rec.cof, 0)), venc ? `Vencimento ${dataBR(venc)}` : ''), KPI('Receita do mês', brl(tot.vendasFil + tot.vendasMat), `Base ${brl(tot.baseFil + tot.baseMat)}`)),
     h('div', { class: 'rpbars' }, ...[['Débitos', K.cons.deb.pis + K.cons.deb.cof, '#1F4E8C'], ['Créditos', K.cons.cred.pis + K.cons.cred.cof, '#1E8A55'], ['A recolher', K.cons.rec.pis + K.cons.rec.cof, '#0F2A4F']].map(([r, v, c], _i, arr) => h('div', { class: 'rpbar' }, h('span', null, r), h('div', null, h('i', { style: { width: `${Math.max(2, (v / Math.max(...arr.map((x) => x[1]))) * 100)}%`, background: c } })), h('b', null, brl(v))))),
     h('div', { class: 'rpemis' }, `Emitido em ${new Date().toLocaleDateString('pt-BR')}${quem ? ' por ' + quem : ''} · ${D.seguir ? 'valores conforme a planilha de apuração' : 'fórmulas da planilha corrigidas'}`));
   if (op.consolidacao.on) sec.push(S(++n, 'Resultado', 'Débitos, créditos e valor a recolher', T([{ k: 'r', t: '' }, { k: 'dp', t: 'Débito PIS', m: 1 }, { k: 'cp', t: 'Crédito PIS', m: 1 }, { k: 'rp', t: 'Saldo PIS', m: 1 }, { k: 'dc', t: 'Débito COFINS', m: 1 }, { k: 'cc', t: 'Crédito COFINS', m: 1 }, { k: 'rc', t: 'Saldo COFINS', m: 1 }],
     (D.blocos || [['Matriz e indústrias', K.matriz], ['Filiais', K.filiais]]).map(([r, x]) => ({ r, dp: x.deb.pis, cp: x.cred.pis, rp: x.deb.pis - x.cred.pis, dc: x.deb.cof, cc: x.cred.cof, rc: x.deb.cof - x.cred.cof })), { total: true }),
-    h('div', { class: 'rpfim' }, h('span', null, 'Valor a recolher no mês'), h('b', null, `PIS ${brl(K.cons.rec.pis)} · COFINS ${brl(K.cons.rec.cof)}`))));
+    h('div', { class: 'rpfim' }, h('span', null, K.perdcomp?.itens.length ? 'Valor a recolher no mês (depois das compensações)' : 'Valor a recolher no mês'), h('b', null, `PIS ${brl(K.cons.rec.pis)} · COFINS ${brl(K.cons.rec.cof)}`))));
+  // compensações por PER/DCOMP: sempre entram quando houver (explicam o valor a recolher)
+  const X = K.perdcomp;
+  if (X?.itens.length) sec.push(S(++n, 'Compensações (PER/DCOMP)', 'Débitos do mês extintos por compensação declarada em PER/DCOMP',
+    h('div', { class: 'rpres3' }, KPI('Total compensado', brl(X.total), `${X.itens.length} lançamento${X.itens.length > 1 ? 's' : ''}`), KPI('PIS quitado', brl(X.quita.pis), `a recolher ${brl(K.cons.rec.pis)}`), KPI('COFINS quitada', brl(X.quita.cof), `a recolher ${brl(K.cons.rec.cof)}`)),
+    T([{ k: 'n', t: '#' }, { k: 'num', t: 'Nº do PER/DCOMP' }, { k: 'trib', t: 'Lançado em' }, { k: 'valor', t: 'Valor', m: 1 }], X.itens.map((i, k) => ({ n: String(k + 1), num: i.num || 'não informado', trib: i.trib === 'pis' ? 'PIS 6912' : 'COFINS 5856', valor: i.valor }))),
+    T([{ k: 'r', t: '' }, { k: 'p', t: 'PIS', m: 1 }, { k: 'c', t: 'COFINS', m: 1 }], [{ r: 'Débito do mês (débitos − créditos)', p: Math.max(X.saldo.pis, 0), c: Math.max(X.saldo.cof, 0) }, { r: 'Quitado por PER/DCOMP', p: X.quita.pis, c: X.quita.cof }, { r: 'A recolher', p: Math.max(K.cons.rec.pis, 0), c: Math.max(K.cons.rec.cof, 0) }], { total: false }),
+    h('div', { class: 'rpexp' }, ...explicaPerdcomp(K).map((t) => h('p', null, t)))));
   if (op.destaques.on) {
     const recTot = K.cons.deb.pis + K.cons.deb.cof - K.cons.cred.pis - K.cons.cred.cof;
     for (const x of dest) sec.push(S(++n, x.dest, `Filial ${x.rot}${x.uf ? ' · ' + x.uf : ''} · em bloco próprio, como a matriz (a guia é uma só, pela matriz)`,

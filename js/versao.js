@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.27.0';
+export const VERSAO = '1.27.1';
 export const NOVIDADES = [
+  { versao: '1.27.1', data: '2026-12-23', itens: [
+    'PIS e COFINS · Compensações (PER/DCOMP): cada valor da linha “Compensar” da planilha vira um lançamento (ex.: =65553,83+52317,60 são dois), com o nº de cada PER/DCOMP; dá para lançar outros direto no apura.',
+    'PIS e COFINS: “a recolher” nunca fica negativo — a compensação que passa do débito de um tributo quita o outro (ex.: sobra do PIS usada na COFINS). Os cartões mostram o que foi quitado por PER/DCOMP e a conferência com a planilha compara o total final',
+    'PIS e COFINS: a planilha com o CFOP escrito com ponto e traço (ex.: “1.101 - Compra para Industrialização”) agora é lida normalmente',
+    'PIS e COFINS: as compensações saem explicadas na tela, no Excel (aba PER-DCOMP) e no demonstrativo em PDF, com o lembrete da DCTFWeb (a EFD-Contribuições não muda). Competências já feitas são recalculadas ao abrir, com as guias ajustadas',
+  ] },
   { versao: '1.27.0', data: '2026-12-23', itens: [
     'DP · Auditoria de ponto: novo “Relatório da auditoria” em PDF ou Excel (esta empresa ou várias, cada uma no seu bloco), com empresa, funcionário, dia, batidas do dia, erro, motivo, o que fazer e a coluna “Resposta do gerente”. Sai mesmo com pendências abertas',
     'DP · Auditoria de ponto: diz qual batida falta (entrada, saída ou volta do intervalo, saída), aponta “Sem intervalo ou ausência” nos dias de 2 batidas (para o gerente confirmar), acha batidas trocadas (fora de ordem ou no horário de outra, pelo horário normal de cada funcionário) e intervalos fora do padrão. Os fechamentos abertos são reanalisados, com o que já foi tratado mantido',

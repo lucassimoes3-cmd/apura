@@ -4,7 +4,7 @@ import { enviarGuiaModulo } from './clienteItens.js';
 import { h, icon, toast, compLonga, compBarra } from '../ui.js';
 import { lerZip, textoDoPdf } from '../fiscal/leitura.js';
 import { lerFatura, linhasDasPaginas, conferirEnergia, energiaParaPlanilha } from '../fiscal/energia.js';
-import { lerPasta, lerPlanilhaPC, calcular, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F, gerarModeloPC, tipoEscrituracao } from '../fiscal/piscofins.js';
+import { lerPasta, lerPlanilhaPC, calcular, explicaPerdcomp, lerContribGrande, conferirSped, c2, brl, lerFiscalFiliais, conferirFiscal, consertarContrib, CONTAS_F, gerarModeloPC, tipoEscrituracao } from '../fiscal/piscofins.js';
 import { vencimentoFederal } from '../fiscal/contrib.js';
 import { landingModulo, demonstrativo, evento, excluirCompetencia } from './modulo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
@@ -53,6 +53,7 @@ export async function viewPisCofins({ S, cabecalho }) {
         { texto: F.seguir ? 'Valores seguem a planilha do escritório' : 'Fórmulas da planilha corrigidas pelo apura.', base: `${F.P.cred.length} CFOPs de entrada, ${F.P.deb.length} de saída e ${F.P.filiais.length} filiais` },
         ...(forum.length ? [{ texto: `${forum.length} ponto(s) da planilha com fórmula diferente do cálculo`, base: F.seguir ? `Seguindo a planilha · corrigindo daria PIS ${brl(F.Kc.cons.rec.pis)} e COFINS ${brl(F.Kc.cons.rec.cof)}` : 'Corrigidos no cálculo' }] : []),
         { texto: 'Débitos sobre vendas sem o ICMS; créditos sobre compras sem IPI e ICMS', base: 'STF, Tema 69; Lei 10.637/2002 e Lei 10.833/2003' },
+        ...(K.perdcomp?.itens.length ? [{ texto: `Compensação por PER/DCOMP de ${brl(K.perdcomp.total)} (${K.perdcomp.itens.length} lançamentos): PIS quitado ${brl(K.perdcomp.quita.pis)} · COFINS quitada ${brl(K.perdcomp.quita.cof)}${K.perdcomp.pisNaCof > 0.004 ? ` (sobra do PIS de ${brl(K.perdcomp.pisNaCof)} usada na COFINS)` : ''}${K.perdcomp.cofNoPis > 0.004 ? ` (sobra da COFINS de ${brl(K.perdcomp.cofNoPis)} usada no PIS)` : ''}`, base: K.perdcomp.itens.map((i) => `${i.num || 'nº não informado'}: ${brl(i.valor)}`).join(' · ') }] : []),
       ],
       // a troca entre “seguir a planilha” e “corrigir fórmulas” aparece uma vez só (a última)
       eventos: ((l) => { const tg = (e) => /^(Voltou a seguir a planilha|Fórmulas da planilha corrigidas)/.test(e.texto); const ult = l.filter(tg).at(-1); return l.filter((e) => !tg(e) || e === ult); })(F.eventos || []).slice(-8),
@@ -123,6 +124,12 @@ export async function viewPisCofins({ S, cabecalho }) {
     if (s0 && s0.reg?.id === reg.id) return trabalho(s0);
     const F = await montar({ P, nome: reg.dados.arquivo, sped: reg.dados.sped ? { ...reg.dados.sped, compras: {} } : null, reg, seguir: reg.dados.seguir !== false, eventos: reg.dados.eventos || [], salvarAgora: false });
     F.fiscal = reg.dados.fiscal || null; F.escrit = reg.dados.escrit || null; F.contasF = reg.dados.contasF || null; F.consertado = reg.dados.consertado || null; F.faturasEnergia = reg.dados.faturasEnergia || null;
+    // cálculo atualizado (ex.: compensações por PER/DCOMP): o resultado e as guias guardados passam a valer o novo valor
+    const Kn = F.seguir ? F.K : F.Kc;
+    if (reg.resultado && (Math.abs(c2(Kn.cons.rec.pis) - c2(reg.resultado.pis || 0)) > 0.004 || Math.abs(c2(Kn.cons.rec.cof) - c2(reg.resultado.cofins || 0)) > 0.004)) {
+      F.eventos.push(evento(`Recalculado com as compensações por PER/DCOMP: PIS ${brl(Kn.cons.rec.pis)} · COFINS ${brl(Kn.cons.rec.cof)}`, 'apura.'));
+      try { await salvar(F, reg.status === 'concluida' ? 'concluida' : 'rascunho'); if (reg.status === 'concluida') await lancarGuias(F, Kn); } catch (e) { toast('Não foi possível atualizar: ' + e.message); }
+    }
     return trabalho(F);
   }
 
@@ -226,16 +233,18 @@ export async function viewPisCofins({ S, cabecalho }) {
     const nConf = () => F.K.alertas.length + (F.fiscal ? F.fiscal.n.anterior + F.fiscal.n.dif : F.difSped.length);
     function desenhaTopo() {
       const k = K(); const pis = c2(k.cons.rec.pis), cof = c2(k.cons.rec.cof);
-      const fp = F.P.plan.final; const bate = fp && Math.abs(pis - c2(fp.pis)) < 0.005 && Math.abs(cof - c2(fp.cof)) < 0.005;
+      const fp = F.P.plan.final; const tot = F.P.plan.apc?.recTot?.v ?? (F.P.plan.apc?.rec ? F.P.plan.apc.rec.pis + F.P.plan.apc.rec.cof : null);
+      const bate = fp ? Math.abs(pis - c2(fp.pis)) < 0.005 && Math.abs(cof - c2(fp.cof)) < 0.005 : tot != null ? Math.abs(Math.max(pis, 0) + Math.max(cof, 0) - c2(tot)) < 0.005 : false;
+      const X = k.perdcomp; const subPC = (t) => (X?.quita?.[t] > 0.004 ? h('span', { class: 'small', style: { opacity: '.85' } }, c2(k.cons.rec[t]) <= 0 ? `quitado por PER/DCOMP (${brl(X.quita[t])})` : `compensado ${brl(X.quita[t])} por PER/DCOMP`) : null);
       const dPis = c2(F.Kc.cons.rec.pis) - c2(F.K.cons.rec.pis), dCof = c2(F.Kc.cons.rec.cof) - c2(F.K.cons.rec.cof);
       topo.replaceChildren(
         h('div', { class: 'pckpis' },
-          h('div', { class: 'card kpi2 big' }, h('small', null, 'PIS a recolher · 6912'), h('strong', { class: 'num', id: 'pc-pis' }, brl(pis))),
-          h('div', { class: 'card kpi2 big' }, h('small', null, 'COFINS a recolher · 5856'), h('strong', { class: 'num', id: 'pc-cof' }, brl(cof))),
-          h('div', { class: 'card kpi2' }, h('small', null, 'Total do mês'), h('strong', { class: 'num' }, brl(pis + cof)), h('span', { class: 'small muted' }, `vence ${dataBR(vencimentoFederal(F.comp))}`)),
+          h('div', { class: 'card kpi2 big' }, h('small', null, 'PIS a recolher · 6912'), h('strong', { class: 'num', id: 'pc-pis' }, brl(pis)), subPC('pis')),
+          h('div', { class: 'card kpi2 big' }, h('small', null, 'COFINS a recolher · 5856'), h('strong', { class: 'num', id: 'pc-cof' }, brl(cof)), subPC('cof')),
+          h('div', { class: 'card kpi2' }, h('small', null, 'Total do mês'), h('strong', { class: 'num', id: 'pc-total' }, brl(Math.max(pis, 0) + Math.max(cof, 0))), h('span', { class: 'small muted' }, `vence ${dataBR(vencimentoFederal(F.comp))}`)),
           h('div', { class: 'card kpi2 ' + (F.seguir ? (bate ? 'ok' : 'warn') : 'warn') }, h('small', null, 'Conferência com a planilha'),
             h('strong', { id: 'pc-bate' }, F.seguir ? (bate ? '✓ Bate centavo por centavo' : 'Diferente da planilha') : 'Fórmulas corrigidas'),
-            h('span', { class: 'small muted' }, fp ? `Planilha: PIS ${brl(fp.pis)} · COFINS ${brl(fp.cof)}` : ''))),
+            h('span', { class: 'small muted' }, fp ? `Planilha: PIS ${brl(fp.pis)} · COFINS ${brl(fp.cof)}` : tot != null ? `Planilha: total a recolher ${brl(tot)}` : ''))),
         (Math.abs(dPis) > 0.004 || Math.abs(dCof) > 0.004) ? h('div', { class: 'card pcmodo' },
           h('div', null, h('b', null, 'A planilha tem fórmulas que mudam o resultado. '), `Corrigindo, o PIS ${dPis >= 0 ? 'sobe' : 'cai'} ${brl(Math.abs(dPis))} e a COFINS ${dCof >= 0 ? 'sobe' : 'cai'} ${brl(Math.abs(dCof))}. `, h('a', { class: 'lnk', onclick: () => { F.aba = 'conf'; desenhaAbas(); } }, 'Ver os pontos')),
           h('div', { class: 'seg', id: 'pc-modo' }, ...[[true, 'Seguir a planilha'], [false, 'Corrigir fórmulas']].map(([v, t]) => h('button', { type: 'button', class: F.seguir === v ? 'on' : '', onclick: async () => { F.seguir = v; F.eventos.push(evento(v ? 'Voltou a seguir a planilha' : 'Fórmulas da planilha corrigidas', S.perfil?.nome)); desenhaTopo(); desenhaAbas(); await salvar(F).catch(() => {}); } }, t)))) : null);
@@ -254,8 +263,34 @@ export async function viewPisCofins({ S, cabecalho }) {
         h('table', { class: 'tbl pctab' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', { class: 'r' }, 'PIS'), h('th', { class: 'r' }, 'COFINS'))),
           h('tbody', null, h('tr', null, h('td', null, 'Débitos'), h('td', { class: 'r num' }, brl(a.deb.pis)), h('td', { class: 'r num' }, brl(a.deb.cof))),
             h('tr', null, h('td', null, 'Créditos'), h('td', { class: 'r num' }, brl(a.cred.pis)), h('td', { class: 'r num' }, brl(a.cred.cof))),
+            a.rec && (a.comp?.pis || a.comp?.cof) ? h('tr', null, h('td', null, 'Quitado por PER/DCOMP'), h('td', { class: 'r num' }, '− ' + brl(a.comp.pis)), h('td', { class: 'r num' }, '− ' + brl(a.comp.cof))) : null,
             h('tr', { class: 'tot' }, h('td', null, a.rec ? 'A recolher' : 'Saldo'), h('td', { class: 'r num' }, brl(a.rec ? a.rec.pis : a.saldo.pis)), h('td', { class: 'r num' }, brl(a.rec ? a.rec.cof : a.saldo.cof))))));
-      return h('div', { class: 'pcgrid3' }, bloco('Matriz', k.matriz, 'matriz e indústrias, por CFOP'), bloco('Filiais', k.filiais, `${F.P.filiais.length} lojas`), bloco('Consolidação', k.cons, 'matriz + filiais · DARF 6912 e 5856'));
+      return h('div', null, h('div', { class: 'pcgrid3' }, bloco('Matriz', k.matriz, 'matriz e indústrias, por CFOP'), bloco('Filiais', k.filiais, `${F.P.filiais.length} lojas`), bloco('Consolidação', k.cons, 'matriz + filiais · DARF 6912 e 5856')), cartaoPerdcomp(k));
+    }
+    // compensações por PER/DCOMP: nº de cada uma, lançar outras, e a explicação (vai para o Excel e o demonstrativo)
+    function cartaoPerdcomp(k) {
+      const X = k.perdcomp; const nomeT = { pis: 'PIS · 6912', cof: 'COFINS · 5856' };
+      const recalcular = async (txt) => { F.K = calcular(F.P, { seguirPlanilha: true }); F.Kc = calcular(F.P, { seguirPlanilha: false }); if (txt) F.eventos.push(evento(txt, S.perfil?.nome)); await salvar(F).catch((e) => toast('Não foi possível salvar: ' + e.message)); desenhaTopo(); desenhaAbas(); };
+      const novo = { trib: 'cof', valor: '', num: '' };
+      const add = h('div', { class: 'pcpd-add', id: 'pc-pd-add', hidden: true },
+        h('select', { class: 'input', id: 'pc-pd-trib', onchange: (e) => { novo.trib = e.target.value; } }, h('option', { value: 'pis' }, 'PIS · 6912'), h('option', { value: 'cof', selected: true }, 'COFINS · 5856')),
+        h('input', { class: 'input', id: 'pc-pd-valor', placeholder: 'Valor (R$)', inputmode: 'decimal', oninput: (e) => { novo.valor = e.target.value; } }),
+        h('input', { class: 'input', id: 'pc-pd-num', placeholder: 'Nº do PER/DCOMP (opcional)', maxlength: 40, oninput: (e) => { novo.num = e.target.value; } }),
+        h('button', { class: 'btn primary sm', id: 'pc-pd-salvar', onclick: async () => { const v = Number(String(novo.valor).replace(/\./g, '').replace(',', '.')); if (!(v > 0)) { toast('Informe o valor do PER/DCOMP.'); return; } (F.P.perdcompManual ||= []).push({ id: 'm-' + Date.now().toString(36), trib: novo.trib, valor: c2(v), num: novo.num.trim() }); await recalcular(`PER/DCOMP lançado: ${brl(v)} em ${nomeT[novo.trib]}`); } }, 'Lançar'));
+      const linhas = (X?.itens || []).map((i, n) => h('tr', null,
+        h('td', null, String(n + 1)),
+        h('td', null, h('input', { class: 'input pcpd-num', id: 'pc-pd-num-' + i.id, value: i.num, placeholder: 'nº do PER/DCOMP', maxlength: 40, onchange: async (e) => { if (i.origem === 'manual') { const m = F.P.perdcompManual.find((x) => x.id === i.id); if (m) m.num = e.target.value.trim(); } else (F.P.perdcompNum ||= {})[i.id] = e.target.value.trim(); await recalcular(); } })),
+        h('td', null, nomeT[i.trib]), h('td', { class: 'r num' }, brl(i.valor)),
+        h('td', null, h('small', { class: 'muted' }, i.origem === 'manual' ? 'lançado no apura.' : 'da planilha (linha Compensar)')),
+        h('td', { class: 'r' }, i.origem === 'manual' ? h('button', { class: 'btn ghost sm', title: 'Excluir', onclick: async () => { F.P.perdcompManual = F.P.perdcompManual.filter((x) => x.id !== i.id); await recalcular('PER/DCOMP excluído'); } }, '×') : null)));
+      return h('div', { class: 'card pcbloco pcpd', id: 'pc-perdcomp' },
+        h('div', { class: 'pcbh' }, h('b', null, 'Compensações (PER/DCOMP)'), h('button', { class: 'btn ghost sm', id: 'pc-pd-novo', onclick: () => { add.hidden = !add.hidden; } }, '+ Lançar PER/DCOMP')),
+        add,
+        X?.itens.length ? h('div', null,
+          h('table', { class: 'tbl pctab' }, h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Nº do PER/DCOMP'), h('th', null, 'Lançado em'), h('th', { class: 'r' }, 'Valor'), h('th', null, 'Origem'), h('th', null, ''))), h('tbody', null, ...linhas),
+            h('tfoot', null, h('tr', { class: 'tot' }, h('td', null, ''), h('td', null, 'Total'), h('td', null, ''), h('td', { class: 'r num' }, brl(X.total)), h('td', null, ''), h('td', null, '')))),
+          h('div', { class: 'pcpd-exp' }, ...explicaPerdcomp(k).map((t) => h('p', null, t))))
+          : h('p', { class: 'small muted', style: { margin: '6px 0 0' } }, 'Nenhuma compensação neste mês. Se algum débito de PIS ou COFINS for quitado por PER/DCOMP, lance aqui: o apura. tira do valor a recolher e explica no demonstrativo.'));
     }
     // matriz
     function abaMatriz() {
@@ -497,7 +532,9 @@ export async function viewPisCofins({ S, cabecalho }) {
       const comp = (o, P0, ordem) => ordem.filter((kk) => o[kk]).map((kk) => [P0[kk]?.rotulo || kk, o[kk].G, o[kk].H, o[kk].I]);
       const abas = [
         { nome: 'Consolidação', titulo: `${emp.razao} · PIS e COFINS ${compBarra(F.comp)}`, colunas: [{ titulo: '', w: 30 }, { titulo: 'PIS', tipo: 'moeda' }, { titulo: 'COFINS', tipo: 'moeda' }],
-          linhas: [['MATRIZ'], ['Débitos', k.matriz.deb.pis, k.matriz.deb.cof], ['Créditos', k.matriz.cred.pis, k.matriz.cred.cof], ['Saldo', k.matriz.saldo.pis, k.matriz.saldo.cof], [''], ['FILIAIS'], ['Débitos', k.filiais.deb.pis, k.filiais.deb.cof], ['Créditos', k.filiais.cred.pis, k.filiais.cred.cof], ['Saldo', k.filiais.saldo.pis, k.filiais.saldo.cof], [''], ['CONSOLIDAÇÃO'], ['Débitos', k.cons.deb.pis, k.cons.deb.cof], ['Créditos', k.cons.cred.pis, k.cons.cred.cof], ['Compensar', k.compensar.pis, k.compensar.cof], ['A recolher (6912-01 / 5856-01)', { v: c2(k.cons.rec.pis), s: 'total' }, { v: c2(k.cons.rec.cof), s: 'total' }]] },
+          linhas: [['MATRIZ'], ['Débitos', k.matriz.deb.pis, k.matriz.deb.cof], ['Créditos', k.matriz.cred.pis, k.matriz.cred.cof], ['Saldo', k.matriz.saldo.pis, k.matriz.saldo.cof], [''], ['FILIAIS'], ['Débitos', k.filiais.deb.pis, k.filiais.deb.cof], ['Créditos', k.filiais.cred.pis, k.filiais.cred.cof], ['Saldo', k.filiais.saldo.pis, k.filiais.saldo.cof], [''], ['CONSOLIDAÇÃO'], ['Débitos', k.cons.deb.pis, k.cons.deb.cof], ['Créditos', k.cons.cred.pis, k.cons.cred.cof], ['Saldo do mês', k.cons.saldo.pis, k.cons.saldo.cof], ['Quitado por PER/DCOMP', k.cons.comp.pis, k.cons.comp.cof], ['A recolher (6912-01 / 5856-01)', { v: c2(k.cons.rec.pis), s: 'total' }, { v: c2(k.cons.rec.cof), s: 'total' }]] },
+        ...(k.perdcomp.itens.length ? [{ nome: 'PER-DCOMP', titulo: `${emp.razao} · Compensações (PER/DCOMP) · ${compBarra(F.comp)}`, colunas: [{ titulo: '#', w: 5 }, { titulo: 'Nº do PER/DCOMP', w: 32 }, { titulo: 'Lançado em', w: 18 }, { titulo: 'Valor', tipo: 'moeda' }, { titulo: 'Origem', w: 30 }],
+          linhas: [...k.perdcomp.itens.map((i, n) => [String(n + 1), i.num || '(não informado)', i.trib === 'pis' ? 'PIS 6912' : 'COFINS 5856', i.valor, i.origem === 'manual' ? 'lançado no apura.' : 'planilha (linha Compensar)']), ['', 'Total', '', { v: k.perdcomp.total, s: 'total' }, ''], [''], ...explicaPerdcomp(k).map((t) => ['', t])] }] : []),
         { nome: 'Créditos', colunas: colsC, linhas: [...k.cred.map(lin), [''], ['Composição', 'Base', 'PIS', 'COFINS'], ...comp(k.comp, F.P.compCred, Object.keys(F.P.compCred))] },
         { nome: 'Débitos', colunas: colsC, linhas: [...k.deb.map(lin), [''], ['Composição', 'Base', 'PIS', 'COFINS'], ...comp(k.compD, F.P.compDeb, Object.keys(F.P.compDeb))] },
         { nome: 'Filiais', colunas: ['Filial', 'Vendas', 'ICMS', 'BC PIS-COFINS', 'Vl. PIS', 'VL. COFINS', 'Compras', 'IPI', 'ICMS', 'BC PIS-COFINS', 'Vl. PIS', 'VL. COFINS', 'Aluguel', 'PIS', 'COFINS', 'Energia', 'PIS', 'COFINS'].map((t, i) => ({ titulo: t, tipo: i ? 'moeda' : 'texto', w: i ? 14 : 12 })),
