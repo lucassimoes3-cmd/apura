@@ -456,9 +456,10 @@ export async function viewPisCofins({ S, cabecalho }) {
       const temEst = (F.P.compCred.estoque?.G || 0) > 0;
       const rad = (v, t, sub) => h('label', { class: 'pcop' + (estoque === v ? ' on' : '') }, h('input', { type: 'radio', name: 'pc-est', checked: estoque === v, onchange: () => { estoque = v; caixaOp.querySelectorAll('.pcop').forEach((x) => x.classList.toggle('on', x.contains(document.activeElement) || x.querySelector('input').checked)); } }), h('div', null, h('b', null, t), h('small', null, sub)));
       const linhasCta = CONTAS_F.map(([k, rot]) => {
-        const PADRAO = { energia: ['99901', 'ENERGIA ELETRICA'], aluguel: ['99902', 'ALUGUEIS DE PREDIOS'], aluguel_maq: ['99903', 'ALUGUEIS DE MAQUINAS E EQUIPAMENTOS'], servicos: ['99904', 'SERVICOS TOMADOS DE PESSOA JURIDICA'], depreciacao: ['99905', 'DEPRECIACAO DE MAQUINAS E EQUIPAMENTOS'] };
+        if (k === 'estoque' && !temEst) return null;
+        const PADRAO = { energia: ['99901', 'ENERGIA ELETRICA'], aluguel: ['99902', 'ALUGUEIS DE PREDIOS'], aluguel_maq: ['99903', 'ALUGUEIS DE MAQUINAS E EQUIPAMENTOS'], servicos: ['99904', 'SERVICOS TOMADOS DE PESSOA JURIDICA'], estoque: ['', ''], depreciacao: ['99905', 'DEPRECIACAO DE MAQUINAS E EQUIPAMENTOS'] };
         const c = (contas[k] ||= { cod: '', nome: '' }); if (!c.cod && PADRAO[k]) { c.cod = PADRAO[k][0]; c.nome = PADRAO[k][1]; }
-        return h('div', { class: 'pccta' }, h('span', null, ({ energia: 'Energia elétrica', aluguel: 'Aluguéis de prédios (PJ)', aluguel_maq: 'Aluguéis de máquinas e equipamentos', servicos: 'Serviços tomados de PJ (insumo)', depreciacao: 'Depreciação de máquinas e equipamentos' })[k] || rot), h('input', { class: 'input', placeholder: 'código', value: c.cod, oninput: (e) => { c.cod = e.target.value.trim(); } }), h('input', { class: 'input', placeholder: 'nome da conta (se não existir no 0500)', value: c.nome, oninput: (e) => { c.nome = e.target.value; } }));
+        return h('div', { class: 'pccta' }, h('span', null, ({ energia: 'Energia elétrica', aluguel: 'Aluguéis de prédios (PJ)', aluguel_maq: 'Aluguéis de máquinas e equipamentos', servicos: 'Serviços tomados de PJ (insumo)', depreciacao: 'Depreciação de máquinas e equipamentos', estoque: 'Estoque de abertura (F150)' })[k] || rot), h('input', { class: 'input', placeholder: 'código', value: c.cod, oninput: (e) => { c.cod = e.target.value.trim(); } }), h('input', { class: 'input', placeholder: 'nome da conta (se não existir no 0500)', value: c.nome, oninput: (e) => { c.nome = e.target.value; } }));
       });
       // tipo da escrituração: original ou retificadora (com o recibo da entrega anterior)
       const esc = { tipo: F.escrit?.tipo || null, recibo: F.escrit?.recibo || '' };
@@ -498,7 +499,7 @@ export async function viewPisCofins({ S, cabecalho }) {
         h('div', null, h('b', { class: 'small' }, 'Tipo da escrituração'), caixaTipo, caixaRec),
         temEst ? h('div', null, h('b', { class: 'small' }, 'Estoque de abertura'), h('div', { class: 'pcops' }, rad('f150', 'No F150 · detalhado', 'Recomendado · base do mês = 1/12 do estoque, como o PVA exige'), rad('ajuste', 'Como ajuste de crédito (M110/M510)', 'Com o motivo descrito'))) : null,
         totServ > 0 ? h('div', { style: { marginTop: '12px' } }, h('b', { class: 'small' }, `Serviços de PJ (insumo) · ${brl(totServ)} na planilha`), h('div', { class: 'small muted' }, 'Cada prestador vira um F100 com o CNPJ dele. Vêm das NFS-e tomadas no módulo NFS-e deste mês; ajuste ou inclua à mão.'), boxServ) : null,
-        h('div', { style: { marginTop: '12px' } }, h('b', { class: 'small' }, 'Contas contábeis dos créditos sem nota (F100/F120)'), h('div', { class: 'small muted' }, 'O PVA exige a conta. Se o código não estiver no 0500 do arquivo, o apura. inclui com o nome informado.'), ...linhasCta));
+        h('div', { style: { marginTop: '12px' } }, h('b', { class: 'small' }, 'Contas contábeis dos créditos (F100/F120, energia e estoque)'), h('div', { class: 'small muted' }, 'O PVA exige a conta. Se o código não estiver no 0500 do arquivo, o apura. inclui com o nome informado.'), ...linhasCta));
       const chaveSped = chaveLocal('sped-contrib', emp.id, F.comp);
       const inp = h('input', { type: 'file', accept: '.txt,.zip', style: { display: 'none' }, onchange: (e) => { arqEsc = e.target.files[0]; nomeArq.textContent = '✓ ' + arqEsc.name; drop.classList.add('ok'); detecta(arqEsc); guardarLocal(chaveSped, arqEsc); } });
       let arqEsc = F.arqSped || null; const nomeArq = h('span', { class: 'small' }, arqEsc ? '✓ ' + arqEsc.name : '');
@@ -516,6 +517,7 @@ export async function viewPisCofins({ S, cabecalho }) {
         if (cab.comp && cab.comp !== F.comp) { st.textContent = `Trava: o arquivo é de ${compBarra(cab.comp)} e esta apuração é de ${compBarra(F.comp)}. Anexe o SPED do mesmo mês da planilha.`; return; }
         if (cab.cnpj && String(cab.cnpj).slice(0, 8) !== String(emp.cnpj).slice(0, 8)) { st.textContent = `Trava: o arquivo é do CNPJ ${cab.cnpj}, de outra empresa.`; return; }
         if (cab.semNotas) { st.textContent = 'Trava: este arquivo não tem as notas (parece o arquivo já transmitido, baixado do ReceitaNetBX). Gere no Domínio o SPED Contribuições completo do mês e anexe aqui.'; return; }
+        if (temEst && estoque === 'f150' && !contas.estoque?.cod) { st.textContent = 'Informe a conta contábil do estoque de abertura (o PVA exige a conta no F150).'; return; }
         bar.style.display = 'block'; F.arqSped = arq; F.contasF = contas; F.estoqueModo = estoque; F.escrit = { tipo: esc.tipo, recibo: esc.tipo === '1' ? esc.recibo : '' };
         try { localStorage.setItem(chave, JSON.stringify({ contas, estoque })); } catch { /* */ }
         try {
@@ -537,7 +539,7 @@ export async function viewPisCofins({ S, cabecalho }) {
       const fix = [
         R.tipo ? (R.tipo === '1' ? `Retificadora · recibo anterior: ${R.recibo}` : 'Escrituração original') : null,
         `${R.docs.toLocaleString('pt-BR')} notas com CST acertado (vendas 01, compras com crédito 50, sem crédito 70, demais 49)`,
-        R.ctaPreenchida ? `${R.ctaPreenchida.toLocaleString('pt-BR')} itens sem conta contábil receberam a conta de vendas/compras da própria filial` : null,
+        R.ctaPreenchida ? `${R.ctaPreenchida.toLocaleString('pt-BR')} itens sem conta contábil receberam a conta (vendas/compras da própria filial ou energia)` : null,
         R.part0150 ? `${R.part0150} cadastros de participante sem CNPJ/CPF retirados (${R.partLimpo.toLocaleString('pt-BR')} NFC-e sem participante, como permite o leiaute)` : null,
         R.mun0150 ? `${R.mun0150} participantes sem município receberam o município da filial` : null,
         R.fretes ? `CT-e de frete com D101/D105: crédito sobre ${brl(R.fretes)}` : null,
@@ -550,6 +552,8 @@ export async function viewPisCofins({ S, cabecalho }) {
         R.semNoArquivo?.length ? `${R.semNoArquivo.length} loja(s) com movimento na planilha não estão no arquivo do Domínio: ${R.semNoArquivo.join(', ')}` : null,
         'Compras de pessoa física ficam sem crédito (CST 70), como exige o PVA',
         R.foraDo0140?.length ? `Crédito de energia/aluguel das filiais sem notas (${R.foraDo0140.join(', ')}) lançado no F010 da matriz` : null,
+        R.energiaSemDup ? `Energia que já tem conta no arquivo (C500/C501, ${brl(R.energiaSemDup)}) não foi repetida no F100; o crédito total continua o da planilha` : null,
+        R.saldoAnt ? `Saldo de crédito de ${R.saldoAnt.pis?.per ? R.saldoAnt.pis.per.slice(0, 2) + '/' + R.saldoAnt.pis.per.slice(2) : 'período anterior'} não usado neste mês, para bater com a planilha (1100/1500): passa para os próximos meses ${[R.saldoAnt.pis ? 'PIS ' + brl(R.saldoAnt.pis.saldo) : '', R.saldoAnt.cof ? 'COFINS ' + brl(R.saldoAnt.cof.saldo) : ''].filter(Boolean).join(' · ')}` : null,
       ].filter(Boolean);
       abrirModal('SPED Contribuições consertado ✓', [
         h('ul', { class: 'small pcfix' }, ...fix.map((t) => h('li', null, t))),

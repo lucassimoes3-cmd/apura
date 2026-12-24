@@ -506,6 +506,10 @@ export class SupabaseStore {
     try { return await this._funcao('apura-convite', { acao: 'convidar', email, nome, modo, origem: location.origin }); }
     catch (e) { if (/ainda não foi publicada/.test(e.message)) throw new Error('Publique de novo a função apura-convite (versão 1.28.0) no Supabase para convidar pelo apura.'); throw e; }
   }
+  async adminExcluir(id) {
+    try { return await this._funcao('apura-convite', { acao: 'excluir', id }); }
+    catch (e) { if (/ainda não foi publicada/.test(e.message)) throw new Error('Publique de novo a função apura-convite (versão 1.28.1) no Supabase para excluir usuários.'); throw e; }
+  }
   async resgatarConvite(codigo) { const { data, error } = await this.sb.rpc('apura_convite_resgatar', { p_codigo: codigo }); if (error) throw new Error(msgSql(error)); return data || null; }
   async confirmarConvite(tokenHash, tipo) { try { ok(await this.sb.auth.verifyOtp({ token_hash: tokenHash, type: tipo === 's' ? 'recovery' : 'invite' })); } catch (e) { throw new Error(/expired|invalid|not found/i.test(e.message || '') ? 'Este convite expirou ou já foi usado. Peça um novo ao escritório.' : erroAmigavel(e)); } }
   async cliConversas(esc) { return (await this._rpcCli2('apura_cli_conversas', { esc })) || []; }
@@ -931,6 +935,7 @@ export class DemoStore {
   async escalaLinkStatus(codigo, status, comentario = '') { const x = (this.db.escalaLinks || []).find((y) => y.codigo === codigo); if (x) Object.assign(x, { status, comentario }); }
   async convidarUsuario(email, nome, modo = 'link') { (this.db.usuarios ||= []).push({ id: 'u-' + Math.random().toString(36).slice(2), email, nome, empresas: 0, criado_em: new Date().toISOString(), ultimo_acesso: null, bloqueado: false }); return { ok: true, modo, tipo: 'convite', link: modo === 'link' ? `${location.origin}/c/DEMO1234` : undefined, email, nome }; }
   async adminBloquear(alvo, b) { const u = this.db.usuarios.find((x) => x.id === alvo); if (u) u.bloqueado = b; }
+  async adminExcluir(id) { const u = this.db.usuarios.find((x) => x.id === id); if (u && (u.empresas || u.ultimo_acesso)) throw new Error('Este usuário já tem dados no apura. (empresas, apurações ou escritório). Para não apagar nada por engano, ele não pode ser excluído: use Bloquear.'); this.db.usuarios = this.db.usuarios.filter((x) => x.id !== id); return { ok: true }; }
   async adminChamados() { return this.db.chamados; }
   async adminResponder(id, resposta, status) { const c = this.db.chamados.find((x) => x.id === id); Object.assign(c, { resposta, status, respondido_em: new Date().toISOString() }); }
   async adminSalvarAviso(a) { if (a.id) Object.assign(this.db.avisos.find((x) => x.id === a.id), a); else this.db.avisos.unshift({ ...a, id: 'av-' + Date.now(), criado_em: new Date().toISOString() }); }

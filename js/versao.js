@@ -1,6 +1,12 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.28.0';
+export const VERSAO = '1.28.1';
 export const NOVIDADES = [
+  { versao: '1.28.1', data: '2026-12-24', itens: [
+    'Área Mestre: excluir usuário (só quem ainda não tem dados no apura.; quem tem empresas ou apurações continua com o Bloquear)',
+    'Menu de departamento: “Tela inicial” no topo da lista',
+    'Tela inicial: os cinco departamentos em 3 em cima e 2 embaixo, centralizados',
+    'PIS e COFINS: SPED consertado sem ajuste manual no PVA — conta contábil nos C501/C505 (energia) e no F150 (estoque), energia que já tem conta no C500 não se repete no F100, e o saldo de crédito de meses anteriores (1100/1500) não é usado quando a apuração segue a planilha',
+  ] },
   { versao: '1.28.0', data: '2026-12-23', itens: [
     'Novo departamento Financeiro (terracota): contas a pagar e a receber com repetição (parcelado ou recorrente, dia fixo ou vencimento e a regra do fim de semana ou feriado), calendário, fluxo de caixa com o aviso de caixa negativo, bancos, cartões (faturas), empréstimos (tabela Price), aplicações e transferências',
     'Financeiro: conciliação pelo extrato do banco (OFX), DRE gerencial, DFC, orçamento, indicadores, sócios (pró-labore e distribuição), relatórios em Excel e PDF, exportação de lançamentos para a contabilidade, importação de planilha e guias e honorários do apura. trazidos sem digitar',

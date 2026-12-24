@@ -1,6 +1,6 @@
 // apura. — Área Mestre (só aparece para o Mestre; o banco também recusa qualquer outro usuário)
 // O Mestre vê números e chamados — nunca as empresas ou apurações dos outros usuários.
-import { h, toast, fmtDataHora, fmtData, confirmar } from '../ui.js';
+import { h, toast, fmtDataHora, fmtData, confirmar, icon } from '../ui.js';
 import { abrirModal, REV_PADRAO, limparCacheFiscal } from './fronteira.js';
 import { VERSAO, NOVIDADES } from '../versao.js';
 
@@ -113,7 +113,12 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
         return h('tr', null, h('td', null, h('b', null, u.nome || '—'), h('div', { class: 'small muted' }, u.email)), h('td', { class: 'r num' }, String(u.empresas ?? 0)),
           h('td', { class: 'num' }, u.ultimo_acesso ? fmtDataHora(u.ultimo_acesso) : 'nunca'), h('td', { class: 'num' }, fmtData(u.criado_em)),
           h('td', null, h('span', { class: 'pill ' + (u.bloqueado ? 'amber' : !u.ultimo_acesso ? 'blue' : 'green') }, u.bloqueado ? 'Bloqueado' : !u.ultimo_acesso ? 'Convite pendente' : 'Ativo')),
-          h('td', { class: 'r' }, !u.ultimo_acesso && !u.bloqueado ? h('button', { class: 'btn ghost xs', style: { marginRight: '6px' }, onclick: () => convidar({ email: u.email, nome: u.nome }) }, 'Reenviar convite') : null, btn));
+          h('td', { class: 'r' }, !u.ultimo_acesso && !u.bloqueado ? h('button', { class: 'btn ghost xs', style: { marginRight: '6px' }, onclick: () => convidar({ email: u.email, nome: u.nome }) }, 'Reenviar convite') : null, btn,
+            u.id === eu || u.admin ? null : h('button', { class: 'btn ghost xs mu-exc', title: 'Excluir usuário', onclick: async () => {
+              if (Number(u.empresas || 0) > 0) { toast(`${u.email} tem ${u.empresas} empresa(s) no apura. Para não apagar nada por engano, ele não pode ser excluído: use Bloquear.`); return; }
+              if (!(await confirmar({ titulo: 'Excluir este usuário?', texto: `${u.email} será apagado do apura. de vez e o convite deixa de funcionar. Isso não pode ser desfeito.`, ok: 'Excluir', perigo: true }))) return;
+              try { await store.adminExcluir(u.id); toast('Usuário excluído.'); ir('usuarios'); } catch (e) { toast(e.message); }
+            } }, icon('lixo', 14))));
       })))));
   }
 

@@ -2518,9 +2518,11 @@ body.dep-financeiro #app .side .nav a.on svg { color: var(--blue); }
 body.dep-financeiro #app .side .nav a:hover:not(.on) { background: rgba(255,255,255,.6); }
 body.dep-financeiro #app .side .esc { background: rgba(255,255,255,.7); }
 .dpt-financeiro { background: #C4572A; }
-#home .dgrid:has(> .dcard:nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@media (max-width: 1280px) { #home .dgrid:has(> .dcard:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 700px) { #home .dgrid:has(> .dcard:nth-child(5)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* 1.28.1 — cinco departamentos: 3 em cima e 2 embaixo, centralizados */
+#home .dgrid:has(> .dcard:nth-child(5)) { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 980px; margin-left: auto; margin-right: auto; gap: 18px 22px; }
+#home .dgrid:has(> .dcard:nth-child(5)) > .dcard { grid-column: span 2; }
+#home .dgrid:has(> .dcard:nth-child(5)) > .dcard:nth-child(4) { grid-column: 2 / span 2; }
+@media (max-width: 700px) { #home .dgrid:has(> .dcard:nth-child(5)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } #home .dgrid:has(> .dcard:nth-child(5)) > .dcard, #home .dgrid:has(> .dcard:nth-child(5)) > .dcard:nth-child(4) { grid-column: auto; } #home .dgrid:has(> .dcard:nth-child(5)) > .dcard:nth-child(5):last-child { grid-column: 1 / -1; justify-self: center; width: calc(50% - 11px); } }
 /* 1.28.0 · Financeiro: telas */
 .fn-form { display: flex; flex-direction: column; gap: 10px; }
 .fn-c { display: flex; flex-direction: column; gap: 3px; min-width: 0; } .fn-c > small { color: var(--mut); font-size: 11.5px; font-weight: 500; }
@@ -2581,3 +2583,9 @@ body.dep-financeiro #app .side .esc { background: rgba(255,255,255,.7); }
   .fn-bl { grid-template-columns: 46px minmax(0, 1fr) 96px; grid-template-rows: auto auto; row-gap: 3px; }
   .fn-bl > small { grid-row: 1 / span 2; } .fn-bl > div:nth-of-type(1) { grid-column: 2; grid-row: 1; } .fn-bl > div:nth-of-type(2) { grid-column: 2; grid-row: 2; } .fn-bl > b { grid-column: 3; grid-row: 1 / span 2; }
 }
+
+/* 1.28.1 — menu de departamento: Tela inicial no topo */
+.dropdown .dd-ini { font-weight: 600; }
+/* 1.28.1 — Área Mestre: excluir usuário */
+.tbl .mu-exc { margin-left: 6px; padding: 0 8px; color: var(--mut); vertical-align: middle; }
+.tbl .mu-exc:hover { color: #B42318; border-color: #FECDCA; background: #FEF3F2; }

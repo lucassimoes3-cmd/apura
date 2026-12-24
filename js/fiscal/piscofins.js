@@ -555,12 +555,12 @@ export async function cabecalhoContrib(file) {
   return { comp, cnpj: r[9] || '', tipo: r[3] || '0', recibo: r[5] || '', nome: r[8] || '', semNotas: c001 === '1' || (!temNotas && file.size < 2 * 1024 * 1024), tamanho: file.size };
 }
 // contas contábeis dos créditos sem nota (F100/F120): códigos do plano da empresa; as que não existirem no 0500 entram nele
-export const CONTAS_F = [['energia', 'Energia eletrica'], ['aluguel', 'Alugueis de predios (PJ)'], ['aluguel_maq', 'Alugueis de maquinas e equipamentos'], ['servicos', 'Servicos tomados de PJ (insumo)'], ['depreciacao', 'Depreciacao de maquinas e equipamentos']];
+export const CONTAS_F = [['energia', 'Energia eletrica'], ['aluguel', 'Alugueis de predios (PJ)'], ['aluguel_maq', 'Alugueis de maquinas e equipamentos'], ['servicos', 'Servicos tomados de PJ (insumo)'], ['depreciacao', 'Depreciacao de maquinas e equipamentos'], ['estoque', 'Estoque de abertura']];
 export async function consertarContrib(file, P, K, onProg = () => {}, { estoque = 'ajuste', contas = {}, tipo = null, recibo = '', servicos = [], ufPorCnpj = {} } = {}) {
   const X = await prepassContrib(file, (p) => onProg(p * 0.3));
   const onProg2 = onProg; onProg = (p) => onProg2(0.3 + p * 0.7);
   const ctaF = (k) => contas[k]?.cod || '';
-  const novas0500 = CONTAS_F.filter(([k]) => contas[k]?.cod && !X.contas.has(contas[k].cod)).map(([k, rot]) => `|0500|0101${P.comp.slice(0, 4)}|04|A|5|${contas[k].cod}|${(contas[k].nome || rot).toUpperCase()}|||`);
+  const novas0500 = CONTAS_F.filter(([k]) => contas[k]?.cod && !X.contas.has(contas[k].cod)).map(([k, rot]) => `|0500|0101${P.comp.slice(0, 4)}|${k === 'estoque' ? '01' : '04'}|A|5|${contas[k].cod}|${(contas[k].nome || rot).toUpperCase()}|||`);
   const n = (x) => (x ? Number(x.replace(',', '.')) : 0);
   const raiz = P.cnpj.slice(0, 8);
   // estabelecimentos que a planilha põe no bloco da matriz: a matriz e as indústrias (as parcelas das fórmulas); filiais com compras na planilha também têm crédito
@@ -569,7 +569,8 @@ export async function consertarContrib(file, P, K, onProg = () => {}, { estoque 
   const temCredito = (cnpj) => { const f = filPorSuf[String(cnpj).slice(8)]; return cnpj === P.cnpj || !f || (kfil[f.suf]?.H || 0) > 0 || (!f.B && !f.H); };
   const R = { deb: { brt: 0, bc: 0, pis: 0, cof: 0 }, cred: {}, docs: 0, linhas: 0, cst: {}, ctaPreenchida: 0, partLimpo: 0, part0150Novos: 0, part0150: 0, mun0150: 0, contasNovas: novas0500.length, semConta: CONTAS_F.filter(([k]) => !ctaF(k)).map(([, rot]) => rot) };
   const cred = (nat, bc, e = null) => { const c = (R.cred[nat] ||= { bc: 0 }); c.bc += bc; if (e) R.credEst[e] = (R.credEst[e] || 0) + bc; };
-  R.debEst = {}; R.credEst = {};
+  R.debEst = {}; R.credEst = {}; R.c501Est = {}; let c500mod = '';
+  const perAtual = P.comp.slice(5, 7) + P.comp.slice(0, 4);
   const chunks = []; let buf = ''; const cont = {}; let blocoN = 0; let total = 0;
   const enc = (s) => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); u[i] = c < 256 ? c : 63; } return u; };
   const put = (l) => { const t = l.slice(1, 5); cont[t] = (cont[t] || 0) + 1; blocoN++; total++; buf += l + '\r\n'; if (buf.length > 1 << 20) { chunks.push(enc(buf)); buf = ''; } };
@@ -669,7 +670,12 @@ export async function consertarContrib(file, P, K, onProg = () => {}, { estoque 
       const its = planoF.porEst[est] || []; const temMatriz = est === P.cnpj && ((cc.depreciacao?.G || 0) > 0 || (estoque === 'f150' && (cc.estoque?.G || 0) > 0));
       if (!its.length && !temMatriz) continue;
       put(`|F010|${est}|`);
-      for (const it of its) linhaF100(it.nat, it.valor, it.desc, it.cta, it.part);
+      let jaNoC = c2(R.c501Est?.[est] || 0);
+      for (const it of its) {
+        let v = it.valor;
+        if (it.nat === '04' && jaNoC > 0 && !/ - filial /.test(it.desc)) { const tira = Math.min(v, jaNoC); v = c2(v - tira); jaNoC = c2(jaNoC - tira); R.energiaSemDup = c2((R.energiaSemDup || 0) + tira); if (v <= 0.004) continue; }
+        linhaF100(it.nat, v, it.desc, it.cta, it.part);
+      }
       if (est === P.cnpj) {
         if ((cc.depreciacao?.G || 0) > 0) { const bc = c2(cc.depreciacao.G); cred('09', bc); put(`|F120|09|03|0|1|${v2(bc)}|0,00|50|${v2(bc)}|1,6500|${v2(bc * ALQ.pis)}|50|${v2(bc)}|7,6000|${v2(bc * ALQ.cof)}|${ctaF('depreciacao')}||Depreciacao de maquinas e equipamentos|`); }
         if ((cc.estoque?.G || 0) > 0 && estoque === 'f150') { const mes = R.estoque.bc, tot = c2(mes * 12); put(`|F150|18|${v2(tot)}|0,00|${v2(tot)}|${v2(mes)}|50|0,6500|${v2(R.estoque.pis)}|50|3,0000|${v2(R.estoque.cof)}|Estoque de abertura (credito presumido em 12 parcelas, art. 12 da Lei 10.833/2003)|${ctaF('estoque') || ''}|`); }
@@ -742,6 +748,20 @@ export async function consertarContrib(file, P, K, onProg = () => {}, { estoque 
 
     if (t === 'C010') est = r[2];
     if (t === 'C100') { doc = r; filhos = []; return; }
+    // contas de energia, água e gás (C500): conta contábil obrigatória nos C501/C505; o crédito do C501 entra na base do M105/M505
+    if (t === 'C500') c500mod = r[3];
+    if (t === 'C501' || t === 'C505') {
+      if (!r[8]) { r[8] = (['06', '66'].includes(c500mod) && ctaF('energia')) || X.cta('ent', est) || ''; if (r[8]) R.ctaPreenchida++; }
+      const cst = Number(r[2]);
+      if (t === 'C501' && cst >= 50 && cst <= 56 && n(r[5]) > 0) { cred(r[4] || '04', n(r[5])); R.c501Est[est] = c2((R.c501Est[est] || 0) + n(r[5])); }
+      put(r.join('|')); return;
+    }
+    // saldo de crédito de períodos anteriores (1100/1500): a apuração segue a planilha e não usa esse saldo; ele passa inteiro para os próximos meses
+    if ((t === '1100' || t === '1500') && r[2] !== perAtual && n(r[13]) > 0) {
+      const usado = n(r[13]); r[18] = v2(n(r[18]) + usado); r[13] = '0,00';
+      (R.saldoAnt ||= {})[t === '1100' ? 'pis' : 'cof'] = { usado: c2(usado), saldo: c2(n(r[18])), per: r[2] };
+      put(r.join('|')); return;
+    }
     // CT-e de frete na compra (D100 de entrada) sem D101/D105: crédito sobre o frete, sem o ICMS (registros filhos obrigatórios)
     if (t === 'D101' || t === 'D105') { if (dTemFilho) return; }
     if (t === 'D100') {

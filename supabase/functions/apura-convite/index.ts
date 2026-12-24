@@ -6,6 +6,7 @@
 //   modo "email": o Supabase manda o e-mail de convite
 // Cliente que já tem login: o link (ou o e-mail) é o de criar uma nova senha.
 // 1.28.0 — usuários do apura. (só o Mestre): acao "usuarios" (lista), "convidar" (e-mail ou link), "bloquear" e "desbloquear".
+// 1.28.1 — acao "excluir": só apaga quem não tem nenhum dado no apura. (empresas, apurações, escritório...); quem tem dados, só bloqueia.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -24,7 +25,7 @@ Deno.serve(async (req) => {
     if (!auth.startsWith('Bearer ')) return resp({ erro: 'Entre no apura. para convidar.' }, 401);
     if (!CHAVE_SERVIDOR) return resp({ erro: 'A função do convite está sem a chave do servidor (o Supabase coloca sozinho: publique de novo a função).' }, 500);
     const b = await req.json().catch(() => ({}));
-    if (['usuarios', 'convidar', 'bloquear', 'desbloquear'].includes(b.acao)) return await usuarios(auth, b);
+    if (['usuarios', 'convidar', 'bloquear', 'desbloquear', 'excluir'].includes(b.acao)) return await usuarios(auth, b);
     const aid = String(b.acesso_id || '');
     if (!/^[0-9a-f-]{36}$/i.test(aid)) return resp({ erro: 'Acesso inválido.' }, 400);
     const modo = b.modo === 'email' ? 'email' : 'link';
@@ -94,6 +95,22 @@ async function usuarios(auth: string, b: Record<string, unknown>) {
     if (id === quem?.user?.id) return resp({ erro: 'Você não pode bloquear o seu próprio acesso.' }, 400);
     const { error } = await adm.auth.admin.updateUserById(id, { ban_duration: b.acao === 'bloquear' ? '876000h' : 'none' } as any);
     if (error) return resp({ erro: error.message }, 400);
+    return resp({ ok: true });
+  }
+  if (b.acao === 'excluir') {
+    const id = String(b.id || ''); if (!/^[0-9a-f-]{36}$/i.test(id)) return resp({ erro: 'Usuário inválido.' }, 400);
+    if (id === quem?.user?.id) return resp({ erro: 'Você não pode excluir o seu próprio acesso.' }, 400);
+    // tabelas que seriam apagadas junto com o usuário: se houver qualquer linha, não exclui (use Bloquear)
+    const DADOS: [string, string][] = [['admins', 'user_id'], ['empresas', 'owner'], ['escritorios', 'owner'], ['apuracoes', 'owner'], ['guias', 'owner'], ['historico', 'owner'],
+      ['notas_transferidas', 'owner'], ['produtos_aprendidos', 'owner'], ['precos', 'owner'], ['avulsos', 'owner'], ['regimes', 'owner'], ['atividades', 'owner'],
+      ['atividades_feitas', 'owner'], ['preenchimentos', 'owner'], ['auditorias', 'owner'], ['chamados', 'owner'], ['empresa_membros', 'user_id'], ['escritorio_membros', 'user_id'], ['escritorio_acessos', 'user_id']];
+    for (const [tab, col] of DADOS) {
+      const { count, error } = await adm.from(tab).select('*', { count: 'exact', head: true }).eq(col, id);
+      if (error) { if (/does not exist|schema cache|relation/i.test(error.message || '')) continue; return resp({ erro: 'Não consegui conferir os dados do usuário: ' + error.message }, 400); }
+      if ((count || 0) > 0) return resp({ erro: tab === 'admins' ? 'Este usuário é Mestre e não pode ser excluído.' : 'Este usuário já tem dados no apura. (empresas, apurações ou escritório). Para não apagar nada por engano, ele não pode ser excluído: use Bloquear.', temDados: true }, 400);
+    }
+    const { error } = await adm.auth.admin.deleteUser(id);
+    if (error) return resp({ erro: 'O Supabase não excluiu: ' + error.message }, 400);
     return resp({ ok: true });
   }
   // convidar: por e-mail (o Supabase manda) ou por link curto para o WhatsApp

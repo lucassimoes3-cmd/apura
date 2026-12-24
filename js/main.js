@@ -285,7 +285,7 @@ function menuDepto(ancora) {
   // o menu fica solto na página (fora do menu lateral), para não ser cortado quando o menu está recolhido
   const r = ancora.getBoundingClientRect();
   const dd = h('div', { class: 'dropdown deptdd solto', style: { left: r.left + 'px', top: r.bottom + 6 + 'px' }, onclick: (e) => e.stopPropagation() },
-    h('div', { class: 'ddh' }, 'Departamento'), ...Object.keys(DEPTOS).map(op), h('div', { class: 'sep' }), h('button', { onclick: () => { fecharMenus(); telaInicio(); } }, '⌂ Tela inicial'));
+    h('button', { class: 'dd-ini', onclick: () => { fecharMenus(); telaInicio(); } }, '⌂ Tela inicial'), h('div', { class: 'sep' }), h('div', { class: 'ddh' }, 'Departamento'), ...Object.keys(DEPTOS).map(op));
   document.body.append(dd);
 }
 function faixaAvisos() {
