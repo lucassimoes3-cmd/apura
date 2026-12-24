@@ -1,6 +1,17 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.27.1';
+export const VERSAO = '1.28.0';
 export const NOVIDADES = [
+  { versao: '1.28.0', data: '2026-12-23', itens: [
+    'Novo departamento Financeiro (terracota): contas a pagar e a receber com repetição (parcelado ou recorrente, dia fixo ou vencimento e a regra do fim de semana ou feriado), calendário, fluxo de caixa com o aviso de caixa negativo, bancos, cartões (faturas), empréstimos (tabela Price), aplicações e transferências',
+    'Financeiro: conciliação pelo extrato do banco (OFX), DRE gerencial, DFC, orçamento, indicadores, sócios (pró-labore e distribuição), relatórios em Excel e PDF, exportação de lançamentos para a contabilidade, importação de planilha e guias e honorários do apura. trazidos sem digitar',
+    'DP · Escala de trabalho: o apura. monta as folgas e os turnos do período escolhido por setor, confere as regras (EC 141/2026: 42h e depois 40h e 2 folgas; 11h entre jornadas; intervalo; rodízio de domingos) e mostra onde falta gente. Link avulso para o gerente montar e enviar ao escritório',
+    'DP · Horas e banco: horas extras, noturno, domingos e feriados por loja e o banco de horas de cada funcionário, saídos dos cartões de ponto',
+    'PIS e COFINS: SPED consertado sem ajuste “de bolo” — serviços de PJ por prestador (NFS-e tomadas), devoluções de compras e diferença de conferência separadas, estoque no F150; travas de mês, empresa e arquivo sem notas; diferenças por loja acima de 1% para conferir; o SPED fica guardado no computador até concluir o mês',
+    'PIS e COFINS: excluir a competência direto no cartão do mês, com o mês em destaque na confirmação',
+    'Área do Cliente: app com 3 abas (Documentos | Contador | Escritório), deslizar para trocar de aba e para voltar, holerites e pedidos ao DP, processos com etapas, simulador do Simples (só para o Simples), indique o escritório, boas-vindas, leitura dos comunicados e lembrete de guia não paga',
+    'apura. no celular: barra de atalhos embaixo em todos os departamentos, topo limpo, telas deitadas (nada em pé ou cortado), tabelas em cartões, calendário com bolinhas, janelas que sobem de baixo e toque com resposta',
+    'Mestre › Usuários: convidar usuário novo por link no WhatsApp ou por e-mail, reenviar convite e acompanhar quem ainda não entrou',
+  ] },
   { versao: '1.27.1', data: '2026-12-23', itens: [
     'PIS e COFINS · Compensações (PER/DCOMP): cada valor da linha “Compensar” da planilha vira um lançamento (ex.: =65553,83+52317,60 são dois), com o nº de cada PER/DCOMP; dá para lançar outros direto no apura.',
     'PIS e COFINS: “a recolher” nunca fica negativo — a compensação que passa do débito de um tributo quita o outro (ex.: sobra do PIS usada na COFINS). Os cartões mostram o que foi quitado por PER/DCOMP e a conferência com a planilha compara o total final',

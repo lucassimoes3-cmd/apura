@@ -21,6 +21,12 @@
   to = "/cliente.html"
   status = 200
 
+# escala montada pelo gerente (link avulso, sem login)
+[[redirects]]
+  from = "/e/*"
+  to = "/cliente.html"
+  status = 200
+
 # convite com link curto: apuraweb.com.br/c/XXXXXXXX (a prévia do WhatsApp mostra só "Área do cliente")
 [[redirects]]
   from = "/c/*"

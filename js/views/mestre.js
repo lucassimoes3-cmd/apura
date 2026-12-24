@@ -37,7 +37,7 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
         h('div', { class: 'small', style: { marginTop: '6px' } }, `Função do Netlify (NF-e e CT-e) neste mês: ${(u.sefaz_chamadas || 0).toLocaleString('pt-BR')} chamada(s) · ${((u.sefaz_ms || 0) / 60000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} min de execução`),
         h('div', { class: 'small muted' }, 'O saldo de créditos fica no Netlify (Usage). Cada chamada usa poucos segundos.'));
     })(),
-    h('div', { class: 'msg info slim' }, 'Para convidar alguém: Supabase → Authentication → Users → Invite user. O código do site é atualizado pelo GitHub.'));
+    h('div', { class: 'msg info slim' }, 'Para convidar alguém: Usuários › + Novo usuário (por link no WhatsApp ou por e-mail).'));
   }
 
   async function chamados() {
@@ -69,9 +69,39 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
     desenhaLista(); return box;
   }
 
+  // convidar um usuário do apura. (o servidor confere que é o Mestre antes de criar o convite)
+  function convidar(pre = {}) {
+    const nome = h('input', { class: 'input', id: 'mu-nome', placeholder: 'Nome', value: pre.nome || '' });
+    const email = h('input', { class: 'input', id: 'mu-email', type: 'email', placeholder: 'nome@empresa.com.br', value: pre.email || '' });
+    const res = h('div', { id: 'mu-res' });
+    const vai = async (modo, b) => {
+      const em = email.value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { toast('Informe um e-mail válido.'); email.focus(); return; }
+      b.disabled = true;
+      try {
+        const r = await store.convidarUsuario(em, nome.value.trim(), modo);
+        if (modo === 'email') { res.replaceChildren(h('div', { class: 'msg ok slim' }, r.tipo === 'senha' ? `${em} já tinha login: o Supabase mandou o e-mail para criar uma nova senha.` : `Convite enviado para ${em}. A pessoa cria a senha pelo e-mail.`)); }
+        else {
+          const txt = `Olá${nome.value.trim() ? ', ' + nome.value.trim().split(' ')[0] : ''}! Você foi convidado para o apura. Toque no link para criar a sua senha: ${r.link}`;
+          res.replaceChildren(h('div', { class: 'msg ok slim' }, 'Link criado. Vale por 24 horas e só funciona uma vez.'), h('div', { class: 'mu-link' }, h('code', null, r.link)),
+            h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } },
+              h('button', { class: 'btn ghost sm', onclick: () => { navigator.clipboard?.writeText(r.link); toast('Link copiado ✓'); } }, 'Copiar link'),
+              h('a', { class: 'btn primary sm', href: 'https://wa.me/?text=' + encodeURIComponent(txt), target: '_blank', rel: 'noopener' }, 'Mandar pelo WhatsApp')));
+        }
+        ir('usuarios');
+      } catch (e) { res.replaceChildren(h('div', { class: 'msg err slim' }, e.message)); }
+      b.disabled = false;
+    };
+    const bLink = h('button', { class: 'btn primary', id: 'mu-link', onclick: () => vai('link', bLink) }, 'Gerar link (WhatsApp)');
+    const bMail = h('button', { class: 'btn ghost', id: 'mu-mail', onclick: () => vai('email', bMail) }, 'Enviar por e-mail');
+    abrirModal(pre.email ? 'Reenviar convite' : 'Novo usuário', [h('p', { class: 'small muted' }, 'A pessoa recebe o convite, cria a própria senha e entra direto no apura. (não na Área do Cliente).'),
+      h('label', { class: 'lbl' }, 'Nome'), nome, h('label', { class: 'lbl', style: { marginTop: '10px' } }, 'E-mail'), email,
+      h('div', { style: { display: 'flex', gap: '8px', marginTop: '14px', flexWrap: 'wrap' } }, bLink, bMail), res]);
+    setTimeout(() => (pre.email ? bLink : nome).focus(), 50);
+  }
   async function usuarios() {
     const lst = await store.adminUsuarios();
-    return h('div', { class: 'tcard' }, h('table', { class: 'tbl' },
+    return h('div', null, h('div', { style: { display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' } }, h('button', { class: 'btn primary sm', id: 'mu-novo', onclick: () => convidar() }, '+ Novo usuário')),
+      h('div', { class: 'tcard' }, h('table', { class: 'tbl' },
       h('thead', null, h('tr', null, h('th', null, 'Usuário'), h('th', { class: 'r' }, 'Empresas'), h('th', null, 'Último acesso'), h('th', null, 'Desde'), h('th', null, 'Situação'), h('th', null, ''))),
       h('tbody', null, ...lst.map((u) => {
         const btn = u.id === eu || u.admin ? h('span', { class: 'small muted' }, u.admin ? 'Mestre' : '')
@@ -82,8 +112,9 @@ export async function viewMestre({ store, aba = 'painel', eu }) {
           } }, u.bloqueado ? 'Desbloquear' : 'Bloquear');
         return h('tr', null, h('td', null, h('b', null, u.nome || '—'), h('div', { class: 'small muted' }, u.email)), h('td', { class: 'r num' }, String(u.empresas ?? 0)),
           h('td', { class: 'num' }, u.ultimo_acesso ? fmtDataHora(u.ultimo_acesso) : 'nunca'), h('td', { class: 'num' }, fmtData(u.criado_em)),
-          h('td', null, h('span', { class: 'pill ' + (u.bloqueado ? 'amber' : 'green') }, u.bloqueado ? 'Bloqueado' : 'Ativo')), h('td', { class: 'r' }, btn));
-      }))));
+          h('td', null, h('span', { class: 'pill ' + (u.bloqueado ? 'amber' : !u.ultimo_acesso ? 'blue' : 'green') }, u.bloqueado ? 'Bloqueado' : !u.ultimo_acesso ? 'Convite pendente' : 'Ativo')),
+          h('td', { class: 'r' }, !u.ultimo_acesso && !u.bloqueado ? h('button', { class: 'btn ghost xs', style: { marginRight: '6px' }, onclick: () => convidar({ email: u.email, nome: u.nome }) }, 'Reenviar convite') : null, btn));
+      })))));
   }
 
   async function tabelas() {

@@ -32,14 +32,14 @@ export function notificar(store, msg) { try { store?.pushEnviar?.(msg)?.catch?.(
 // ---------------------------------------------------------------- textos das notificações (curtos e profissionais)
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dm = (d) => (d ? String(d).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '');
-const ABRE = { guia: 'pagar', honorario: 'pagar', parcelamento: 'pagar', comunicado: 'comunicados', solicitacao: 'enviar', recebido: 'recebidos', arquivo: 'recebidos', certidao: 'certidoes', nota: 'notas', pedido: 'pedidos' };
+const ABRE = { holerite: 'holerites', processo: 'processos', guia: 'pagar', honorario: 'pagar', parcelamento: 'pagar', comunicado: 'comunicados', solicitacao: 'enviar', recebido: 'recebidos', arquivo: 'recebidos', certidao: 'certidoes', nota: 'notas', pedido: 'pedidos' };
 // escritório → cliente (item novo ou pedido concluído)
 export function pushParaCliente(S, it, esc = S.escritorio, concluido = false) {
   const nomeEsc = (S.escritorios || []).find((x) => x.id === esc)?.nome || 'Seu escritório';
   const v = it.valor != null && it.valor !== '' ? ` · ${brl(it.valor)}` : '';
   const corpo = concluido
     ? { nota: `Sua nota fiscal está pronta: ${it.titulo}`, certidao: `Sua certidão está disponível: ${it.titulo}`, pedido: `Seu pedido foi concluído: ${it.titulo}` }[it.tipo] || `Atualização: ${it.titulo}`
-    : { guia: `Nova guia disponível: ${it.titulo}${v}${it.venc ? ' · vence ' + dm(it.venc) : ''}`, honorario: `Honorário disponível${v}${it.venc ? ' · vence ' + dm(it.venc) : ''}`, comunicado: it.titulo, solicitacao: `O escritório pediu: ${it.titulo}${it.venc ? ' · até ' + dm(it.venc) : ''}`, recebido: `Novo documento: ${it.titulo}`, arquivo: `Documento guardado: ${it.titulo}`, certidao: `Certidão disponível: ${it.titulo}`, parcelamento: `Parcelamento: ${it.titulo}` }[it.tipo] || it.titulo;
+    : { holerite: `Holerite disponível: ${it.titulo}`, processo: `Seu processo andou: ${it.titulo}`, guia: `Nova guia disponível: ${it.titulo}${v}${it.venc ? ' · vence ' + dm(it.venc) : ''}`, honorario: `Honorário disponível${v}${it.venc ? ' · vence ' + dm(it.venc) : ''}`, comunicado: it.titulo, solicitacao: `O escritório pediu: ${it.titulo}${it.venc ? ' · até ' + dm(it.venc) : ''}`, recebido: `Novo documento: ${it.titulo}`, arquivo: `Documento guardado: ${it.titulo}`, certidao: `Certidão disponível: ${it.titulo}`, parcelamento: `Parcelamento: ${it.titulo}` }[it.tipo] || it.titulo;
   const ehCom = it.tipo === 'comunicado';
   notificar(S.store, { emp: ehCom ? null : it.empresa_id, esc: ehCom ? esc : null, destino: ehCom && it.destino?.length ? it.destino : null, titulo: nomeEsc, corpo, url: `/cliente?abrir=${ABRE[it.tipo] || ''}`, tag: `${it.tipo}-${it.id || ''}` });
 }

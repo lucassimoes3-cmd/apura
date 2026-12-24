@@ -33,6 +33,7 @@ const PRECISA_V5 = 'Rode o SQL da versão 1.6 (schema_v5.sql) no Supabase para u
 const PRECISA_V23 = 'Rode o SQL da versão 1.25.0 (schema_v23.sql) no Supabase para usar pedidos, notas, certidões e a agenda da Área do Cliente.';
 const PRECISA_V25 = 'Rode o SQL da versão 1.25.2 (schema_v25.sql) no Supabase para usar o Pix e o cofre do certificado.';
 const PRECISA_V21 = 'Rode o SQL da versão 1.24.0 (schema_v21.sql) no Supabase para usar guias, comunicados e mensagens da Área do Cliente.';
+const PRECISA_V27 = 'Rode o SQL da versão 1.28.0 (schema_v27.sql) no Supabase para usar holerites, processos, boas-vindas e a leitura dos comunicados.';
 const PRECISA_V20 = 'Rode o SQL da versão 1.23.5 (schema_v20.sql) no Supabase para usar a Área do Cliente.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
 const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Controle de entradas.';
@@ -444,6 +445,10 @@ export class SupabaseStore {
   async _rpcCli2(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V21 : msgSql(error)); return data; }
   async cliItens(esc, tipo, comp = null) { return (await this._rpcCli2('apura_cli_itens', { esc, p_tipo: tipo, p_comp: comp })) || []; }
   async cliSalvarItem(esc, p) { return this._rpcCli2('apura_cli_item_salvar', { esc, p }); }
+  // ---- 1.28.0: boas-vindas e leitura dos comunicados
+  async _rpc27(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache|violates check constraint/i.test(error.message || '') ? PRECISA_V27 : msgSql(error)); return data; }
+  async salvarBoasVindas(esc, txt) { return this._rpc27('apura_cliente_marca_boasvindas', { esc, p_txt: txt || '' }); }
+  async cliComLeitura(esc) { return (await this._rpc27('apura_cli_com_leitura', { esc })) || []; }
   async cliExcluirItem(id) { const r = await this._rpcCli2('apura_cli_item_excluir', { aid: id }); const l = (r?.arquivos || []).filter(Boolean); if (l.length) await this.sb.storage.from('cliente').remove(l); }
   async cliResumo(esc) { return this._rpcCli2('apura_cli_resumo', { esc }); }
   async _rpcCli3(nome, args) { const { data, error } = await this.sb.rpc(nome, args); if (error) throw new Error(/function .* does not exist|Could not find the function|schema cache/i.test(error.message || '') ? PRECISA_V23 : msgSql(error)); return data; }
@@ -470,6 +475,36 @@ export class SupabaseStore {
   async convidarCliente(acessoId, modo) {
     try { return await this._funcao('apura-convite', { acesso_id: acessoId, modo, origem: location.origin }); }
     catch (e) { if (/ainda não foi publicada/.test(e.message)) throw new Error('A função do convite (apura-convite) ainda não foi publicada no Supabase. Veja o passo a passo da versão 1.25.0.'); throw e; }
+  }
+  // 1.28.0: Financeiro (contas, lançamentos e cadastro de cada empresa)
+  _fin(error) { return new Error(/relation|does not exist|schema cache/i.test(error?.message || '') ? PRECISA_V27 : msgSql(error)); }
+  async finContas(emp) { const { data, error } = await this.sb.from('fin_contas').select('*').eq('empresa_id', emp).order('criado_em'); if (error) throw this._fin(error); return data || []; }
+  async salvarFinConta(c) { const { id, ...r } = c; const q = id ? this.sb.from('fin_contas').update(r).eq('id', id) : this.sb.from('fin_contas').insert(r); const { data, error } = await q.select('id').single(); if (error) throw this._fin(error); return data; }
+  async excluirFinConta(id) { const { error } = await this.sb.from('fin_contas').delete().eq('id', id); if (error) throw this._fin(error); }
+  async finLancs(emp) { const out = []; for (let p = 0; p < 50; p++) { const { data, error } = await this.sb.from('fin_lanc').select('*').eq('empresa_id', emp).order('venc').range(p * 1000, p * 1000 + 999); if (error) throw this._fin(error); out.push(...(data || [])); if ((data || []).length < 1000) break; } return out; }
+  async salvarFinLanc(l) { const { id, criado_em, atualizado_em, ...r } = l; void criado_em; void atualizado_em; const q = id ? this.sb.from('fin_lanc').update(r).eq('id', id) : this.sb.from('fin_lanc').insert(r); const { data, error } = await q.select('*').single(); if (error) throw this._fin(error); return data; }
+  async salvarFinLancs(lista) { const { data, error } = await this.sb.from('fin_lanc').insert(lista).select('*'); if (error) throw this._fin(error); return data || []; }
+  async excluirFinLanc(id) { const { error } = await this.sb.from('fin_lanc').delete().eq('id', id); if (error) throw this._fin(error); }
+  async finConfig(emp) { const { data, error } = await this.sb.from('fin_config').select('dados').eq('empresa_id', emp).maybeSingle(); if (error) throw this._fin(error); return data?.dados || null; }
+  async salvarFinConfig(emp, dados) { const { error } = await this.sb.from('fin_config').upsert({ empresa_id: emp, dados, atualizado_em: new Date().toISOString() }); if (error) throw this._fin(error); }
+  async finUpload(caminho, arquivo) { const { error } = await this.sb.storage.from('financeiro').upload(caminho, arquivo, { contentType: arquivo.type || 'application/octet-stream', upsert: false }); if (error) throw new Error(erroAmigavel(error)); return caminho; }
+  async finLink(caminho, nome) { const { data, error } = await this.sb.storage.from('financeiro').createSignedUrl(caminho, 300, nome ? { download: nome } : undefined); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
+  // 1.28.0: escala montada pelo gerente (link avulso, sem login)
+  async escalaCriarLink(empresaId, dados) {
+    const ALF = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    for (let t = 0; t < 4; t++) { const r = crypto.getRandomValues(new Uint8Array(12)); const codigo = Array.from(r, (x) => ALF[x % ALF.length]).join('');
+      const { error } = await this.sb.from('escala_links').insert({ codigo, empresa_id: empresaId, dados, status: 'aberto', comentario: '', criado_em: new Date().toISOString() });
+      if (!error) return { codigo }; if (!/duplicate|unique/i.test(error.message || '')) throw new Error(/relation|does not exist|schema cache/i.test(error.message || '') ? PRECISA_V27 : msgSql(error)); }
+    throw new Error('Não consegui criar o link. Tente de novo.');
+  }
+  async escalaLinks(empresaId) { const { data, error } = await this.sb.from('escala_links').select('*').eq('empresa_id', empresaId).order('criado_em', { ascending: false }).limit(30); if (error) throw new Error(/relation|does not exist|schema cache/i.test(error.message || '') ? PRECISA_V27 : msgSql(error)); return data || []; }
+  async escalaLinkStatus(codigo, status, comentario = '') { ok(await this.sb.from('escala_links').update({ status, comentario }).eq('codigo', codigo)); }
+  async escalaLerPublico(codigo) { const { data, error } = await this.sb.rpc('apura_escala_link_ler', { p_codigo: codigo }); if (error) throw new Error(msgSql(error)); return data; }
+  async escalaEnviarPublico(codigo, proposta) { const { error } = await this.sb.rpc('apura_escala_link_enviar', { p_codigo: codigo, p_proposta: proposta }); if (error) throw new Error(msgSql(error)); }
+  // 1.28.0: o Mestre convida usuários do apura. (e-mail ou link para o WhatsApp)
+  async convidarUsuario(email, nome, modo = 'link') {
+    try { return await this._funcao('apura-convite', { acao: 'convidar', email, nome, modo, origem: location.origin }); }
+    catch (e) { if (/ainda não foi publicada/.test(e.message)) throw new Error('Publique de novo a função apura-convite (versão 1.28.0) no Supabase para convidar pelo apura.'); throw e; }
   }
   async resgatarConvite(codigo) { const { data, error } = await this.sb.rpc('apura_convite_resgatar', { p_codigo: codigo }); if (error) throw new Error(msgSql(error)); return data || null; }
   async confirmarConvite(tokenHash, tipo) { try { ok(await this.sb.auth.verifyOtp({ token_hash: tokenHash, type: tipo === 's' ? 'recovery' : 'invite' })); } catch (e) { throw new Error(/expired|invalid|not found/i.test(e.message || '') ? 'Este convite expirou ou já foi usado. Peça um novo ao escritório.' : erroAmigavel(e)); } }
@@ -662,6 +697,8 @@ export class DemoStore {
   }
   async removerClienteAcesso(id) { this.db.cliAcessos = (this.db.cliAcessos || []).filter((x) => x.id !== id); }
   async clienteEu() { return []; }
+  async salvarBoasVindas(esc, txt) { const m = (this.db.cliMarca ||= {}); m[esc] = { ...(m[esc] || {}), boas_vindas: txt || '' }; }
+  async cliComLeitura(esc) { const acs = (this.db.cliAcessos || []).filter((a) => a.escritorio_id === esc && a.ativo !== false); return (this.db.cliItens || []).filter((i) => i.escritorio_id === esc && i.tipo === 'comunicado').map((i) => ({ id: i.id, total: acs.length, lidos: 0, nao_leram: acs.map((a) => ({ id: a.id, nome: a.nome })) })); }
   // Área do Cliente, etapa 2 (demonstração: fica só nesta aba)
   _ci() { return (this.db.cliItens ||= []); }
   async cliItens(esc, tipo, comp = null) { const emps = Object.fromEntries((this.db.empresas || []).map((e) => [e.id, e])); return this._ci().filter((i) => i.escritorio_id === esc && i.tipo === tipo && (comp == null || i.comp === comp)).map((i) => ({ ...i, ...(i.empresa_id ? { razao: emps[i.empresa_id]?.razao, estabelecimento: emps[i.empresa_id]?.estabelecimento, cnpj: emps[i.empresa_id]?.cnpj } : {}), vistos: 0, visto_em: null })).sort((a, b) => String(b.venc || b.criado_em).localeCompare(String(a.venc || a.criado_em))); }
@@ -876,6 +913,23 @@ export class DemoStore {
   async linkAnexo() { throw new Error('No modo demonstração o anexo não fica guardado.'); }
   async adminResumo() { return { usuarios: 3, usuarios_ativos_30d: 2, bloqueados: 0, empresas: 5, apuracoes_mes: 4, chamados_abertos: this.db.chamados.filter((c) => c.status === 'aberto').length, st_conferir: (this.db.tabelaST || []).filter((t) => t.conferir).length }; }
   async adminUsuarios() { return this.db.usuarios; }
+  // Financeiro na demonstração: tudo fica só nesta aba
+  _fl(k) { return (this.db[k] ||= []); }
+  async finContas(emp) { return this._fl('finContas').filter((c) => c.empresa_id === emp); }
+  async salvarFinConta(c) { const l = this._fl('finContas'); if (c.id) { Object.assign(l.find((x) => x.id === c.id) || {}, c); return { id: c.id }; } const n = { ...c, id: 'fc-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; l.push(n); return { id: n.id }; }
+  async excluirFinConta(id) { this.db.finContas = this._fl('finContas').filter((c) => c.id !== id); }
+  async finLancs(emp) { return this._fl('finLancs').filter((c) => c.empresa_id === emp).map((x) => ({ ...x })); }
+  async salvarFinLanc(l) { const L = this._fl('finLancs'); if (l.id) { const x = L.find((y) => y.id === l.id); Object.assign(x, l); return { ...x }; } const n = { status: 'aberto', aprovacao: 'livre', juros: 0, multa: 0, desconto: 0, parceiro: '', categoria: '', centro: '', ...l, id: 'fl-' + Math.random().toString(36).slice(2), criado_em: new Date().toISOString() }; L.push(n); return { ...n }; }
+  async salvarFinLancs(lista) { const out = []; for (const l of lista) out.push(await this.salvarFinLanc(l)); return out; }
+  async excluirFinLanc(id) { this.db.finLancs = this._fl('finLancs').filter((c) => c.id !== id); }
+  async finConfig(emp) { return (this.db.finConfig ||= {})[emp] || null; }
+  async salvarFinConfig(emp, dados) { (this.db.finConfig ||= {})[emp] = dados; }
+  async finUpload(caminho, arquivo) { (this.db.finArquivos ||= {})[caminho] = arquivo; return caminho; }
+  async finLink(caminho) { const f = this.db.finArquivos?.[caminho]; if (!f) throw new Error('Arquivo não encontrado nesta demonstração'); return URL.createObjectURL(f); }
+  async escalaCriarLink(empresaId, dados) { const codigo = 'DEMO' + Math.random().toString(36).slice(2, 10).toUpperCase(); (this.db.escalaLinks ||= []).unshift({ codigo, empresa_id: empresaId, dados, status: 'aberto', comentario: '', proposta: null, criado_em: new Date().toISOString() }); return { codigo }; }
+  async escalaLinks(empresaId) { return (this.db.escalaLinks || []).filter((x) => x.empresa_id === empresaId); }
+  async escalaLinkStatus(codigo, status, comentario = '') { const x = (this.db.escalaLinks || []).find((y) => y.codigo === codigo); if (x) Object.assign(x, { status, comentario }); }
+  async convidarUsuario(email, nome, modo = 'link') { (this.db.usuarios ||= []).push({ id: 'u-' + Math.random().toString(36).slice(2), email, nome, empresas: 0, criado_em: new Date().toISOString(), ultimo_acesso: null, bloqueado: false }); return { ok: true, modo, tipo: 'convite', link: modo === 'link' ? `${location.origin}/c/DEMO1234` : undefined, email, nome }; }
   async adminBloquear(alvo, b) { const u = this.db.usuarios.find((x) => x.id === alvo); if (u) u.bloqueado = b; }
   async adminChamados() { return this.db.chamados; }
   async adminResponder(id, resposta, status) { const c = this.db.chamados.find((x) => x.id === id); Object.assign(c, { resposta, status, respondido_em: new Date().toISOString() }); }

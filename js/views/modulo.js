@@ -26,7 +26,7 @@ export function barras(itens, { tipo = 'moeda', abrir = null } = {}) {
 }
 
 /** Entrada do módulo: cartões por competência (o que já foi feito) + começar uma nova. */
-export async function landingModulo({ alerta, S, modulo, titulo, sub, cabecalho, novo, abrir, vazio, acoesExtra = [], sempreNovo = false, rotuloNovo, cardsExtra = [] }) {
+export async function landingModulo({ alerta, S, modulo, titulo, sub, cabecalho, novo, abrir, vazio, acoesExtra = [], sempreNovo = false, rotuloNovo, cardsExtra = [], excluir = null }) {
   const emp = S.empresa;
   const regs = await S.store.modulosFeitos(emp.id, modulo).catch(() => []);
   // uma por competência: a concluída ganha do rascunho
@@ -43,7 +43,8 @@ export async function landingModulo({ alerta, S, modulo, titulo, sub, cabecalho,
     return h('button', { class: 'mcard', type: 'button', style: { animationDelay: (i * 50) + 'ms' }, onclick: () => abrir(r) },
       h('div', { class: 'mch' }, h('b', null, compLonga(c)), ((al) => h('span', { class: 'pill ' + (al ? 'red' : ok ? 'green' : 'amber') }, al || (ok ? 'Concluído' : 'Em andamento')))(alerta?.(r))),
       ...k.map((x) => h('div', { class: 'mck' }, h('small', null, x.rotulo), h('strong', null, fmt(x.valor, x.tipo)))),
-      h('div', { class: 'mcf' }, h('small', null, r.atualizado_em ? 'Atualizado ' + fmtDataHora(r.atualizado_em) : ''), i === 0 ? mini(serie) : null));
+      h('div', { class: 'mcf' }, h('small', null, r.atualizado_em ? 'Atualizado ' + fmtDataHora(r.atualizado_em) : ''), i === 0 ? mini(serie) : null),
+      excluir ? h('span', { class: 'mcx', role: 'button', tabindex: '0', id: 'mcx-' + c, title: `Excluir ${compLonga(c)}`, 'aria-label': `Excluir ${compLonga(c)}`, onclick: (e) => { e.stopPropagation(); excluir(c); }, onkeydown: (e) => { if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); excluir(c); } } }, icon('lixo', 14), h('span', null, 'Excluir')) : null);
   });
   const novoCard = atual && !sempreNovo ? null : h('button', { class: 'mcard novo', type: 'button', onclick: novo }, h('span', { class: 'mplus' }, '+'), h('b', null, rotuloNovo || ('Começar ' + compLonga(S.comp))), h('small', null, 'Nova competência'));
   return h('div', { class: 'vin' }, cabecalho(titulo, sub, acoes),
@@ -87,7 +88,7 @@ export async function excluirCompetencia({ S, emp, comp, chave, nome, limpar, de
   const regs = (await S.store.modulosFeitos(emp.id, chave).catch(() => [])).filter((r) => String(r.competencia).slice(0, 7) === comp);
   const guias = (await S.store.guias(emp.id).catch(() => [])).filter((g) => g.modulo === chave && String(g.competencia).slice(0, 7) === comp);
   const pagas = guias.filter((g) => g.status === 'concluida').length;
-  if (!(await confirmar({ titulo: `Excluir ${nome} de ${compLonga(comp)}?`, perigo: true, ok: 'Excluir competência',
+  if (!(await confirmar({ titulo: `Excluir ${compLonga(comp).toUpperCase()}?`, perigo: true, ok: `Excluir ${compLonga(comp)}`,
     texto: `Vai apagar tudo desta competência no ${nome}: a apuração, o demonstrativo, as escolhas feitas e ${guias.length ? `as ${guias.length} guia(s) lançada(s)${pagas ? ` (${pagas} marcada(s) como paga)` : ''}` : 'as guias lançadas'}. Para refazer, você começa do zero. Não dá para desfazer.` }))) return false;
   try {
     for (const g of guias) await S.store.excluirGuia(g.id);

@@ -186,7 +186,8 @@ export function detalhePedido(ctx, x) {
 
 export function formPedido(ctx) {
   const { api, recarregar, fechar } = ctx;
-  const st = { assunto: ASSUNTOS[0], texto: '' };
+  const fixo = ctx.assunto || null; // pedido do DP (assunto já escolhido e texto-modelo)
+  const st = { assunto: fixo || ASSUNTOS[0], texto: ctx.textoInicial || '' };
   const arqs = [];
   const err = h('small', { class: 'ca-err' });
   const enviar = async (b) => {
@@ -195,8 +196,8 @@ export function formPedido(ctx) {
     try { await api.pedir({ tipo: 'pedido', titulo: st.assunto, texto: st.texto.trim(), dados: { assunto: st.assunto } }, arqs); toast('Pedido enviado ao escritório.'); fechar?.(); recarregar?.(); } catch (e) { err.textContent = e.message; b.disabled = false; }
   };
   return h('div', { class: 'ca-form' },
-    campo('Assunto', 'Escolha o tipo de pedido. Se não achar, use “Outro”.', sel(st, 'assunto', ASSUNTOS, { id: 'ca-ped-assunto' })),
-    campo('O que você precisa', 'Explique com detalhes: o escritório responde por aqui.', h('textarea', { class: 'ca-ta', id: 'ca-ped-txt', rows: 4, placeholder: 'Ex.: preciso de uma declaração de faturamento dos últimos 12 meses', oninput: (e) => { st.texto = e.target.value; err.textContent = ''; } }), true),
+    fixo ? null : campo('Assunto', 'Escolha o tipo de pedido. Se não achar, use “Outro”.', sel(st, 'assunto', ASSUNTOS, { id: 'ca-ped-assunto' })),
+    campo('O que você precisa', 'Explique com detalhes: o escritório responde por aqui.', h('textarea', { class: 'ca-ta', id: 'ca-ped-txt', rows: fixo ? 6 : 4, placeholder: 'Ex.: preciso de uma declaração de faturamento dos últimos 12 meses', oninput: (e) => { st.texto = e.target.value; err.textContent = ''; } }, st.texto), true),
     campo('Anexos', 'Documentos ou fotos que ajudem o escritório.', anexos(arqs)),
     err, h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-ped-ok', onclick: (e) => enviar(e.currentTarget) }, 'Enviar pedido'));
 }

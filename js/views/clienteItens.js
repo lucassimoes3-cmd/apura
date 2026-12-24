@@ -29,8 +29,12 @@ export const TIPOS = {
     sug: ['Contrato social', 'Alteração contratual', 'Cartão CNPJ', 'Alvará de funcionamento', 'Certidão negativa federal', 'Certidão negativa estadual', 'Certidão negativa municipal', 'Inscrição estadual', 'Procuração'] },
   certidao: { nome: 'Certidões', um: 'certidão', art: 'uma', ic: 'cert', campos: ['empresa', 'titulo', 'venc', 'arquivo', 'texto'], arqObrig: true, rotVenc: 'Validade', sug: CERTIDOES.map((c) => c.nome) },
   parcelamento: { nome: 'Parcelamentos', um: 'parcelamento', art: 'um', ic: 'parcela', campos: ['empresa', 'titulo', 'parc', 'valor', 'venc', 'arquivo', 'texto'], rotVenc: 'Próximo vencimento', rotValor: 'Valor da parcela', rotArq: 'Termo ou guia (opcional)' },
+  holerite: { nome: 'Holerites', um: 'holerite', art: 'um', ic: 'doc', mes: true, campos: ['empresa', 'titulo', 'comp', 'arquivo', 'texto'], arqObrig: true, rotArq: 'Holerite (PDF)',
+    sug: ['Holerites do mês', 'Holerite · adiantamento', 'Recibo de férias', 'Holerite · 13º salário', 'Informe de rendimentos', 'Resumo da folha'] },
+  processo: { nome: 'Processos', um: 'processo', art: 'um', ic: 'tarefa', campos: ['empresa', 'titulo', 'etapas', 'texto', 'arquivo'], rotArq: 'Documento (opcional)',
+    sug: ['Abertura de empresa', 'Alteração contratual', 'Baixa de empresa', 'Alvará de funcionamento', 'Licença sanitária', 'Parcelamento', 'Restituição', 'Defesa de auto de infração', 'Transferência de endereço'] }
 };
-export const NAV_CLI = { cli_cert: 'certidao', cli_guias: 'guia', cli_honor: 'honorario', cli_comun: 'comunicado', cli_solic: 'solicitacao', cli_receb: 'recebido', cli_arq: 'arquivo', cli_parc: 'parcelamento' };
+export const NAV_CLI = { cli_holer: 'holerite', cli_proc: 'processo', cli_cert: 'certidao', cli_guias: 'guia', cli_honor: 'honorario', cli_comun: 'comunicado', cli_solic: 'solicitacao', cli_receb: 'recebido', cli_arq: 'arquivo', cli_parc: 'parcelamento' };
 
 // marca e acessos do escritório (para o nome no aviso, o endereço do app e os números de WhatsApp)
 async function contexto(S, esc = S.escritorio) {
@@ -41,7 +45,7 @@ async function contexto(S, esc = S.escritorio) {
 
 // ------------------------------------------------------------------ aviso no WhatsApp (semiautomático: abre com a mensagem pronta)
 const linkWhats = (num, txt) => { let n = String(num || '').replace(/\D/g, ''); if (n.length <= 11) n = '55' + n; return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`; };
-const ABRIR = { guia: 'pagar', honorario: 'pagar', comunicado: 'comunicados', solicitacao: 'enviar', recebido: 'recebidos', nota: 'notas', pedido: 'pedidos', certidao: 'certidoes' };
+const ABRIR = { holerite: 'holerites', processo: 'processos', guia: 'pagar', honorario: 'pagar', comunicado: 'comunicados', solicitacao: 'enviar', recebido: 'recebidos', nota: 'notas', pedido: 'pedidos', certidao: 'certidoes' };
 const extraDe = (it) => [it.valor != null && it.valor !== '' && it.tipo !== 'parcelamento' ? brl(it.valor) : '', it.venc && ['guia', 'honorario'].includes(it.tipo) ? `vence ${dmy(it.venc)}` : '', it.venc && it.tipo === 'solicitacao' ? `prazo ${dmy(it.venc)}` : '', it.venc && it.tipo === 'certidao' ? `válida até ${dmy(it.venc)}` : ''].filter(Boolean).join(' · ');
 const semEsquema = (l) => String(l).replace(/^https?:\/\//, '');
 // detalhes em linha própria: "Valor: R$ 544,50 · Vencimento: 22/12/2026"
@@ -58,6 +62,7 @@ export function textoAviso(c, it) {
   const link = semEsquema(`${c.url}${ABRIR[it.tipo] ? '?abrir=' + ABRIR[it.tipo] : ''}`);
   const frase = {
     guia: 'Nova guia disponível', honorario: 'Novo honorário disponível', comunicado: 'Novo comunicado', solicitacao: 'O escritório precisa de um documento',
+    holerite: 'Holerite disponível', processo: it.status === 'concluido' ? 'Seu processo foi concluído' : 'Seu processo andou',
     recebido: 'Novo documento disponível', arquivo: 'Documento guardado no seu arquivo', parcelamento: 'Parcelamento cadastrado', certidao: 'Certidão disponível',
     nota: it.status === 'concluido' ? 'Sua nota fiscal está pronta' : 'Sua nota fiscal está em emissão',
     pedido: it.status === 'concluido' ? 'Seu pedido foi concluído' : 'Seu pedido está em andamento',
@@ -130,6 +135,12 @@ export const empsDoEsc = (S, esc = S.escritorio) => (S.todasEmpresas || []).filt
 // lote enviado há pouco: dá para desfazer por 5 minutos
 const LOTE_MIN = 5;
 const loteAtual = () => { try { const l = JSON.parse(sessionStorage.getItem('apura.cli.lote') || 'null'); return l && Date.now() - l.em < LOTE_MIN * 60000 ? l : null; } catch { return null; } };
+// comunicado: lista de quem ainda não leu, com aviso no celular só para essas pessoas
+function quemNaoLeu(S, it, L) {
+  const fechar = abrirModal(`Quem não leu · ${it.titulo}`, [h('p', { class: 'small muted' }, `${L.lidos} de ${L.total} cliente${L.total === 1 ? '' : 's'} já leram.`),
+    h('div', { class: 'cli-naoleu' }, ...L.nao_leram.map((a) => h('div', { class: 'cli-nl' }, icon('users', 14), h('span', null, a.nome))))],
+  [['Avisar no celular de novo', async () => { pushParaCliente(S, { ...it, destino: L.nao_leram.map((a) => a.id) }, S.escritorio); fechar(); toast(`Aviso reenviado para ${L.nao_leram.length} cliente${L.nao_leram.length === 1 ? '' : 's'}.`); }, 'primary']]);
+}
 export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
   const T = TIPOS[tipo];
   if (!S.escritorio) return h('div', null, cabecalho(T.nome, 'Área do Cliente'), h('div', { class: 'vazio2' }, icon('conf', 26), h('b', null, 'Escolha um escritório'), h('p', null, 'Escolha o escritório no topo do menu ao lado.')));
@@ -140,7 +151,10 @@ export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
   if (VER_TIPOS[tipo] && itens.some((i) => i.novo)) S.store.cliEscVer?.(S.escritorio, VER_TIPOS[tipo]).then(() => S.atualizarAvisosCli?.());
   const emps = empsDoEsc(S);
   const hoje = hojeISO();
+  // comunicados: quantos clientes leram (e quem ainda não leu)
+  const leitura = tipo === 'comunicado' && S.store.cliComLeitura ? Object.fromEntries((await S.store.cliComLeitura(S.escritorio).catch(() => [])).map((x) => [x.id, x])) : {};
   const sit = (i) => {
+    if (tipo === 'comunicado' && leitura[i.id]) { const L = leitura[i.id]; return [L.total ? `Lido por ${L.lidos} de ${L.total}` : 'Sem clientes com acesso', L.total && L.lidos >= L.total ? 'ok' : 'warn']; }
     if (['guia', 'honorario'].includes(tipo)) return i.status === 'pago' ? ['Pago', 'ok'] : i.venc && i.venc < hoje ? ['Vencida', 'err'] : !i.visto_em ? ['Não vista', 'warn'] : ['Em aberto', 'warn'];
     if (tipo === 'solicitacao') return i.status === 'respondido' ? ['Respondida', 'ok'] : i.status === 'concluido' ? ['Concluída', 'ok'] : i.venc && i.venc < hoje ? ['Atrasada', 'err'] : ['Aguardando', 'warn'];
     if (tipo === 'parcelamento') { const t = Number(i.dados?.parcelas) || 0, p = Number(i.dados?.pagas) || 0; return t && p >= t ? ['Quitado', 'ok'] : [`${p} de ${t || '?'}`, '']; }
@@ -181,7 +195,7 @@ export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
           h('td', null, h('b', null, i.titulo), i.novo ? h('span', { class: 'cli-nv' }, i.status === 'pago' ? 'pagou agora' : 'novo') : null, h('div', { class: 'small muted' }, tipo === 'comunicado' ? (i.destino?.length ? `${i.destino.length} cliente${i.destino.length > 1 ? 's' : ''}` : 'Todos os clientes') : `${i.razao ? nomeEmp(i) : ''}${i.venc && ['guia', 'honorario'].includes(tipo) ? ` · vence ${dmy(i.venc)}` : ''}${i.comp && !T.mes ? ` · comp. ${compTxt(i.comp)}` : ''}`)),
           h('td', { class: 'nowrap' }, ['guia', 'honorario', 'parcelamento'].includes(tipo) ? (i.valor != null ? brl(i.valor) : '—') : ['solicitacao', 'certidao'].includes(tipo) ? (i.venc ? dmy(i.venc) : '—') : tipo === 'arquivo' && i.venc ? `vale até ${dmy(i.venc)}` : dmy(i.criado_em)),
           h('td', null, hist(i), i.resposta_texto ? h('div', { class: 'small cli-resp' }, `“${i.resposta_texto}”`) : null),
-          h('td', null, h('span', { class: 'chip ' + cor }, st)),
+          h('td', null, h('span', { class: 'chip ' + cor }, st), tipo === 'comunicado' && leitura[i.id]?.nao_leram?.length ? h('button', { class: 'lnk small', style: { display: 'block', marginTop: '4px' }, id: 'cli-naoleram-' + i.id, onclick: () => quemNaoLeu(S, i, leitura[i.id]) }, 'Quem não leu') : null),
           h('td', { class: 'r' },
             i.arquivo ? h('button', { class: 'btn ghost sm', title: 'Baixar o arquivo enviado', onclick: () => abrirArquivoCli(S.store, i.arquivo, i.arquivo_nome) }, icon('baixar', 14)) : null,
             i.resposta_arquivo ? h('button', { class: 'btn ghost sm cli-comp', title: tipo === 'solicitacao' ? 'Baixar o que o cliente enviou' : 'Baixar o comprovante', onclick: () => abrirArquivoCli(S.store, i.resposta_arquivo, i.resposta_nome) }, tipo === 'solicitacao' ? 'Resposta' : 'Comprovante') : null,
@@ -190,7 +204,7 @@ export async function viewCliItens({ S, cabecalho, tipo, recarregar }) {
         tot != null ? h('div', { class: 'cli-tot' }, h('span', null, `${l.length} ${l.length === 1 ? T.um : T.nome.toLowerCase()}`), h('b', null, brl(tot))) : null)
         : h('div', { class: 'vazio2' }, icon(T.ic, 26), h('b', null, itens.length ? 'Nada neste filtro' : `Nenhum${T.art === 'uma' ? 'a' : ''} ${T.um} ${T.mes ? 'nesta competência' : 'ainda'}`), h('p', null, itens.length ? 'Troque o filtro acima.' : `Clique em “+ ${botao}” para enviar ao cliente.`)));
   };
-  const botao = { guia: 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento', certidao: 'Enviar certidão' }[tipo];
+  const botao = { holerite: 'Enviar holerite', processo: 'Novo processo', guia: 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento', certidao: 'Enviar certidão' }[tipo];
   const acoes = [
     T.mes ? h('input', { type: 'month', class: 'input cli-mes', value: comp, id: 'cli-comp', onchange: (e) => { if (e.target.value) { estado.comp = e.target.value; recarregar(); } } }) : null,
     h('input', { class: 'input cli-busca', placeholder: 'Buscar', value: estado.q, oninput: (e) => { estado.q = e.target.value; desenha(); } }),
@@ -283,6 +297,18 @@ export function formItem({ S, tipo, emps, item = null, depois, pre = null, fixa 
         campo('Total de parcelas', h('input', { class: 'input', type: 'number', min: '1', id: 'cli-it-parcelas', value: st.dados.parcelas || '', oninput: (e) => { st.dados.parcelas = Number(e.target.value) || ''; } })),
         campo('Parcelas pagas', h('input', { class: 'input', type: 'number', min: '0', id: 'cli-it-pagas', value: st.dados.pagas || 0, oninput: (e) => { st.dados.pagas = Number(e.target.value) || 0; } }))));
       st.dados.orgao ||= 'Receita Federal';
+    } else if (c === 'etapas') {
+      // acompanhamento do processo: etapas que o cliente vê com o andamento
+      if (!Array.isArray(st.dados.etapas) || !st.dados.etapas.length) st.dados.etapas = ['Documentos recebidos', 'Protocolado no órgão', 'Em análise', 'Concluído'].map((n) => ({ n, ok: false, data: '' }));
+      const box = h('div', { class: 'cli-etapas', id: 'cli-it-etapas' });
+      const pinta = () => rc(box, ...st.dados.etapas.map((e, k) => h('div', { class: 'cli-etapa' + (e.ok ? ' ok' : '') },
+        h('input', { type: 'checkbox', checked: e.ok, 'aria-label': 'Etapa feita', onchange: (ev) => { e.ok = ev.target.checked; e.data = e.ok ? (e.data || hojeISO()) : ''; pinta(); } }),
+        h('input', { class: 'input', value: e.n, maxlength: 80, oninput: (ev) => { e.n = ev.target.value; } }),
+        h('small', { class: 'muted' }, e.ok && e.data ? dmy(e.data) : ''),
+        h('button', { type: 'button', class: 'btn ghost sm', title: 'Tirar esta etapa', onclick: () => { st.dados.etapas.splice(k, 1); pinta(); } }, '×'))),
+        h('button', { type: 'button', class: 'btn ghost sm', id: 'cli-it-etapa-mais', onclick: () => { st.dados.etapas.push({ n: '', ok: false, data: '' }); pinta(); } }, '+ Etapa'));
+      pinta();
+      partes.push(campo('Etapas (o cliente acompanha pelo app)', box));
     } else if (c === 'destino') {
       const todos = h('label', { class: 'cli-at' }, h('input', { type: 'radio', name: 'cli-dest', id: 'cli-dest-todos', checked: !st.destino.length, onchange: () => { st.destino = []; destBox.style.display = 'none'; } }), h('span', null, 'Todos os clientes do escritório'));
       const alguns = h('label', { class: 'cli-at' }, h('input', { type: 'radio', name: 'cli-dest', id: 'cli-dest-alguns', checked: !!st.destino.length, onchange: () => { destBox.style.display = ''; } }), h('span', null, 'Escolher clientes'));
@@ -323,6 +349,7 @@ export function formItem({ S, tipo, emps, item = null, depois, pre = null, fixa 
       const dados = { ...st.dados }; delete dados.esperado; if (esperado) dados.apurado = esperado.valor; if (tipo === 'honorario') dados.chave = 'HONOR';
       const p = { id: item?.id || null, tipo, empresa_id: st.empresa_id || null, titulo: st.titulo, texto: st.texto || '', comp: st.comp || '', venc: st.venc || '', valor: st.valor === '' || st.valor == null ? '' : String(st.valor), dados, arquivo: st.arquivo || '', arquivo_nome: st.arquivo_nome || '', destino: tipo === 'comunicado' ? st.destino : null };
       if (tipo === 'certidao' && !item) p.status = 'concluido';
+      if (tipo === 'processo') { p.dados.etapas = (p.dados.etapas || []).filter((e) => String(e.n || '').trim()); p.status = p.dados.etapas.length && p.dados.etapas.every((e) => e.ok) ? 'concluido' : 'aberto'; }
       if (item && st.status && st.status !== item.status) p.status = st.status;
       const id = await S.store.cliSalvarItem(esc, p);
       void antigo;
@@ -336,7 +363,7 @@ export function formItem({ S, tipo, emps, item = null, depois, pre = null, fixa 
     try { await S.store.cliExcluirItem(item.id); fechar(); depois?.(); toast('Excluído.'); } catch (e) { err.textContent = e.message; }
   };
   const bOk = h('button', { class: 'btn primary', id: 'cli-it-ok', onclick: () => salvar(bOk) }, item ? 'Salvar' : 'Enviar ao cliente');
-  const fechar = abrirModal(item ? `Alterar ${T.um}` : { guia: fixa ? `Enviar guia · ${nomeEmp(fixa)}` : 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento', certidao: 'Enviar certidão' }[tipo],
+  const fechar = abrirModal(item ? `Alterar ${T.um}` : { holerite: 'Enviar holerite', processo: 'Novo processo', guia: fixa ? `Enviar guia · ${nomeEmp(fixa)}` : 'Enviar guia', honorario: 'Lançar honorário', comunicado: 'Novo comunicado', solicitacao: 'Pedir documento', recebido: 'Enviar documento', arquivo: 'Guardar documento', parcelamento: 'Novo parcelamento', certidao: 'Enviar certidão' }[tipo],
     [h('div', { class: 'cli-form' }, ...partes, err, h('div', { class: 'cli-facts' }, item ? h('button', { class: 'btn ghost dexcl', onclick: excluir }, 'Excluir') : h('span'), bOk))]);
 }
 

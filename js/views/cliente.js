@@ -4,6 +4,7 @@ import { abrirModal } from './fronteira.js';
 import { pendenciasCli, cobrarHoje, gerarFixas } from './clienteItens.js';
 import { pushParaEscritorio, pushEstado, instalado, ativarPush } from '../push.js';
 import { tutorialInstalar } from './clienteTutorial.js';
+import { simularSimples, ANEXOS } from '../fiscal/simples.js';
 import { anexos, montarAgenda, telaAgenda, telaCertidoes, listaPedidos, listaNotas, detalhePedido, formPedido, formNota, formCertificado, proximos2dias, telaComunicados, telaHonorarios, telaMeusDados, sitTxt } from './clienteServicos.js';
 // troca o conteúdo ignorando os vazios (replaceChildren escreveria “null”)
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
@@ -27,7 +28,7 @@ const compTxt = (c) => (c ? `${c.slice(5, 7)}/${c.slice(0, 4)}` : '');
 export function montarDados(itens = [], msgsNaoLidas = 0, agenda = [], empresa = null) {
   const t = (k) => itens.filter((i) => i.tipo === k);
   return { pagar: [...t('guia'), ...t('honorario')].sort((a, b) => String(b.venc || '').localeCompare(String(a.venc || ''))), enviar: t('solicitacao'), recebidos: t('recebido'), comunicados: t('comunicado'), arquivo: t('arquivo'), parcelamentos: t('parcelamento'),
-    certidoes: t('certidao'), notas: t('nota').sort((a, b) => String(b.dados?.nf?.emissao || b.criado_em || '').localeCompare(String(a.dados?.nf?.emissao || a.criado_em || ''))), pedidosTodos: itens.filter((i) => i.do_cliente && ['pedido', 'nota', 'certidao'].includes(i.tipo)).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))), agenda, empresa, mensagens: msgsNaoLidas };
+    certidoes: t('certidao'), holerites: t('holerite').sort((a, b) => String(b.comp || b.criado_em).localeCompare(String(a.comp || a.criado_em))), processos: t('processo'), notas: t('nota').sort((a, b) => String(b.dados?.nf?.emissao || b.criado_em || '').localeCompare(String(a.dados?.nf?.emissao || a.criado_em || ''))), pedidosTodos: itens.filter((i) => i.do_cliente && ['pedido', 'nota', 'certidao'].includes(i.tipo)).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em))), agenda, empresa, mensagens: msgsNaoLidas };
 }
 // fora do horário de atendimento? devolve o texto do horário (ex.: "seg a sex, 08:00 às 18:00")
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -46,7 +47,10 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
   const P = pal(marca?.paleta);
   const emp = empresas.find((e) => e.id === empresaId) || empresas[0] || null;
   const D = dados || montarDados();
-  let aba = 'inicio';
+  // três abas, sempre abrindo no Contador (o do meio); troca tocando embaixo ou deslizando o dedo para o lado
+  const ABAS = [['docs', 'doc', 'Documentos'], ['contador', 'conf', 'Contador'], ['esc', 'grid', 'Escritório']];
+  let aba = 'contador'; let dirAba = '';
+  const irAba = (k) => { if (k === aba) return; const de = ABAS.findIndex((a) => a[0] === aba); const pa = ABAS.findIndex((a) => a[0] === k); dirAba = pa > de ? 'dir' : 'esq'; aba = k; desenha(); corpoApp.scrollTop = 0; window.scrollTo?.(0, 0); };
   const aberto = D.pagar.filter((g) => g.status !== 'pago');
   const hoje = new Date().toISOString().slice(0, 10);
   const em7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
@@ -58,6 +62,11 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
       h('div', { class: 'ca-fcab' }, h('b', null, icon(ic, 18), ' ', titulo), acaoTopo, h('button', { class: 'ca-x', type: 'button', 'aria-label': 'Fechar', onclick: () => { if (ov._hist && history.state?.caFolha) history.back(); else { ov.remove(); desenha(); } } }, '×')),
       h('div', { class: 'ca-fcorpo' }, corpo));
     corpoApp.appendChild(ov);
+    // voltar deslizando o dedo a partir da borda esquerda (como no iPhone)
+    let x0 = null, y0 = 0, dx = 0;
+    ov.addEventListener('touchstart', (e) => { const t = e.touches[0]; if (t.clientX > 28) { x0 = null; return; } x0 = t.clientX; y0 = t.clientY; dx = 0; ov.style.transition = 'none'; }, { passive: true });
+    ov.addEventListener('touchmove', (e) => { if (x0 == null) return; const t = e.touches[0]; dx = Math.max(0, t.clientX - x0); if (Math.abs(t.clientY - y0) > dx * 1.2 && dx < 20) { x0 = null; ov.style.transform = ''; return; } ov.style.transform = `translateX(${dx}px)`; }, { passive: true });
+    ov.addEventListener('touchend', () => { if (x0 == null) return; x0 = null; ov.style.transition = 'transform .22s ease'; if (dx > 90) { ov.style.transform = 'translateX(100%)'; setTimeout(() => ov.querySelector('.ca-x')?.click(), 180); } else ov.style.transform = ''; }, { passive: true });
     ov.fechar = () => { ov.remove(); desenha(); };
     ov._fechar = ov.fechar;
     if (!preview) { try { history.pushState({ caFolha: true }, ''); ov._hist = true; } catch { /* */ } }
@@ -159,6 +168,64 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     folha('Mensagens', 'msg', h('div', { class: 'ca-chatbox' }, fora ? h('div', { class: 'ca-aviso ca-fora' }, icon('clock', 16), h('span', null, `Estamos fora do horário de atendimento (${fora}). Sua mensagem fica registrada e respondemos no próximo horário.`)) : null, lista, h('div', { class: 'ca-envia' }, bAnexo, bFoto, txt, bEnv)));
     carregar();
   };
+  // Holerites e DP: holerites enviados pelo escritório e os pedidos do DP (ponto, férias, admissão, rescisão)
+  const abrirHolerites = () => {
+    const pedirDP = (assunto, texto) => { const ov = folha(assunto, 'enviar', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formPedido({ ...ctx, assunto, textoInicial: texto, fechar: () => ov.remove() }) : vazio('Na prévia o pedido não é enviado.')); };
+    const porComp = {}; for (const x of D.holerites) (porComp[x.comp || ''] ||= []).push(x);
+    folha('Holerites e DP', 'doc', h('div', null,
+      h('div', { class: 'ca-sec' }, 'Pedir ao DP'),
+      h('div', { class: 'ca-svs' }, servico('dp-ponto', 'clock', 'Enviar ponto', 'folha de ponto do mês', () => pedirDP('Envio da folha de ponto', 'Segue a folha de ponto do mês.')),
+        servico('dp-ferias', 'pend', 'Férias', 'programar férias', () => pedirDP('Férias de funcionário', 'Funcionário: \nInício das férias: \nQuantidade de dias: ')),
+        servico('dp-adm', 'users', 'Admissão', 'contratar alguém', () => pedirDP('Admissão de funcionário', 'Nome: \nCargo: \nSalário: \nData de início: ')),
+        servico('dp-resc', 'sair', 'Rescisão', 'desligar alguém', () => pedirDP('Rescisão de funcionário', 'Funcionário: \nÚltimo dia de trabalho: \nTipo (pedido de demissão, dispensa sem justa causa…): '))),
+      h('div', { class: 'ca-sec' }, 'Holerites'),
+      D.holerites.length ? h('div', null, ...Object.keys(porComp).sort().reverse().map((c) => h('div', { class: 'ca-grupo' }, h('small', { class: 'ca-mut ca-gtit' }, c ? `Competência ${compTxt(c)}` : 'Outros'), listaDocs(porComp[c], '')))) : vazio('Os holerites que o escritório enviar aparecem aqui, separados por mês.')));
+    ver(D.holerites);
+  };
+  // Processos: cada um com as etapas e o andamento
+  const abrirProcessos = () => {
+    folha('Processos', 'tarefa', D.processos.length ? h('div', null, ...D.processos.map((x) => {
+      const et = Array.isArray(x.dados?.etapas) ? x.dados.etapas : []; const feitas = et.filter((e) => e.ok).length;
+      return h('div', { class: 'ca-card ca-proc' }, h('div', { class: 'ca-gl' }, h('b', null, x.titulo, novo(x)), h('span', { class: 'ca-pill ' + (x.status === 'concluido' ? 'ok' : 'ab') }, x.status === 'concluido' ? 'Concluído' : 'Em andamento')),
+        et.length ? h('div', { class: 'ca-barra' }, h('i', { style: { width: `${Math.round((feitas / et.length) * 100)}%` } })) : null,
+        et.length ? h('ol', { class: 'ca-etapas' }, ...et.map((e, k) => h('li', { class: e.ok ? 'ok' : k === feitas ? 'at' : '' }, h('span', { class: 'ca-epto' }, e.ok ? '✓' : String(k + 1)), h('span', null, e.n, e.ok && e.data ? h('small', { class: 'ca-mut' }, ` · ${dmy(e.data)}`) : null)))) : null,
+        x.texto ? h('div', { class: 'ca-mut' }, x.texto) : null, x.arquivo ? h('div', { class: 'ca-bts' }, bVer(x), bBaixar(x)) : null);
+    })) : vazio('Quando o escritório cuidar de um processo da sua empresa (abertura, alteração, alvará…), você acompanha cada etapa aqui.'));
+    ver(D.processos);
+  };
+  // Simulador do Simples Nacional (só para empresas do Simples)
+  const abrirSimulador = () => { const ov = folha('Simulador do Simples', 'chart', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(telaSimulador()); };
+  // Indique o escritório (sem benefício: só a indicação)
+  const abrirIndique = () => {
+    const txt = `Conheço um escritório de contabilidade de confiança: ${escritorio || 'o meu escritório'}. Se precisar, recomendo.`;
+    const compartilhar = async () => { try { if (navigator.share) { await navigator.share({ text: txt }); return; } } catch { return; } location.href = 'https://wa.me/?text=' + encodeURIComponent(txt); };
+    folha('Indique o escritório', 'users', h('div', { class: 'ca-indique' }, h('span', { class: 'ca-ind-ic' }, icon('users', 28)),
+      h('b', null, 'Gosta do nosso trabalho?'), h('p', { class: 'ca-mut' }, 'Indique o escritório a um amigo empresário. Toque abaixo para enviar uma mensagem pronta.'),
+      h('div', { class: 'ca-card ca-ind-msg' }, txt),
+      h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-indicar', onclick: compartilhar }, 'Indicar agora')));
+  };
+  const telaSimulador = () => {
+    const st = { anexo: 'I', rbt12: '', mes: '', folha: '' };
+    const res = h('div', { class: 'ca-simres' });
+    const num = (v) => Number(String(v).replace(/\./g, '').replace(',', '.')) || 0;
+    const calc = () => {
+      if (!num(st.mes) && !num(st.rbt12)) { rc(res, h('small', { class: 'ca-mut' }, 'Preencha a receita para ver o cálculo.')); return; }
+      const r = simularSimples({ anexo: st.anexo, rbt12: num(st.rbt12), receitaMes: num(st.mes), folha12: st.anexo === 'V' && st.folha !== '' ? num(st.folha) : null });
+      rc(res, h('div', { class: 'ca-card ca-total' }, h('small', { class: 'ca-mut' }, 'DAS estimado do mês'), h('strong', { id: 'ca-sim-das' }, brl(r.das)),
+        h('div', { class: 'ca-tres' }, h('div', null, h('small', { class: 'ca-mut' }, 'Alíquota efetiva'), h('b', { id: 'ca-sim-aliq' }, r.efetiva.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%')),
+          h('div', null, h('small', { class: 'ca-mut' }, 'Faixa'), h('b', null, `${r.faixa}ª`)), h('div', null, h('small', { class: 'ca-mut' }, 'Anexo'), h('b', null, r.anexo)))),
+        r.fatorR != null ? h('div', { class: 'ca-aviso' }, icon('chart', 16), h('span', null, `Fator R de ${(r.fatorR * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%: ${r.anexo === 'III' ? 'como passou de 28%, a empresa paga pelo Anexo III (mais barato).' : 'abaixo de 28%, continua no Anexo V.'}`)) : null,
+        r.acimaLimite ? h('div', { class: 'ca-aviso ca-fora' }, icon('alerta', 16), h('span', null, 'A receita passou de R$ 4,8 milhões: a empresa sai do Simples. Fale com o escritório.')) : r.sublimite ? h('div', { class: 'ca-aviso ca-fora' }, icon('alerta', 16), h('span', null, 'Acima de R$ 3,6 milhões o ICMS e o ISS passam a ser pagos fora do DAS. Fale com o escritório.')) : null,
+        h('small', { class: 'ca-mut' }, 'É uma estimativa pelas tabelas do Simples Nacional. O valor oficial é o do DAS que o escritório envia.'));
+    };
+    const ent = (k, rot, dica) => h('label', { class: 'ca-campo' }, h('b', null, rot), dica ? h('small', { class: 'ca-mut' }, dica) : null, h('input', { class: 'ca-in', inputmode: 'decimal', id: 'ca-sim-' + k, placeholder: '0,00', oninput: (e) => { st[k] = e.target.value; calc(); } }));
+    const folhaBox = h('div', { style: { display: 'none' } }, ent('folha', 'Folha dos últimos 12 meses (R$)', 'Salários, pró-labore e encargos. Serve para o Fator R.'));
+    const selAnexo = h('select', { class: 'ca-in', id: 'ca-sim-anexo', onchange: (e) => { st.anexo = e.target.value; folhaBox.style.display = st.anexo === 'V' ? '' : 'none'; calc(); } }, ...Object.entries(ANEXOS).map(([k, a]) => h('option', { value: k }, a.nome)));
+    calc();
+    return h('div', { class: 'ca-form' }, h('label', { class: 'ca-campo' }, h('b', null, 'Atividade'), selAnexo),
+      ent('mes', 'Receita deste mês (R$)', 'Quanto a empresa vendeu ou faturou no mês.'), ent('rbt12', 'Receita dos últimos 12 meses (R$)', 'Soma das vendas dos 12 meses anteriores.'), folhaBox, res);
+  };
+  const abrirSobre = () => folha('Sobre o escritório', 'conf', h('div', { class: 'ca-card ca-sobre' }, h('b', null, escritorio || ''), h('p', null, marca?.boas_vindas || '')));
   const proxG = [...aberto].filter((g) => g.venc && g.venc >= hoje).sort((a, b) => a.venc.localeCompare(b.venc))[0] || null;
   const pedAbertos = D.pedidosTodos.filter((x) => x.status !== 'concluido').length;
   const pedNovos = D.pedidosTodos.filter((x) => !x.visto).length;
@@ -205,22 +272,46 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
       h('div', { class: 'ca-svs' }, servico('nota', 'nfse', 'Solicitar nota', 'NF-e ou NFS-e', abrirNovaNota), servico('cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert), servico('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), servico('agenda', 'pend', 'Agenda', 'guias e feriados', abrirAgenda, prox2), servico('certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig), servico('msg', 'msg', 'Falar com o escritório', 'mensagens', abrirMsg)),
       h('div', { class: 'ca-gl ca-sec' }, h('span', null, 'Comunicados'), D.comunicados.length ? h('button', { type: 'button', class: 'ca-lnk', id: 'ca-com-ver', onclick: abrirComs }, comNovos ? `${comNovos} novo${comNovos > 1 ? 's' : ''} · ver todos ›` : 'Ver todos ›') : null),
       D.comunicados.length ? h('div', { class: 'ca-com' }, ...D.comunicados.slice(0, 3).map((c) => h('button', { type: 'button', class: 'ca-card' + (c.visto ? '' : ' nv'), onclick: () => abrirCom(c) }, icon('msg', 16), h('b', null, c.titulo), h('small', { class: 'ca-mut' }, dmy(c.criado_em))))) : h('div', { class: 'ca-card ca-mut ca-semcom' }, 'Nenhum comunicado do escritório.'),
-      h('div', { class: 'ca-lista' }, linha('mensagens', 'msg', 'Mensagens', D.mensagens, abrirMsg), linha('pedidos', 'enviar', 'Meus pedidos', pedNovos || pedAbertos, abrirPedidos), linha('notas', 'nfse', 'Notas fiscais', D.pedidosTodos.filter((x) => x.tipo === 'nota' && !x.visto).length, abrirNotas), linha('arquivo', 'arquivo', 'Arquivo permanente', naoVistos(D.arquivo), abrirArq), linha('parcelamentos', 'parcela', 'Parcelamentos', 0, abrirParc)));
-    const menu = h('div', { class: 'ca-pag' },
-      h('div', { class: 'ca-sec' }, 'Meu contador'),
-      h('div', { class: 'ca-lista' }, linha('m-pagar', 'pagar', 'A pagar', 0, abrirPagar), linha('m-agenda', 'pend', 'Agenda de vencimentos', 0, abrirAgenda), linha('m-enviar', 'enviar', 'A enviar', 0, abrirEnviar), linha('m-receb', 'caixa', 'Recebidos', 0, abrirReceb), linha('m-com', 'msg', 'Comunicados', comNovos, abrirComs), linha('m-msg', 'msg', 'Mensagens', 0, abrirMsg),
-        linha('m-pedidos', 'enviar', 'Meus pedidos', 0, abrirPedidos), linha('m-notas', 'nfse', 'Notas fiscais', 0, abrirNotas), linha('m-cert', 'cert', 'Certidões', 0, abrirCert), linha('m-certdig', 'lock', 'Certificado digital', 0, abrirCertDig), linha('m-hon', 'tag', 'Honorários', 0, abrirHon), linha('m-arq', 'arquivo', 'Arquivo permanente', 0, abrirArq), linha('m-parc', 'parcela', 'Parcelamentos', 0, abrirParc)),
-      h('div', { class: 'ca-sec' }, 'Meu usuário'),
+      null);
+    // aba Documentos: pagamentos e arquivos, no mesmo desenho dos serviços (ícone, título e subtítulo)
+    const n = (x) => x || 0;
+    const docs = h('div', { class: 'ca-pag' },
+      h('div', { class: 'ca-sec' }, 'Pagamentos'),
+      h('div', { class: 'ca-svs' }, servico('d-guias', 'pagar', 'Guias', aberto.length ? `${aberto.length} em aberto` : 'tudo em dia', abrirPagar, naoVistos(D.pagar.filter((g) => g.tipo === 'guia'))),
+        servico('d-hon', 'tag', 'Honorários', 'do escritório', abrirHon), servico('d-parc', 'parcela', 'Parcelamentos', D.parcelamentos.length ? `${D.parcelamentos.length} ativo${D.parcelamentos.length > 1 ? 's' : ''}` : 'nenhum', abrirParc),
+        servico('d-agenda', 'pend', 'Agenda', 'vencimentos', abrirAgenda, prox2)),
+      h('div', { class: 'ca-sec' }, 'Arquivos'),
+      h('div', { class: 'ca-svs' }, servico('d-notas', 'nfse', 'Notas fiscais', 'emitidas e pedidas', abrirNotas, n(D.notas.filter((x) => !x.visto).length)),
+        servico('d-cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert, n(D.certidoes.filter((x) => !x.visto).length)),
+        servico('d-holer', 'doc', 'Holerites e DP', 'folha e pedidos', abrirHolerites, naoVistos(D.holerites)),
+        servico('d-receb', 'caixa', 'Recebidos', 'declarações e recibos', abrirReceb, naoVistos(D.recebidos)),
+        servico('d-arq', 'arquivo', 'Arquivo', 'contrato, alvará…', abrirArq, naoVistos(D.arquivo)),
+        servico('d-certdig', 'lock', 'Certificado', 'certificado digital', abrirCertDig)));
+    // aba Escritório: conversa, pedidos, processos e a conta
+    const simples = /simples/i.test(D.empresa?.regime || emp?.regime || '');
+    const esc = h('div', { class: 'ca-pag' },
+      h('div', { class: 'ca-sec' }, 'Escritório'),
+      h('div', { class: 'ca-svs' }, servico('e-msg', 'msg', 'Mensagens', 'falar com o escritório', abrirMsg, D.mensagens),
+        servico('e-ped', 'enviar', 'Meus pedidos', pedAbertos ? `${pedAbertos} em andamento` : 'fazer um pedido', abrirPedidos, pedNovos),
+        servico('e-proc', 'tarefa', 'Processos', D.processos.length ? `${D.processos.filter((x) => x.status !== 'concluido').length} em andamento` : 'acompanhe aqui', abrirProcessos, naoVistos(D.processos)),
+        servico('e-com', 'sino', 'Comunicados', 'avisos do escritório', abrirComs, comNovos),
+        simples ? servico('e-simples', 'chart', 'Simulador', 'do Simples Nacional', abrirSimulador) : null,
+        servico('e-indique', 'users', 'Indique', 'o escritório', abrirIndique)),
+      h('div', { class: 'ca-sec' }, 'Minha conta'),
       h('div', { class: 'ca-lista' },
         h('div', { class: 'ca-li ca-eu' }, h('span', { class: 'ca-av' }, iniciais(nome)), h('span', null, h('b', null, nome || ''), h('small', { class: 'ca-mut' }, escritorio || ''))),
         linha('m-dados', 'users', 'Meus dados', 0, abrirDados),
-        instalar ? linha('instalar', 'celular', 'Instalar no celular', 0, instalar) : null,
+        marca?.boas_vindas ? linha('m-sobre', 'conf', 'Sobre o escritório', 0, abrirSobre) : null,
         notificacoes ? linha('notif', 'sino', 'Notificações', 0, notificacoes) : null,
+        instalar ? linha('instalar', 'celular', 'Instalar no celular', 0, instalar) : null,
         aoSair ? linha('sair', 'sair', 'Sair', 0, aoSair) : null));
     if (pc) { rc(corpoApp, inicioPc()); return; }
-    rc(corpoApp, aba === 'inicio' ? ini : menu);
-    topoRef?.classList.toggle('ini', aba === 'inicio');
-    rc(navInf, ...[['inicio', 'conf', 'Contador'], ['menu', 'grid', 'Menu']].map(([k, ic, t]) => h('button', { type: 'button', class: aba === k ? 'on' : '', id: 'ca-aba-' + k, onclick: () => { aba = k; desenha(); } }, icon(ic, 18), h('span', null, t))));
+    const pagina = { docs, contador: ini, esc }[aba];
+    if (dirAba) pagina.classList.add('ca-entra-' + dirAba);
+    rc(corpoApp, pagina);
+    topoRef?.classList.toggle('ini', aba === 'contador');
+    rc(navInf, ...ABAS.map(([k, ic, t]) => h('button', { type: 'button', class: aba === k ? 'on' : '', id: 'ca-aba-' + k, onclick: () => irAba(k) }, icon(ic, 18), h('span', null, t))));
+    dirAba = '';
   };
   desenha();
   const ABRIR = { certificado: abrirCertDig, pagar: abrirPagar, agenda: abrirAgenda, certidoes: abrirCert, pedidos: abrirPedidos, notas: abrirNotas, comunicados: abrirComs, mensagens: abrirMsg, recebidos: abrirReceb, enviar: abrirEnviar };
@@ -241,14 +332,25 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
         item('comunicados', 'msg', 'Comunicados', comNovos, abrirComs), item('mensagens', 'msg', 'Mensagens', D.mensagens, abrirMsg), item('pedidos', 'enviar', 'Meus pedidos', pedNovos, abrirPedidos), item('notas', 'nfse', 'Notas fiscais', 0, abrirNotas), item('certidoes', 'cert', 'Certidões', 0, abrirCert),
         item('honorarios', 'tag', 'Honorários', 0, abrirHon), item('arquivo', 'arquivo', 'Arquivo permanente', 0, abrirArq), item('parcelamentos', 'parcela', 'Parcelamentos', 0, abrirParc)),
       h('div', { class: 'ca-sfim' }, h('button', { type: 'button', class: 'ca-eu2', id: 'ca-pc-dados', onclick: abrirDados, title: 'Meus dados' }, h('span', { class: 'ca-av' }, iniciais(nome)), h('span', null, h('b', null, nome || ''), h('small', null, 'Meus dados'))),
-        aoSair ? h('button', { type: 'button', class: 'ca-sn', id: 'ca-sair', onclick: aoSair }, icon('sair', 18), h('span', null, 'Sair')) : null, h('div', { class: 'ca-by' }, 'by ', h('b', null, 'apuraweb'))));
+        aoSair ? h('button', { type: 'button', class: 'ca-sn', id: 'ca-sair', onclick: aoSair }, icon('sair', 18), h('span', null, 'Sair')) : null, h('div', { class: 'ca-by' }, 'by ', h('b', null, h('span', { class: 'ca-by-a' }, 'a'), 'puraweb'))));
     const topoPc = h('header', { class: 'ca-ptopo' }, h('h2', null, `Olá, ${String(nome || '').split(' ')[0]}`, preview ? null : bAtu()),
       emp ? h('button', { class: 'ca-emp', type: 'button', id: 'ca-emp', onclick: () => { if (empresas.length > 1 && aoTrocar) aoTrocar(); } }, h('span', null, h('b', null, nomeEmp(emp)), h('small', null, fmtCNPJ(emp.cnpj))), empresas.length > 1 ? h('span', { class: 'ca-troca' }, '⇅') : null) : null);
     const appPc = h('div', { class: 'ca-app ca-pc' }, side, h('main', { class: 'ca-main' }, topoPc, corpoApp));
     appPc.style.setProperty('--ca-topo', P.topo); appPc.style.setProperty('--ca-dest', P.destaque);
     return appPc;
   }
-  const app = h('div', { class: 'ca-app' + (preview ? ' preview' : '') }, topo, corpoApp, navInf, h('div', { class: 'ca-by' }, 'by ', h('b', null, 'apuraweb')));
+  // trocar de aba deslizando o dedo para o lado (fora das janelas abertas e dos campos)
+  let sx = null, sy = 0;
+  corpoApp.addEventListener('touchstart', (e) => { if (e.target.closest('.ca-folha, input, textarea, select, .ca-chips')) { sx = null; return; } sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  corpoApp.addEventListener('touchend', (e) => {
+    if (sx == null) return; const t = e.changedTouches[0]; const dx = t.clientX - sx; const dy = t.clientY - sy; sx = null;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6 || corpoApp.querySelector('.ca-folha')) return;
+    const i = ABAS.findIndex((a) => a[0] === aba); const j = i + (dx < 0 ? 1 : -1);
+    if (ABAS[j]) { try { navigator.vibrate?.(6); } catch { /* */ } irAba(ABAS[j][0]); }
+  }, { passive: true });
+  const app = h('div', { class: 'ca-app' + (preview ? ' preview' : '') }, topo, corpoApp, navInf, h('div', { class: 'ca-by' }, 'by ', h('b', null, h('span', { class: 'ca-by-a' }, 'a'), 'puraweb')));
+  // boas-vindas do escritório: aparece uma vez, no primeiro acesso deste aparelho
+  if (!preview && marca?.boas_vindas) { const k = 'apura.cli.bv.' + (escritorio || ''); try { if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); setTimeout(() => abrirSobre(), 600); } } catch { /* */ } }
   app.style.setProperty('--ca-topo', P.topo); app.style.setProperty('--ca-dest', P.destaque);
   return app;
 }
@@ -322,7 +424,7 @@ export function telaClienteApp({ root, S, acessos, sair }) {
     ultimo = Date.now();
     try { if (a.endereco) localStorage.setItem('apura.cli.end', a.endereco); } catch { /* */ }
     const chamar = S?.perfil?.chamar || a.nome;
-    rc(root, h('div', { class: 'ca-tela' + (mqPc.matches ? ' pc' : '') }, appCliente({ marca: { logo: a.logo, paleta: a.paleta, horario: a.horario }, escritorio: a.escritorio, empresas: a.empresas, empresaId: emp?.id, nome: chamar, dados, api, recarregar: desenha, aoSair: sair, instalar: instalado() ? null : instalar, notificacoes: () => tutorialInstalar({ root, P: pal(a.paleta), store: st, pedidoInstalar }), pc: mqPc.matches,
+    rc(root, h('div', { class: 'ca-tela' + (mqPc.matches ? ' pc' : '') }, appCliente({ marca: { logo: a.logo, paleta: a.paleta, horario: a.horario, boas_vindas: a.boas_vindas || '' }, escritorio: a.escritorio, empresas: a.empresas, empresaId: emp?.id, nome: chamar, dados, api, recarregar: desenha, aoSair: sair, instalar: instalado() ? null : instalar, notificacoes: () => tutorialInstalar({ root, P: pal(a.paleta), store: st, pedidoInstalar }), pc: mqPc.matches,
       aoTrocar: () => trocar(), abrirInicial: abrirLink })));
     abrirLink = null;
   };
@@ -355,7 +457,7 @@ function perguntarNomeCli({ root, S, acessos, depois }) {
   const bt = h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-nome-ok', onclick: ok }, 'Continuar');
   const tela = h('div', { class: 'ca-boas' }, h('div', { class: 'ca-boasc' },
     h('div', { class: 'ca-marca' }, a.logo ? h('img', { class: 'ca-logo', src: a.logo, alt: a.escritorio }) : h('span', { class: 'ca-mono' }, iniciais(a.escritorio)), h('b', null, a.escritorio)),
-    h('h2', null, 'Boas-vindas!'), h('p', { class: 'ca-mut' }, 'Como você quer ser chamado?'), inp, err, bt, h('div', { class: 'ca-by' }, 'by ', h('b', null, 'apuraweb'))));
+    h('h2', null, 'Boas-vindas!'), h('p', { class: 'ca-mut' }, 'Como você quer ser chamado?'), inp, err, bt, h('div', { class: 'ca-by' }, 'by ', h('b', null, h('span', { class: 'ca-by-a' }, 'a'), 'puraweb'))));
   tela.style.setProperty('--ca-topo', P.topo); tela.style.setProperty('--ca-dest', P.destaque);
   document.body.className = 'cliente';
   rc(root, tela); setTimeout(() => inp.focus(), 50);
@@ -413,7 +515,7 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
   const sem = precisaEscritorio(S, cabecalho, 'Marca do escritório'); if (sem) return sem;
   const atual = await S.store.clienteMarca(S.escritorio);
   const esc = (S.escritorios || []).find((x) => x.id === S.escritorio);
-  const st = { logo: atual.logo || '', paleta: atual.paleta || 'azul', nome: atual.nome || '', endereco: atual.endereco || '', pix: atual.pix || '' };
+  const st = { logo: atual.logo || '', paleta: atual.paleta || 'azul', nome: atual.nome || '', endereco: atual.endereco || '', pix: atual.pix || '', boas_vindas: atual.boas_vindas || '' };
   const hor = { ini: '08:00', fim: '18:00', dias: [1, 2, 3, 4, 5], ...(atual.horario || {}) };
   const horAntes = JSON.stringify(atual.horario || {});
   const prev = h('div', { class: 'cli-cel' });
@@ -436,7 +538,7 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
   } });
   let tNome = null; const nomeT = () => { clearTimeout(tNome); tNome = setTimeout(desenha, 250); };
   desenha();
-  const salvar = async (b) => { b.disabled = true; try { await S.store.salvarClienteMarca(S.escritorio, st.logo, st.paleta); if (S.store.cliMarcaNome && st.nome !== (atual.nome || '')) await S.store.cliMarcaNome(S.escritorio, st.nome); if (S.store.cliEndereco && st.endereco !== (atual.endereco || '')) { await S.store.cliEndereco(S.escritorio, st.endereco); atual.endereco = st.endereco; } if (S.store.cliMarcaHorario && JSON.stringify(hor) !== horAntes) await S.store.cliMarcaHorario(S.escritorio, hor); if (S.store.cliMarcaPix && st.pix !== (atual.pix || '')) { await S.store.cliMarcaPix(S.escritorio, st.pix); atual.pix = st.pix; } atual.nome = st.nome; toast('Marca salva. O app dos clientes já mostra a nova marca.'); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+  const salvar = async (b) => { b.disabled = true; try { await S.store.salvarClienteMarca(S.escritorio, st.logo, st.paleta); if (S.store.cliMarcaNome && st.nome !== (atual.nome || '')) await S.store.cliMarcaNome(S.escritorio, st.nome); if (S.store.cliEndereco && st.endereco !== (atual.endereco || '')) { await S.store.cliEndereco(S.escritorio, st.endereco); atual.endereco = st.endereco; } if (S.store.cliMarcaHorario && JSON.stringify(hor) !== horAntes) await S.store.cliMarcaHorario(S.escritorio, hor); if (S.store.cliMarcaPix && st.pix !== (atual.pix || '')) { await S.store.cliMarcaPix(S.escritorio, st.pix); atual.pix = st.pix; } if (S.store.salvarBoasVindas && st.boas_vindas !== (atual.boas_vindas || '')) { await S.store.salvarBoasVindas(S.escritorio, st.boas_vindas); atual.boas_vindas = st.boas_vindas; } atual.nome = st.nome; toast('Marca salva. O app dos clientes já mostra a nova marca.'); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
   const bSalvar = h('button', { class: 'btn primary', id: 'cli-marca-salvar', onclick: () => salvar(bSalvar) }, 'Salvar marca');
   return h('div', null,
     cabecalho('Marca do escritório', 'O que o cliente vê no topo do app. O desenho do app é o mesmo para todos.', [bSalvar]),
@@ -450,6 +552,8 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
           h('small', { class: 'muted' }, 'Mande este link aos clientes: o login já abre com a logo, as cores e o nome do escritório. Só letras minúsculas, números e hífen.')),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Pix do escritório'), h('input', { class: 'input', id: 'cli-pix', maxlength: 140, value: st.pix, placeholder: 'CNPJ, e-mail, telefone ou chave aleatória', oninput: (e) => { st.pix = e.target.value.trim(); } }),
           h('small', { class: 'muted' }, 'Aparece nos honorários do app: o cliente toca em “Copiar Pix” e paga pelo banco.')),
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Mensagem de boas-vindas'), h('textarea', { class: 'input', id: 'cli-boasvindas', rows: 4, maxlength: 1500, placeholder: 'Ex.: Seja bem-vindo! Aqui você recebe suas guias, pede notas e fala com a gente. Atendemos de segunda a sexta, das 8h às 18h.', oninput: (e) => { st.boas_vindas = e.target.value; } }, st.boas_vindas),
+          h('small', { class: 'muted' }, 'O cliente vê no primeiro acesso e depois em Escritório › Sobre o escritório.')),
         h('div', { class: 'card cli-card' }, h('h3', null, 'Horário de atendimento'),
           h('div', { class: 'cli-dias' }, ...['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d, k) => h('label', { class: 'cli-dia' }, h('input', { type: 'checkbox', checked: hor.dias.includes(k), onchange: (e) => { hor.dias = e.target.checked ? [...new Set([...hor.dias, k])].sort() : hor.dias.filter((x) => x !== k); } }), h('span', null, d)))),
           h('div', { class: 'cli-agadd' }, h('span', { class: 'small' }, 'das'), h('input', { class: 'input cli-ins', type: 'time', id: 'cli-h-ini', value: hor.ini, style: { width: '110px' }, oninput: (e) => { hor.ini = e.target.value; } }), h('span', { class: 'small' }, 'às'), h('input', { class: 'input cli-ins', type: 'time', id: 'cli-h-fim', value: hor.fim, style: { width: '110px' }, oninput: (e) => { hor.fim = e.target.value; } })),

@@ -11,19 +11,28 @@ if (typeof Element !== 'undefined') for (const m of ['replaceChildren', 'append'
 // celular: tabelas simples (cabeçalho de uma linha, sem colspan nem campos) ganham rótulos e viram cartões empilhados
 export function rotularTabelas(raiz = document) {
   for (const t of raiz.querySelectorAll('table.tbl, .tcard table, .nftab table, table.nftab')) {
-    if (t.dataset.rot === '0' || t.classList.contains('res') || t.closest('.printarea, .rpprev, .overlay')) continue;
+    if (t.dataset.rot === '0' || (t.classList.contains('res') && t.querySelector(':scope > tfoot')) || t.closest('.printarea, .rpprev, .overlay')) continue;
     const ths = [...t.querySelectorAll(':scope > thead > tr:first-child > th')];
     if (!ths.length || t.querySelector(':scope > thead > tr + tr, [colspan], input:not([type=checkbox]), select, textarea')) { t.dataset.rot = '0'; continue; }
-    const rot = ths.map((x) => x.innerText.trim());
+    const rot = ths.map((x) => (x.innerText || x.textContent || '').trim());
     for (const tr of t.querySelectorAll(':scope > tbody > tr')) { if (tr.firstElementChild?.hasAttribute('data-rot')) continue; [...tr.children].forEach((td, k) => td.setAttribute('data-rot', rot[k] || '')); }
     t.dataset.rot = '1'; t.classList.add('cartoes');
   }
 }
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
   let tm = null;
-  const ob = new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(() => { if (innerWidth <= 640) rotularTabelas(); }, 120); });
+  const ob = new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(() => { if (innerWidth <= 760) rotularTabelas(); }, 120); });
   const liga = () => ob.observe(document.body, { childList: true, subtree: true });
   if (document.body) liga(); else addEventListener('DOMContentLoaded', liga);
+}
+
+// toque com resposta: no Android o celular vibra de leve ao tocar num botão, aba ou cartão (iPhone não permite vibrar pelo navegador)
+if (typeof document !== 'undefined' && typeof navigator !== 'undefined' && navigator.vibrate && matchMedia?.('(hover: none)').matches) {
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    const alvo = e.target.closest?.('.btn, .ctabs button, .seg > button, .tabs > button, .clic, .di, .dcard, .ca-sv, .ca-li, .cli-esc, .mcard, a[id^="nav-"]');
+    if (alvo && !alvo.disabled) try { navigator.vibrate(alvo.matches('.btn.primary, .btn.forte') ? 14 : 8); } catch { /* */ }
+  }, { passive: true });
 }
 
 export function h(tag, attrs, ...kids) {
@@ -96,6 +105,8 @@ const I = {
   msg: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
   arquivo: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/>',
   parcela: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/>',
+  dinheiro: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
+  lixo: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
   sair: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   sino: '<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>',

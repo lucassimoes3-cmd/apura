@@ -6,16 +6,17 @@ export const DEPTOS = {
   fiscal: { nome: 'Fiscal', curto: 'Fiscal', sub: 'Fronteira, SPED, NFS-e e Auditoria' },
   compras: { nome: 'Controladoria', curto: 'Controladoria', sub: 'Compras, custos e resultado' },
   dp: { nome: 'Departamento Pessoal', curto: 'Dep. Pessoal', sub: 'Ponto, funcionários e integração com a folha' },
+  financeiro: { nome: 'Financeiro', curto: 'Financeiro', sub: 'Contas a pagar e receber, fluxo de caixa e bancos' },
   cliente: { nome: 'Área do Cliente', curto: 'Área do Cliente', sub: 'Guias, comunicados e acesso dos clientes' },
 };
 export const deptoValido = (k) => (k in DEPTOS ? k : 'fiscal');
 // empresa sem a informação vale para os dois departamentos
-export const empresaNoDepto = (e, k) => k === 'cliente' || !Array.isArray(e?.departamentos) || !e.departamentos.length || e.departamentos.includes(k);
+export const empresaNoDepto = (e, k) => k === 'cliente' || k === 'financeiro' || !Array.isArray(e?.departamentos) || !e.departamentos.length || e.departamentos.includes(k);
 // atividade sem departamento é do Fiscal (as que já existiam)
 export const atividadeNoDepto = (a, k) => (a?.alcance?.depto || 'fiscal') === k;
 
 export function aplicarTema(k) {
-  document.body.classList.remove('dep-fiscal', 'dep-dp', 'dep-compras', 'dep-cliente', 'dep-home');
+  document.body.classList.remove('dep-fiscal', 'dep-dp', 'dep-compras', 'dep-cliente', 'dep-financeiro', 'dep-home');
   document.body.classList.add(k ? 'dep-' + k : 'dep-home');
 }
 
@@ -32,6 +33,9 @@ const ILU = {
     <circle cx="36" cy="40" r="13" fill="var(--ilu-f)"/><path d="M14 92c0-15 10-24 22-24s22 9 22 24z" fill="var(--ilu-f)"/>
     <circle cx="114" cy="40" r="13" fill="var(--ilu-f)"/><path d="M92 92c0-15 10-24 22-24s22 9 22 24z" fill="var(--ilu-f)"/>
     <circle cx="75" cy="34" r="16" fill="#fff"/><path d="M45 100c0-19 13-31 30-31s30 12 30 31z" fill="#fff"/><path d="M68 70l7 9 7-9"/></g></svg>`,
+  financeiro: `<svg viewBox="0 0 130 110" class="ilu" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="10" y="30" width="80" height="54" rx="8" fill="#fff"/><path d="M10 46h80"/><rect x="20" y="60" width="22" height="10" rx="3" fill="var(--ilu-f)"/>
+    <circle cx="96" cy="64" r="24" fill="var(--ilu-f)"/><path d="M96 50v28M104 56c-2-3-5-4-8-4-4 0-7 2-7 5 0 7 15 4 15 11 0 3-3 5-8 5-3 0-6-1-8-4"/><path d="M30 18l10-10 10 10M40 8v18"/></g></svg>`,
   cliente: `<svg viewBox="0 0 130 110" class="ilu" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
     <rect x="40" y="6" width="50" height="98" rx="10" fill="#fff"/><path d="M58 94h14"/><rect x="48" y="18" width="34" height="12" rx="3" fill="var(--ilu-f)"/>
     <rect x="48" y="38" width="15" height="14" rx="3"/><rect x="67" y="38" width="15" height="14" rx="3"/><path d="M48 62h34M48 72h24"/>
