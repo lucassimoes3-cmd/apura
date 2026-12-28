@@ -33,7 +33,8 @@ export async function viewArquivoNotas({ S, cabecalho }) {
   let lista = [], forn = [], erro = '';
   let busca = '', mesEmissao = '', todosMeses = null; // todosMeses: resultado da busca em todos os meses
   async function carregar() {
-    try { [lista, forn] = await Promise.all([store.notasArquivo(idsAlvo(), { ini, fim }), store.fornecedoresArquivo(idsAlvo())]); erro = ''; } catch (e) { lista = []; forn = []; erro = e.message; }
+    // sugestão de fornecedor: os nomes do grupo inteiro (matriz e filiais), em qualquer estabelecimento
+    try { [lista, forn] = await Promise.all([store.notasArquivo(idsAlvo(), { ini, fim }), store.fornecedoresArquivo(grupo.map((x) => x.id))]); erro = ''; } catch (e) { lista = []; forn = []; erro = e.message; }
   }
   // ordem e filtros das colunas
   let ord = { col: 'entrada', dir: -1 }; const filtro = { fornecedor: '', quem: '', est: '' };
@@ -131,7 +132,7 @@ export async function viewArquivoNotas({ S, cabecalho }) {
     function mostraSug() {
       const q = sem(iForn.value); if (!q) { fecharSug(); return; }
       opc = forn.filter((f) => sem(f.nome).includes(q) && sem(f.nome) !== q).slice(0, 6); at = opc.length ? 0 : -1;
-      sug.replaceChildren(...opc.map((f, i) => h('div', { class: 'arqsugi' + (i === at ? ' on' : ''), onmousedown: (e) => { e.preventDefault(); escolhe(f); } }, h('span', null, f.nome), h('small', null, `${f.n} nota${f.n === 1 ? '' : 's'} já registrada${f.n === 1 ? '' : 's'}`))));
+      sug.replaceChildren(...opc.map((f, i) => h('div', { class: 'arqsugi' + (i === at ? ' on' : ''), onmousedown: (e) => { e.preventDefault(); escolhe(f); } }, h('span', null, f.nome), h('small', null, `${f.n} nota${f.n === 1 ? '' : 's'} já registrada${f.n === 1 ? '' : 's'}${grupo.length > 1 ? ' no grupo' : ''}`))));
     }
     const escolhe = (f) => { iForn.value = f.nome; fecharSug(); iEm.focus(); };
     iForn.addEventListener('input', mostraSug); iForn.addEventListener('blur', () => setTimeout(fecharSug, 120));

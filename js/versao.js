@@ -1,6 +1,7 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.28.2';
+export const VERSAO = '1.28.3';
 export const NOVIDADES = [
+  { versao: '1.28.3', data: '2026-12-28', itens: ['Controle de entradas: ao dar entrada numa filial, a sugestão de fornecedor usa os nomes do grupo inteiro (matriz e filiais)'] },
   { versao: '1.28.2', data: '2026-12-28', itens: [
     'Simples Nacional: novo módulo no Fiscal. Importe as notas do mês (NF-e, NFC-e e NFS-e) e veja faturamento, RBT12, faixa, alíquota efetiva, imposto por imposto e o DAS a recolher; compras aparecem só para informação; confira com o valor do PGDAS-D; o extrato do PGDAS-D é pedido uma vez para guardar os meses anteriores',
     'Ferramentas rápidas: Fronteira sem XML — uma ou mais notas preenchidas à mão, com o total da 1154 e da 1106',
