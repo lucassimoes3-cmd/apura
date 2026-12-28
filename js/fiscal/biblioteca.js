@@ -2,6 +2,8 @@
 // Nível: 'auto' (aplica sozinho), 'cond' (sugere e pergunta), 'bloq' (não mexe e explica).
 // Toda regra nova entra como sugestão; só vira automática depois de aprovada no Mestre (parametros.biblioteca_aprovadas).
 
+import { feriadosDoAno } from '../feriados.js';
+
 export const NIVEIS = { auto: 'Automático', cond: 'Condicional', bloq: 'Bloqueio' };
 export const TRIBUTOS = ['ICMS', 'ST', 'PIS/COFINS', 'IRPJ/CSLL', 'IPI', 'ISS', 'IBS/CBS', 'SPED'];
 
@@ -215,22 +217,30 @@ export const PRAZOS = [
   { id: 'das_mei', centralizada: true, nome: 'DAS-MEI', regimes: ['mei'], dia: 20, mesAdd: 1, ajuste: 'prorroga', base: 'LC 123/2006, art. 18-A', confirmado: true },
   { id: 'dasn_simei', centralizada: true, nome: 'DASN-SIMEI (anual)', regimes: ['mei'], anual: { mes: 5, dia: 31 }, base: 'Res. CGSN 140/2018, art. 109', confirmado: true },
   { id: 'das', centralizada: true, nome: 'DAS / PGDAS-D', regimes: ['simples'], dia: 20, mesAdd: 1, ajuste: 'prorroga', base: 'LC 123/2006; Res. CGSN 140/2018', confirmado: true },
-  { id: 'dctfweb', centralizada: true, nome: 'DCTFWeb', regimes: ['simples', 'presumido', 'real'], dia: 'ultimo_util', mesAdd: 1, base: 'IN RFB 2.248/2025', confirmado: true },
-  { id: 'reinf', centralizada: true, nome: 'EFD-Reinf', regimes: ['simples', 'presumido', 'real'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'IN RFB 2.043/2021', confirmado: true },
+  // semMov: tem o botão "Sem fato gerador" (o 1º mês entrega sem movimento; depois pode esconder até voltar a ter movimento)
+  // MEI só entrega a DCTFWeb se tiver empregado (IN RFB 2.237/2024, arts. 3º, IX, e 4º)
+  { id: 'dctfweb', centralizada: true, nome: 'DCTFWeb', regimes: ['simples', 'presumido', 'real', 'mei'], meiSoComEmpregado: true, semMov: true, dia: 'ultimo_util', mesAdd: 1, base: 'IN RFB 2.237/2024, art. 6º (redação da IN RFB 2.248/2025)', confirmado: true },
+  // EFD-Reinf: dia 15; se não for dia útil, ANTECIPA (IN RFB 2.043/2021, art. 6º, § 2º). Sem movimento: repete em janeiro de cada ano
+  { id: 'reinf', centralizada: true, nome: 'EFD-Reinf', regimes: ['simples', 'presumido', 'real'], semMov: true, repeteJaneiro: true, dia: 15, mesAdd: 1, ajuste: 'antecipa', base: 'IN RFB 2.043/2021, art. 6º, § 2º', confirmado: true },
   { id: 'pis_cofins', centralizada: true, nome: 'PIS/COFINS (DARF)', regimes: ['presumido', 'real'], dia: 25, mesAdd: 1, ajuste: 'antecipa', base: 'Lei 9.718/1998; Lei 11.933/2009', confirmado: true },
   { id: 'efd_contrib', centralizada: true, nome: 'EFD-Contribuições', regimes: ['presumido', 'real'], dia: 'util:10', mesAdd: 2, base: 'IN RFB 1.252/2012', confirmado: true },
   { id: 'irpj_csll', centralizada: true, nome: 'IRPJ/CSLL trimestral', regimes: ['presumido', 'real'], dia: 'ultimo_util', mesAdd: 1, trimestral: true, base: 'Lei 9.430/1996, art. 5º', confirmado: true },
-  { id: 'efd_icms', nome: 'EFD ICMS/IPI', mercadoria: true, regimes: ['presumido', 'real', 'simples_icms'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'Decreto PB 30.142/2008 (conferir prazo atual)', confirmado: false },
-  { id: 'icms_normal', nome: 'ICMS normal (1101)', mercadoria: true, regimes: ['presumido', 'real'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'RICMS/PB, art. 85 (conferir prazo atual)', confirmado: false, naoIndustria: true },
-  { id: 'icms_industria', nome: 'ICMS normal — indústria (1101)', regimes: ['presumido', 'real'], dia: 10, mesAdd: 2, ajuste: 'prorroga', base: 'RICMS/PB (estabelecimento industrial: 10º dia do 2º mês)', confirmado: false, soIndustria: true },
-  { id: 'icms_st', nome: 'ICMS-ST (1106) sem item específico', regimes: ['presumido', 'real', 'simples'], dia: 9, mesAdd: 1, ajuste: 'prorroga', base: 'RICMS/PB, art. 399 (conferir)', confirmado: false, soComercio: true },
-  { id: 'iss', nome: 'ISS (prestados e retidos)', regimes: ['presumido', 'real'], dia: 10, mesAdd: 1, ajuste: 'prorroga', base: 'Lei do município (João Pessoa: LC 53/2008)', confirmado: false, soServicos: true },
+  { id: 'efd_icms', nome: 'EFD ICMS/IPI', mercadoria: true, esfera: 'estadual', regimes: ['presumido', 'real'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'Decreto PB 30.478/2009 (conferir prazo atual)', confirmado: false },
+  // PB: optantes do Simples com inscrição estadual entregam a EFD até o dia 20 e a DeSTDA até o dia 28
+  { id: 'efd_icms_sn', nome: 'EFD ICMS/IPI', mercadoria: true, esfera: 'estadual', regimes: ['simples_icms'], dia: 20, mesAdd: 1, ajuste: 'prorroga', base: 'SEFAZ-PB: EFD dos optantes do Simples Nacional até o dia 20 (conferir)', confirmado: false },
+  { id: 'destda', nome: 'DeSTDA', mercadoria: true, esfera: 'estadual', regimes: ['simples_icms'], dia: 28, mesAdd: 1, ajuste: 'prorroga', base: 'Ajuste SINIEF 12/2015 (conferir)', confirmado: false },
+  { id: 'icms_normal', esfera: 'estadual', nome: 'ICMS normal (1101)', mercadoria: true, regimes: ['presumido', 'real'], dia: 15, mesAdd: 1, ajuste: 'prorroga', base: 'RICMS/PB, art. 85 (conferir prazo atual)', confirmado: false, naoIndustria: true },
+  { id: 'icms_industria', esfera: 'estadual', nome: 'ICMS normal — indústria (1101)', regimes: ['presumido', 'real'], dia: 10, mesAdd: 2, ajuste: 'prorroga', base: 'RICMS/PB (estabelecimento industrial: 10º dia do 2º mês)', confirmado: false, soIndustria: true },
+  { id: 'icms_st', esfera: 'estadual', nome: 'ICMS-ST (1106) sem item específico', regimes: ['presumido', 'real', 'simples'], dia: 9, mesAdd: 1, ajuste: 'prorroga', base: 'RICMS/PB, art. 399 (conferir)', confirmado: false, soComercio: true },
+  { id: 'iss', esfera: 'municipal', nome: 'ISS (prestados e retidos)', regimes: ['presumido', 'real'], dia: 10, mesAdd: 1, ajuste: 'prorroga', base: 'Lei do município (João Pessoa: LC 53/2008)', confirmado: false, soServicos: true },
   { id: 'defis', centralizada: true, nome: 'DEFIS (anual)', regimes: ['simples'], anual: { mes: 3, dia: 31 }, base: 'Res. CGSN 140/2018', confirmado: false },
   { id: 'ecd', centralizada: true, nome: 'ECD (anual)', regimes: ['presumido', 'real'], anual: { mes: 6, dia: 'ultimo_util' }, base: 'IN RFB 2.003/2021 (conferir)', confirmado: false },
   { id: 'ecf', centralizada: true, nome: 'ECF (anual)', regimes: ['presumido', 'real'], anual: { mes: 7, dia: 'ultimo_util' }, base: 'IN RFB 2.004/2021 (conferir)', confirmado: false },
 ];
 // filial: marcada no cadastro; sem marcação, pelo CNPJ (0001 = matriz)
 export const ehFilial = (emp) => (emp?.perfil_fiscal?.estab ? emp.perfil_fiscal.estab === 'filial' : !!emp?.cnpj && String(emp.cnpj).slice(8, 12) !== '0001');
+// agenda: regime "Outro" não recebe as obrigações de outro regime (só as atividades que você cadastrar)
+export const regimeAgenda = (emp) => (/\boutro\b/i.test(String(emp?.regime || '')) ? 'outro' : regimeDe(emp));
 export function regimeDe(emp) {
   const r = String(emp?.regime || '').toLowerCase();
   if (/\bmei\b|microempreendedor/.test(r)) return 'mei';
@@ -238,7 +248,16 @@ export function regimeDe(emp) {
   if (r.includes('real')) return 'real';
   return 'presumido';
 }
-const ehUtil = (d) => d.getDay() !== 0 && d.getDay() !== 6;
+// dia útil: sem sábado, domingo e feriado (nacional; estadual para ICMS/EFD; municipal para ISS)
+const cacheFer = new Map();
+function feriadosSet(ano, esfera, uf, cidade) {
+  const k = [ano, esfera, uf, cidade].join('|');
+  if (!cacheFer.has(k)) cacheFer.set(k, new Set(feriadosDoAno(ano, uf, cidade).filter((f) => f.tipo === 'nacional' || (f.tipo === 'estadual' && esfera !== 'federal') || (f.tipo === 'municipal' && esfera === 'municipal')).map((f) => f.data)));
+  return cacheFer.get(k);
+}
+let LOCAL = { esfera: 'federal', uf: '', cidade: '' };
+const isoL = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const ehUtil = (d) => d.getDay() !== 0 && d.getDay() !== 6 && !feriadosSet(d.getFullYear(), LOCAL.esfera, LOCAL.uf, LOCAL.cidade).has(isoL(d));
 function dataPrazo(p, ano, mes) { // mes 1..12 do vencimento
   const ultimo = new Date(ano, mes, 0);
   let d;
@@ -252,11 +271,15 @@ function dataPrazo(p, ano, mes) { // mes 1..12 do vencimento
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 // obrigações de uma empresa para a competência 'AAAA-MM' (vencimentos dentro dela ou referentes a ela)
 export function obrigacoesDe(emp, comp) {
-  const reg = regimeDe(emp); const tipos = emp?.tipos || []; const off = emp?.perfil_fiscal?.obrig_off || [];
+  const reg = regimeAgenda(emp); const tipos = emp?.tipos || []; const off = emp?.perfil_fiscal?.obrig_off || [];
+  const pf = emp?.perfil_fiscal || {}; const semMov = pf.sem_mov || {};
   const [a, m] = comp.split('-').map(Number);
   const out = [];
   for (const p of PRAZOS) {
     if (off.includes(p.id)) continue;
+    if (reg === 'mei' && p.meiSoComEmpregado && pf.mei_empregado !== 'sim') continue;
+    // escondida por estar sem movimento (a Reinf volta em janeiro: o "sem movimento" se repete todo ano)
+    if (semMov[p.id] && comp >= semMov[p.id] && !(p.repeteJaneiro && m === 1)) continue;
     if (p.centralizada && ehFilial(emp)) continue; // entregue pela matriz, em nome do grupo
     if (!p.regimes.includes(reg) && !(reg === 'simples' && p.regimes.includes('simples_icms') && tipos.some((t) => t !== 'servicos'))) continue;
     if (p.soIndustria && !tipos.includes('industria')) continue;
@@ -265,6 +288,7 @@ export function obrigacoesDe(emp, comp) {
     if (p.soServicos && !tipos.includes('servicos')) continue;
     if (p.mercadoria && tipos.length && tipos.every((t) => t === 'servicos')) continue; // só serviços: sem ICMS nem EFD ICMS/IPI
     if (p.id === 'iss' && emp?.perfil_fiscal?.sua) continue; // sociedade de advogados: ISS fixo por profissional, sem guia mensal
+    LOCAL = { esfera: p.esfera || 'federal', uf: emp?.uf || '', cidade: pf.cidade || '' };
     if (p.anual) { if (m !== p.anual.mes) continue; const d = dataPrazo({ dia: p.anual.dia }, a, m); out.push({ ...p, venc: iso(d), ref: String(a - 1) }); continue; }
     if (p.trimestral && ![3, 6, 9, 12].includes(m)) continue;
     const vm = m + p.mesAdd; const d = dataPrazo(p, a + Math.floor((vm - 1) / 12), ((vm - 1) % 12) + 1);

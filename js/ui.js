@@ -13,7 +13,7 @@ export function rotularTabelas(raiz = document) {
   for (const t of raiz.querySelectorAll('table.tbl, .tcard table, .nftab table, table.nftab')) {
     if (t.dataset.rot === '0' || (t.classList.contains('res') && t.querySelector(':scope > tfoot')) || t.closest('.printarea, .rpprev, .overlay')) continue;
     const ths = [...t.querySelectorAll(':scope > thead > tr:first-child > th')];
-    if (!ths.length || t.querySelector(':scope > thead > tr + tr, [colspan], input:not([type=checkbox]), select, textarea')) { t.dataset.rot = '0'; continue; }
+    if (!ths.length || t.querySelector(':scope > thead > tr + tr, [colspan]:not([data-vazio]), input:not([type=checkbox]), select, textarea')) { t.dataset.rot = '0'; continue; }
     const rot = ths.map((x) => (x.innerText || x.textContent || '').trim());
     for (const tr of t.querySelectorAll(':scope > tbody > tr')) { if (tr.firstElementChild?.hasAttribute('data-rot')) continue; [...tr.children].forEach((td, k) => td.setAttribute('data-rot', rot[k] || '')); }
     t.dataset.rot = '1'; t.classList.add('cartoes');

@@ -36,6 +36,8 @@ import { viewCliPedidos, viewCliClientes, viewCliEmpresa } from './views/cliente
 import { obrigacoesDe, REGRAS, ehFilial, regimeDe } from './fiscal/biblioteca.js';
 import { feriadosDoAno, temMunicipais } from './feriados.js';
 import { viewAvulsos, viewFerramenta, viewConsertar } from './views/avulsos.js';
+import { viewFronteiraAvulsa } from './views/fronteiraAvulsa.js';
+import { viewSimplesNacional } from './views/simplesNacional.js';
 import { viewCaptura, cartaoCapturaEmpresa } from './views/captura.js';
 import { agruparPrecos } from './fiscal/compras.js';
 import { cardCruzamentos, pacoteFechamento } from './views/integracao.js';
@@ -524,10 +526,11 @@ const modulosDe = (e) => {
   if (!serv) m.push('fronteira', 'sped');
   if (reg !== 'simples') m.push('contrib');
   m.push('nfse');
+  if (reg === 'simples') m.push('simples');
   return m;
 };
-const SIGLA_MOD = { fronteira: 'Fronteira', sped: 'EFD', contrib: 'Contrib.', nfse: 'NFS-e', ponto: 'Ponto', atividades: 'Ativ.' };
-const NOME_MOD = { fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e', ponto: 'Auditoria de ponto' };
+const SIGLA_MOD = { simples: 'Simples', fronteira: 'Fronteira', sped: 'EFD', contrib: 'Contrib.', nfse: 'NFS-e', ponto: 'Ponto', atividades: 'Ativ.' };
+const NOME_MOD = { simples: 'Simples Nacional', fronteira: 'Fronteira', sped: 'SPED Fiscal', contrib: 'SPED Contribuições', nfse: 'NFS-e', ponto: 'Auditoria de ponto' };
 const nomeDepto = (fiscal, compras, dp) => (S.depto === 'dp' ? dp : S.depto === 'compras' ? compras : fiscal);
 const ehMatriz = (e) => !ehFilial(e);
 const nomeCurto = (e) => (e ? `${e.razao}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}` : 'Escritório (sem empresa)');
@@ -653,8 +656,8 @@ function itensDeObrigacoes(emps, comps, atividades) {
     for (const comp of [compSoma(S.comp, -1), S.comp]) for (const o of obrigacoesDe(e, comp)) {
       if (o.venc < desde) continue; // só a partir desta versão (e do cadastro da empresa): não cria atrasos antigos
       const n = normT(o.nome.split(' (')[0]); if (minhas.some((t) => t.includes(n) || n.includes(t))) continue;
-      const f = feitas[o.id + '|' + o.ref];
-      out.push({ tipo: 'obrigacao', id: `o|${e.id}|${o.id}|${o.ref}`, ob: o, a: { titulo: o.nome }, emp: e, comp: o.ref.length === 4 ? comp : o.ref, venc: o.venc, titulo: o.nome, sub2: o.confirmado ? 'prazo legal' : 'prazo a confirmar', feita: f || null, acao: 'obrigacao' });
+      const f = feitas[o.id + '|' + o.ref]; const semFato = f?.status === 'sem_fato';
+      out.push({ tipo: 'obrigacao', id: `o|${e.id}|${o.id}|${o.ref}`, ob: o, a: { titulo: o.nome }, emp: e, comp: o.ref.length === 4 ? comp : o.ref, venc: o.venc, titulo: o.nome, sub2: semFato ? 'Sem fato gerador · entregar sem movimento' : o.confirmado ? 'prazo legal' : 'prazo a confirmar', feita: semFato ? null : f || null, semFato, acao: 'obrigacao' });
     }
   }
   return out;
@@ -694,10 +697,10 @@ function situacaoEmpresa(emp, D) {
 const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_clientes: { ic: 'users', nome: 'Clientes', cli: true }, cli_empresa: { ic: 'conf', nome: 'Cliente', cli: true, sub: 'cli_clientes' }, cli_guias: { ic: 'pagar', nome: 'Guias', cli: true }, cli_pedidos: { ic: 'nfse', nome: 'Pedidos dos clientes', cli: true }, cli_honor: { ic: 'tag', nome: 'Honorários', cli: true }, cli_cert: { ic: 'cert', nome: 'Certidões', cli: true }, cli_comun: { ic: 'msg', nome: 'Comunicados', cli: true }, cli_holer: { ic: 'doc', nome: 'Holerites', cli: true }, cli_proc: { ic: 'tarefa', nome: 'Processos', cli: true },
   cli_solic: { ic: 'enviar', nome: 'Solicitações', cli: true }, cli_receb: { ic: 'caixa', nome: 'Recebidos', cli: true }, cli_arq: { ic: 'arquivo', nome: 'Arquivo permanente', cli: true }, cli_parc: { ic: 'parcela', nome: 'Parcelamentos', cli: true }, cli_msgs: { ic: 'msg', nome: 'Mensagens', cli: true }, cli_acessos: { ic: 'users', nome: 'Acessos dos clientes', cli: true }, cli_marca: { ic: 'conf', nome: 'Marca do escritório', cli: true },
   painel: { ic: 'grid', nome: 'Visão geral', curto: 'Início' }, empresas: { ic: 'conf', nome: 'Empresas' }, agenda: { ic: 'pend', nome: 'Agenda' }, captura: { ic: 'baixar', nome: 'Captura de notas', curto: 'Captura', fiscal: true }, atividades: { ic: 'tarefa', nome: 'Atividades', sub: 'agenda' }, calendario: { ic: 'pend', nome: 'Calendário', sub: 'agenda' }, pendencias: { ic: 'alerta', nome: 'Pendências', sub: 'agenda' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações', oculto: true },
-  av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
+  av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_fronteira: { ic: 'front', nome: 'Fronteira sem XML', curto: 'Fronteira', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
   resumo: { ic: 'grid', nome: 'Resumo' }, agendaEmp: { ic: 'pend', nome: 'Calendário' }, config: { ic: 'conf', nome: 'Perfil da empresa' }, regime: { ic: 'termo', nome: 'Regime especial' }, historico: { ic: 'hist', nome: 'Histórico' },
-  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal', curto: 'SPED' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS', curto: 'ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', curto: 'PIS/COFINS', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto', curto: 'Ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração com a folha', curto: 'Folha' }, horas: { ic: 'clock', nome: 'Horas e banco', curto: 'Horas' },
+  fronteira: { ic: 'front', nome: 'Fronteira' }, sped: { ic: 'sped', nome: 'SPED Fiscal', curto: 'SPED' }, contrib: { ic: 'contrib', nome: 'SPED Contribuições' }, icms: { ic: 'doc', nome: 'Guias do ICMS', curto: 'ICMS' }, piscofins: { ic: 'chart', nome: 'Apuração', curto: 'PIS/COFINS', titulo: 'PIS e COFINS · Apuração' }, nfse: { ic: 'nfse', nome: 'NFS-e' }, simples: { ic: 'chart', nome: 'Simples Nacional', curto: 'Simples' }, auditoria: { ic: 'audit', nome: 'Auditoria' }, ponto: { ic: 'clock', nome: 'Auditoria de ponto', curto: 'Ponto' }, funcionarios: { ic: 'users', nome: 'Funcionários' }, convencoes: { ic: 'termo', nome: 'Convenção coletiva' }, folha: { ic: 'link', nome: 'Integração com a folha', curto: 'Folha' }, horas: { ic: 'clock', nome: 'Horas e banco', curto: 'Horas' },
   fin_painel: { ic: 'grid', nome: 'Visão geral', curto: 'Geral' }, fin_pagar: { ic: 'pagar', nome: 'Contas a pagar', curto: 'Pagar' }, fin_receber: { ic: 'caixa', nome: 'Contas a receber', curto: 'Receber' }, fin_cal: { ic: 'pend', nome: 'Calendário financeiro', curto: 'Agenda' }, fin_fluxo: { ic: 'chart', nome: 'Fluxo de caixa', curto: 'Fluxo' },
   fin_bancos: { ic: 'dinheiro', nome: 'Bancos e cartões' }, fin_concil: { ic: 'conf', nome: 'Conciliação bancária' }, fin_relat: { ic: 'doc', nome: 'Relatórios e DRE' }, fin_cad: { ic: 'termo', nome: 'Cadastros' }, escala: { ic: 'pend', nome: 'Escala de trabalho', curto: 'Escala' },
   cadastro: { ic: 'conf', nome: 'Cadastro' }, simulador: { ic: 'cart', nome: 'Simulador de compra', curto: 'Simulador' }, precos: { ic: 'chart', nome: 'Histórico de preços', curto: 'Preços' }, precovenda: { ic: 'tag', nome: 'Preço de venda' }, arquivo: { ic: 'doc', nome: 'Controle de entradas', curto: 'Entradas' },
@@ -746,7 +749,8 @@ function navModulos(item) {
     } }, icon(ic), h('span', { class: 'txt' }, nome), h('span', { class: 'seta txt' }, icon('chev', 12)));
     out.push(grp, caixa);
   }
-  return [...out, item('nfse', VIEWS.nfse, S.view === 'nfse', () => (bloqueado('nfse') ? avisoBloqueio() : irPara('nfse')), { lock: bloqueado('nfse') })];
+  const sn = regimeDe(S.empresa) === 'simples' ? [item('simples', VIEWS.simples, S.view === 'simples', () => irPara('simples'))] : [];
+  return [...out, item('nfse', VIEWS.nfse, S.view === 'nfse', () => (bloqueado('nfse') ? avisoBloqueio() : irPara('nfse')), { lock: bloqueado('nfse') }), ...sn];
 }
 function casca(modo) {
   // menus soltos na página (departamento, usuário, escritório) não sobrevivem à troca de tela
@@ -766,7 +770,7 @@ function casca(modo) {
     navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, navAtivoEsc() === k, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k)))),
       ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Utilizar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastro da empresa')),
         h('nav', { class: 'nav rapidas' }, ...(S.depto === 'fiscal'
-          ? [...grupoNav('rdecl', 'decl', 'Declarações', ['av_sped', 'av_contrib', 'av_auditoria'], item), ...grupoNav('rnfse', 'nfse', 'NFS-e', ['av_nfse'], item)]
+          ? [...grupoNav('rdecl', 'decl', 'Declarações', ['av_sped', 'av_contrib', 'av_auditoria'], item), ...grupoNav('ricms', 'front', 'ICMS', ['av_fronteira'], item), ...grupoNav('rnfse', 'nfse', 'NFS-e', ['av_nfse'], item)]
           : rap.map(([k, d]) => item(k, d, S.viewEsc === k, () => irEsc(k)))),
           (() => { const a = item('avulsos', { ic: 'raio', nome: 'Feitos sem cadastro' }, S.viewEsc === 'avulsos', () => irEsc('avulsos')); a.classList.add('feitos'); return a; })())] : [])];
   } else {
@@ -806,6 +810,7 @@ function casca(modo) {
       abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' }, ...ks.map((k) => abaG(k, ne[k].ic, ne[k].curto || ne[k].nome, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k), navAtivoEsc() === k)), abaMais());
     } else {
       const TAB_EMP = { financeiro: ['fin_painel', 'fin_pagar', 'fin_receber', 'fin_fluxo'], fiscal: ['resumo', 'sped', 'icms', 'piscofins'], dp: ['resumo', 'funcionarios', 'ponto', 'escala'], compras: ['resumo', 'simulador', 'precos', 'arquivo'] };
+      if (S.depto === 'fiscal' && regimeDe(S.empresa) === 'simples') TAB_EMP.fiscal = ['resumo', 'simples', 'sped', 'nfse'];
       const ks = (TAB_EMP[S.depto] || ['resumo']).filter((k) => VIEWS[k]);
       abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' }, ...ks.map((k) => abaG(k, VIEWS[k].ic, VIEWS[k].curto || VIEWS[k].nome, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), navAtivoEmp() === k)), abaMais());
     }
@@ -960,7 +965,7 @@ async function desenhaEsc() {
     badge('agenda', urg + atrAtv, urg ? 'amber' : 'red');
     const v = { painel: viewPainel, empresas: viewEmpresas, atividades: viewAtividades, calendario: viewCalendario, pendencias: viewPendEsc, preench: () => viewPreenchimento({ S, cabecalho }), biblioteca: () => viewBiblioteca({ S, cabecalho }),
       av_sped: () => viewConsertar({ S, cabecalho, tipo: 'fiscal', avulso: true, voltar: () => irEsc('avulsos') }), av_contrib: () => viewConsertar({ S, cabecalho, tipo: 'contrib', avulso: true, voltar: () => irEsc('avulsos') }),
-      av_nfse: () => viewFerramenta({ S, cabecalho, ferramenta: 'nfse', irEsc }), av_auditoria: () => viewFerramenta({ S, cabecalho, ferramenta: 'auditoria', irEsc }), av_simulador: () => viewFerramenta({ S, cabecalho, ferramenta: 'simulador', irEsc }),
+      av_nfse: () => viewFerramenta({ S, cabecalho, ferramenta: 'nfse', irEsc }), av_fronteira: () => viewFronteiraAvulsa({ S, cabecalho, voltar: () => irEsc('avulsos') }), av_auditoria: () => viewFerramenta({ S, cabecalho, ferramenta: 'auditoria', irEsc }), av_simulador: () => viewFerramenta({ S, cabecalho, ferramenta: 'simulador', irEsc }),
       avulsos: () => viewAvulsos({ S, cabecalho, irEsc }), captura: () => viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp: () => seletorComp(desenhaEsc) }) }[S.viewEsc];
     let el = await v(D);
     if (NAV_ESC[S.viewEsc]?.sub === 'agenda') el = h('div', null, abas([['pendencias', 'Pendências'], ['calendario', 'Calendário'], ['atividades', 'Atividades']], S.viewEsc, (k) => irEsc(k)), el);
@@ -1046,7 +1051,7 @@ function comentarConclusao(it, status) {
     const rapidas = [...new Set([...meus, ...COMENT_PADRAO])].slice(0, 6);
     const msg = h('div', { class: 'msg err slim hide' });
     const txt = h('textarea', { class: 'input', rows: 2, maxlength: 300, placeholder: status === 'feita' ? 'O que foi feito' : 'Por que não se aplica', oninput: () => atual() });
-    const atual = () => { const v = txt.value.trim(); document.querySelectorAll('.modal.cmt .acts .btn:not(:first-child)').forEach((b) => { b.disabled = !v; }); if (v) msg.classList.add('hide'); };
+    const atual = () => { const v = txt.value.trim(); document.querySelectorAll('.modal.cmt .acts .btn:not(:first-child)').forEach((b) => { if (b.textContent !== 'Sem fato gerador') b.disabled = !v; }); if (v) msg.classList.add('hide'); };
     const vai = (st) => {
       const v = txt.value.trim();
       if (!v) { msg.className = 'msg err slim'; msg.textContent = 'Escreva um comentário para concluir.'; txt.focus(); return; }
@@ -1059,7 +1064,9 @@ function comentarConclusao(it, status) {
       h('label', { class: 'lbl' }, 'Comentário'),
       h('div', { class: 'chips', style: { margin: '4px 0 8px' } }, ...rapidas.map((t) => h('button', { type: 'button', class: 'chip', onclick: () => { txt.value = t; atual(); txt.focus(); } }, t))),
       txt, msg],
-    status === 'feita' ? [['Não se aplica', () => vai('nao_se_aplica'), 'ghost'], ['Concluir', () => vai('feita'), 'primary']] : [['Confirmar', () => vai('nao_se_aplica'), 'primary']]);
+    status === 'feita' ? [['Não se aplica', () => vai('nao_se_aplica'), 'ghost'],
+      ...(it.ob?.semMov && !it.semFato ? [['Sem fato gerador', () => { fechar(); fim({ status: 'sem_fato', comentario: 'Sem fato gerador' }); }, 'ghost']] : []),
+      ['Concluir', () => vai('feita'), 'primary']] : [['Confirmar', () => vai('nao_se_aplica'), 'primary']]);
     const ov = [...document.querySelectorAll('.overlay')].pop(); ov?.querySelector('.modal')?.classList.add('cmt');
     atual(); setTimeout(() => txt.focus(), 50);
     txt.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) vai(status); });
@@ -1079,11 +1086,24 @@ async function concluirItem(it, status = 'feita') {
     } else if (it.tipo === 'obrigacao') {
       const ff = { ...(it.emp.perfil_fiscal?.obrig_feitas || {}) }; const ch = it.ob.id + '|' + it.ob.ref;
       if (it.feita) delete ff[ch];
-      else { const r = await comentarConclusao(it, status); if (!r) return; ff[ch] = { status: r.status, comentario: r.comentario, feito_nome: S.perfil?.nome || '', em: new Date().toISOString() };
-        await S.store.registrar(it.emp.id, 'geral', 'Obrigação concluída', { texto: `${it.titulo} · ${compLabel(it.comp)} · ${r.comentario}` }); }
-      const pf = { ...(it.emp.perfil_fiscal || {}), obrig_feitas: ff }; await S.store.salvarEmpresa({ id: it.emp.id, perfil_fiscal: pf }); it.emp.perfil_fiscal = pf;
+      else {
+        const r = await comentarConclusao(it, status); if (!r) return;
+        const quem = { feito_nome: S.perfil?.nome || '', em: new Date().toISOString() };
+        if (r.status === 'sem_fato') {
+          // 1º mês sem fato gerador: entrega "sem movimento"; 2º mês seguido: pode esconder até voltar a ter movimento
+          const ant = ff[it.ob.id + '|' + compSoma(it.ob.ref, -1)];
+          if (ant?.semFato || ant?.status === 'sem_fato') {
+            const esconde = await confirmar({ titulo: 'Esconder até ter movimento?', texto: `${it.titulo} ficou sem fato gerador no mês anterior também. A entrega “sem movimento” do primeiro mês já vale para os seguintes${it.ob.repeteJaneiro ? ' (a EFD-Reinf volta todo janeiro para repetir o “sem movimento”)' : ''}. Quer esconder do calendário até você reativar no cadastro da empresa?`, ok: 'Esconder' });
+            ff[ch] = { status: 'nao_se_aplica', comentario: esconde ? 'Sem fato gerador · dispensada até ter movimento' : 'Sem fato gerador', semFato: true, ...quem };
+            if (esconde) it.esconder = true;
+          } else ff[ch] = { status: 'sem_fato', comentario: 'Sem fato gerador · entregar sem movimento', semFato: true, ...quem };
+        } else ff[ch] = { status: r.status, comentario: r.comentario, ...(it.semFato ? { semFato: true } : {}), ...quem };
+        await S.store.registrar(it.emp.id, 'geral', r.status === 'sem_fato' ? 'Obrigação sem fato gerador' : 'Obrigação concluída', { texto: `${it.titulo} · ${compLabel(it.comp)} · ${ff[ch].comentario}` });
+      }
+      const pf = { ...(it.emp.perfil_fiscal || {}), obrig_feitas: ff };
+      if (it.esconder) pf.sem_mov = { ...(pf.sem_mov || {}), [it.ob.id]: compSoma(it.ob.ref, 1) }; await S.store.salvarEmpresa({ id: it.emp.id, perfil_fiscal: pf }); it.emp.perfil_fiscal = pf;
       const ref = S.todasEmpresas.find((x) => x.id === it.emp.id); if (ref) ref.perfil_fiscal = pf;
-      toast(it.feita ? 'Obrigação reaberta.' : 'Obrigação concluída.');
+      toast(it.feita ? 'Obrigação reaberta.' : ff[ch]?.status === 'sem_fato' ? 'Marcada: sem fato gerador. Falta entregar a declaração “sem movimento”.' : it.esconder ? 'Escondida até ter movimento. Para reativar: cadastro da empresa.' : 'Obrigação concluída.');
     } else if (it.acao === 'pagar') {
       if (it.g.modulo === 'fronteira') await S.store.salvarGuia({ id: it.g.id, dados: { ...(it.g.dados || {}), pago: true } });
       else await S.store.salvarGuia({ id: it.g.id, status: 'concluida' });
@@ -1608,14 +1628,14 @@ async function desenhaView() {
   try {
     const D = await carregarDados(); S.D = D;
     const urg = D.pend.filter((it) => it.emp?.id === S.empresa.id && it.u.cor === 'red').length; badge('resumo', urg, 'red');
-    const v = { ...viewsFin({ S, cabecalho, irPara }), horas: () => viewHoras({ S, cabecalho }), escala: () => viewEscala({ S, cabecalho }), agendaEmp: () => viewCalendario(D, S.empresa.id), folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), arquivo: () => viewArquivoNotas({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'financeiro' ? viewsFin({ S, cabecalho, irPara }).fin_painel() : S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
+    const v = { ...viewsFin({ S, cabecalho, irPara }), horas: () => viewHoras({ S, cabecalho }), escala: () => viewEscala({ S, cabecalho }), agendaEmp: () => viewCalendario(D, S.empresa.id), folha: () => viewIntegracaoFolha({ S, cabecalho }), convencoes: () => viewConvencoes({ S, cabecalho }), arquivo: () => viewArquivoNotas({ S, cabecalho }), simples: () => viewSimplesNacional({ S, cabecalho }), ponto: viewPonto, funcionarios: () => viewFuncionarios({ S, cabecalho: (t, sb, ac = []) => cabecalho(t, sb, [h('button', { class: 'btn ghost sm', id: 'fu-modelo', title: 'Planilha modelo para importar', onclick: baixarModeloFuncionarios }, 'Modelo da planilha'), ...ac]) }), simulador: () => viewSimulador({ S, cabecalho }), precos: () => viewPrecos({ S, cabecalho }), precovenda: () => viewPrecoVenda({ S, cabecalho }), resumo: () => (S.depto === 'financeiro' ? viewsFin({ S, cabecalho, irPara }).fin_painel() : S.depto === 'dp' ? viewResumoDp() : S.depto === 'compras' ? viewResumoCompras({ S, cabecalho, irPara }) : viewResumo(D)), fronteira: viewFronteira, sped: viewSped, contrib: viewContrib, piscofins: () => viewPisCofins({ S, cabecalho }), icms: () => viewGuiasIcms({ S, cabecalho, abrirEmpresa }), auditoria: viewAuditoria, nfse: viewNfse, historico: viewHistorico, config: viewConfig, regime: () => viewRegime({ S, abrir: (id2, vw) => abrirEmpresa(id2, vw) }) }[S.view];
     let el = VIEWS[S.view]?.construcao ? telaConstrucao(S.view) : await v();
     if (CAD.includes(S.view)) el = h('div', null, abas([['config', 'Perfil da empresa'], ...(S.depto === 'fiscal' ? [['regime', 'Regime especial']] : []), ['historico', 'Histórico']], S.view, (k) => irPara(k)), el);
     const avn = avisoNivel(S.empresa.meuEscritorio); if (avn) el = h('div', null, avn, el);
     mostrar(c, chave, el);
     document.getElementById('topcomp')?.remove();
     // seletor de competência sempre no mesmo lugar: no topo da tela, à direita do título (um só por tela)
-    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'ponto', 'horas', 'historico', 'regime', 'config', 'arquivo'].includes(S.view) && !c.querySelector('.phead .compwrap')) {
+    if (['fronteira', 'sped', 'contrib', 'piscofins', 'icms', 'auditoria', 'nfse', 'simples', 'ponto', 'horas', 'historico', 'regime', 'config', 'arquivo'].includes(S.view) && !c.querySelector('.phead .compwrap')) {
       const sc = seletorComp(desenhaView); sc.id = 'topcomp'; const pacts = c.querySelector('.phead .pacts');
       if (pacts) pacts.prepend(sc); else document.querySelector('#app .topbar .srch')?.before(sc);
     }

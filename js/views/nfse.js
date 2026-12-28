@@ -20,7 +20,7 @@ function servCurto(x) {
 
 const ESTADOS = {};
 
-function linhasPdf(paginas) {
+export function linhasPdf(paginas) {
   const out = [];
   for (const its of paginas) {
     const rows = [];

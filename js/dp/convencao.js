@@ -107,3 +107,32 @@ export function situacaoVigencia(c, hoje = new Date().toISOString().slice(0, 10)
   if (dias <= 60) return { status: 'vence', dias, texto: `Vence em ${dias} dia(s)` };
   return { status: 'ok', dias, texto: 'Vigente' };
 }
+
+// ------------------------------------------------------------ 1.28.2 — pisos salariais
+const semAc = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Procura as cláusulas de piso (piso salarial, salário normativo, salário de ingresso) e devolve [{ cargo, valor }] para conferir. */
+export function pisosDaConvencao(clausulas = []) {
+  const out = [];
+  for (const c of clausulas) {
+    if (!/piso|salario normativo|salario profissional|salario de ingresso|salario minimo profissional/.test(semAc(c.titulo + ' ' + String(c.texto || '').slice(0, 200)))) continue;
+    const t = String(c.texto || '').replace(/\s+/g, ' ');
+    for (const m of t.matchAll(/R\$\s*([\d.]+,\d{2})/g)) {
+      const seg = t.slice(Math.max(0, m.index - 90), m.index).replace(/[\s:–—=-]+$/, '');
+      let cargo = seg.split(/;|\.\s|\b[a-z]\)\s|\b\d+\)\s|\bserão\b|\bseguintes\b/i).pop().trim();
+      cargo = cargo.replace(/^(e|para|aos?|às?|as|os|o|de|dos|das)\s+/i, '').replace(/\s*(fica|ficam|sera|serão|será|é de|de)$/i, '').trim().slice(0, 60);
+      if (/^(o piso|piso|a partir|salario|salário)/i.test(cargo)) cargo = '';
+      const valor = Number(m[1].replace(/\./g, '').replace(',', '.'));
+      if (valor >= 500 && valor <= 30000) out.push({ cargo, valor, clausula: c.numero || '' });
+    }
+  }
+  const vistos = new Set(); return out.filter((p) => { const k = semAc(p.cargo) + '|' + p.valor; if (vistos.has(k)) return false; vistos.add(k); return true; });
+}
+/** Piso que vale para o cargo: o de cargo parecido; senão, o geral (sem cargo, "demais", "geral"); senão, o menor. */
+export function pisoParaCargo(pisos = [], cargo = '') {
+  const v = pisos.filter((p) => Number(p.valor) > 0); if (!v.length) return null;
+  const c = semAc(cargo).replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length > 3);
+  const casa = v.find((p) => { const pc = semAc(p.cargo); return pc && c.length && c.some((w) => pc.includes(w)); });
+  if (casa) return casa;
+  const geral = v.find((p) => !String(p.cargo || '').trim() || /geral|demais|todos|empregados|comerciarios/.test(semAc(p.cargo)));
+  return geral || [...v].sort((a, b) => a.valor - b.valor)[0];
+}

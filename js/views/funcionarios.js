@@ -2,6 +2,7 @@
 import { h, icon, toast, fmtMoeda, fmtCNPJ, confirmar } from '../ui.js';
 import { abrirModal, imprimir } from './fronteira.js';
 import { periodosFerias, situacaoFerias, STATUS_FERIAS } from '../dp/ferias.js';
+import { situacaoVigencia, pisoParaCargo } from '../dp/convencao.js';
 import { calcularRescisao, TIPOS } from '../dp/rescisao.js';
 import { dataBr, hojeIso, addDias, diasEntre } from '../dp/datas.js';
 import { lerPlanilha, dataPlanilha, numPlanilha } from '../dp/planilha.js';
@@ -20,9 +21,11 @@ export async function viewFuncionarios({ S, cabecalho }) {
   const store = S.store; const emp = S.empresa; const quem = S.perfil?.nome || 'Usuário';
   const F = ESTADO[emp.id] || (ESTADO[emp.id] = { aba: 'ativos', busca: '' });
   const raiz = h('div', { class: 'vin' });
-  let lista = []; let erroTabela = '';
+  let lista = []; let erroTabela = ''; let pisos = []; let convPiso = null;
   async function carregar() {
     try { lista = await store.funcionarios(emp.id); erroTabela = ''; } catch (e) { lista = []; erroTabela = e.message; }
+    // piso da convenção vigente (a mais recente com pisos informados)
+    try { const cs = (await store.convencoes(emp.id)).filter((c) => (c.resumo?.pisos || []).length && ['ok', 'vence'].includes(situacaoVigencia(c).status)); convPiso = cs[0] || null; pisos = convPiso?.resumo?.pisos || []; } catch { pisos = []; convPiso = null; }
   }
   const hoje = hojeIso();
 
@@ -32,6 +35,8 @@ export async function viewFuncionarios({ S, cabecalho }) {
     const sit = new Map(ativos.map((f) => [f.id, situacaoFerias(f, hoje)]));
     const conta = (st) => ativos.filter((f) => sit.get(f.id).status === st).length;
     const pendRes = dem.filter((f) => f.rescisao?.resultado && !f.rescisao?.paga);
+    const abaixo = new Map(); for (const f of ativos) { if (f.salarioRestrito || !Number(f.salario)) continue; const p = pisoParaCargo(pisos, f.cargo); if (p && Number(f.salario) < p.valor - 0.004) abaixo.set(f.id, p); }
+    F.abaixo = abaixo;
     const k = (cls, rot, val, sub, aba) => h('div', { class: 'nfk ' + cls + ' clic', onclick: () => { F.aba = aba; desenha(); } }, h('small', null, rot), h('b', null, val), h('em', null, sub));
     const acoes = [
       h('button', { class: 'btn ghost', id: 'fu-ponto', onclick: importarPonto }, icon('clock', 14), ' Importar do Ponto'),
@@ -57,6 +62,7 @@ export async function viewFuncionarios({ S, cabecalho }) {
         k(conta('vence60') ? 'alerta' : '', 'Iniciar em até 60 dias', String(conta('vence60')), 'programe as férias', 'ferias'),
         k('', 'Demitidos', String(dem.length), 'com o cálculo da rescisão', 'demitidos'),
         k(pendRes.length ? 'alerta' : '', 'Rescisões a pagar', String(pendRes.length), pendRes.length ? `prazo mais próximo ${dataBr(pendRes.map((f) => f.rescisao.resultado.prazos[0].data).sort()[0])}` : 'nada pendente', 'demitidos')),
+      abaixo.size ? h('div', { class: 'msg warn slim', id: 'fu-piso-aviso', style: { margin: '10px 0 0' } }, h('b', null, `${abaixo.size} funcionário(s) com salário abaixo do piso da convenção. `), `Piso pela ${convPiso?.tipo || 'convenção'} ${convPiso?.registro || ''} (vigente). Confira o cargo e o salário: ${[...abaixo.keys()].map((id) => lista.find((x) => x.id === id)?.nome).slice(0, 4).join(', ')}${abaixo.size > 4 ? '…' : ''}.`) : null,
       h('div', { class: 'ptbh', style: { margin: '4px 0 0' } }, busca, seg), corpo);
   }
   function telaAtivos(l, sit) {
@@ -90,7 +96,7 @@ export async function viewFuncionarios({ S, cabecalho }) {
         return h('tr', { class: 'clic' + (sel.has(f.id) ? ' selr' : ''), onclick: () => ficha(f) },
           h('td', { onclick: (e) => e.stopPropagation() }, h('input', { type: 'checkbox', checked: sel.has(f.id), onchange: (e) => { if (e.target.checked) sel.add(f.id); else sel.delete(f.id); e.target.closest('tr').classList.toggle('selr', e.target.checked); conta(); } })),
           h('td', null, h('b', null, f.nome), h('div', { class: 'small muted' }, [f.cargo, fmtCPF(f.cpf), sug ? `sugestão: ${sug === 'F' ? 'mulher' : 'homem'}` : ''].filter(Boolean).join(' · '))),
-          h('td', { class: 'num' }, f.admissao ? dataBr(f.admissao) : h('span', { class: 'pill amber' }, 'Informar')), h('td', { class: 'r num' }, f.salarioRestrito ? h('span', { class: 'small muted', title: 'O responsável pelo DP restringiu os salários' }, 'restrito') : f.salario ? fmtMoeda(f.salario) : '—'), h('td', null, dom(f)),
+          h('td', { class: 'num' }, f.admissao ? dataBr(f.admissao) : h('span', { class: 'pill amber' }, 'Informar')), h('td', { class: 'r num' }, f.salarioRestrito ? h('span', { class: 'small muted', title: 'O responsável pelo DP restringiu os salários' }, 'restrito') : f.salario ? fmtMoeda(f.salario) : '—', F.abaixo?.get(f.id) ? h('div', null, h('span', { class: 'pill red', title: `Piso ${F.abaixo.get(f.id).cargo ? 'de ' + F.abaixo.get(f.id).cargo : 'da categoria'}: ${fmtMoeda(F.abaixo.get(f.id).valor)}` }, `abaixo do piso (${fmtMoeda(F.abaixo.get(f.id).valor)})`)) : null), h('td', null, dom(f)),
           h('td', null, f.admissao ? pill(s.status) : '—'), h('td', { class: 'num' }, p?.limiteInicio ? dataBr(p.limiteInicio) : p?.status === 'aquisicao' ? `aquisição ${p.avos}/12` : '—'),
           h('td', null, h('span', { class: 'pill ' + SIT[f.situacao || 'ativo'][1] }, SIT[f.situacao || 'ativo'][0])), h('td', { class: 'r' }, h('span', { class: 'small', style: { color: 'var(--b-d)' } }, 'Abrir ›'))); })))));
   }

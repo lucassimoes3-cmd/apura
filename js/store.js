@@ -541,15 +541,15 @@ export class SupabaseStore {
   // ---- 1.21: convenção coletiva (DP)
   // ---- Controle de entradas (Controladoria)
   async notasArquivo(empresaId, { ini = null, fim = null, busca = '' } = {}) {
-    let q = this.sb.from('notas_arquivo').select('*').eq('empresa_id', empresaId).is('excluida_em', null);
+    const ids = [].concat(empresaId); let q = this.sb.from('notas_arquivo').select('*').in('empresa_id', ids).is('excluida_em', null);
     if (ini) q = q.gte('entrada_em', ini); if (fim) q = q.lt('entrada_em', fim);
     const b = String(busca || '').replace(/[%_,()*]/g, '').trim();
     if (b) q = /^\d+$/.test(b) ? q.ilike('numero', '%' + b.replace(/^0+/, '') + '%') : q.ilike('fornecedor', '%' + b + '%');
-    const { data, error } = await q.order('entrada_em', { ascending: false }).limit(2000);
+    const { data, error } = await q.order('entrada_em', { ascending: false }).limit(ids.length > 1 ? 10000 : 2000);
     if (error) throw new Error(semTabela(error) ? PRECISA_V19 : erroAmigavel(error)); return data;
   }
   async fornecedoresArquivo(empresaId) {
-    const { data, error } = await this.sb.from('notas_arquivo').select('fornecedor').eq('empresa_id', empresaId).is('excluida_em', null).order('entrada_em', { ascending: false }).limit(5000);
+    const { data, error } = await this.sb.from('notas_arquivo').select('fornecedor').in('empresa_id', [].concat(empresaId)).is('excluida_em', null).order('entrada_em', { ascending: false }).limit(5000);
     if (error) return []; const m = new Map(); for (const r of data) if (r.fornecedor) m.set(r.fornecedor, (m.get(r.fornecedor) || 0) + 1);
     return [...m].map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n);
   }
@@ -800,10 +800,11 @@ export class DemoStore {
   async notasArquivo(eid, { ini = null, fim = null, busca = '' } = {}) {
     this._arqSeed(eid);
     const b = String(busca || '').trim().toLowerCase();
-    return this.db.notasArquivo.filter((x) => x.empresa_id === eid && !x.excluida_em && (!ini || x.entrada_em >= ini) && (!fim || x.entrada_em < fim)
+    const ids = [].concat(eid); ids.forEach((i) => this._arqSeed(i));
+    return this.db.notasArquivo.filter((x) => ids.includes(x.empresa_id) && !x.excluida_em && (!ini || x.entrada_em >= ini) && (!fim || x.entrada_em < fim)
       && (!b || (/^\d+$/.test(b) ? x.numero.includes(b.replace(/^0+/, '')) : x.fornecedor.toLowerCase().includes(b)))).sort((a, c) => c.entrada_em.localeCompare(a.entrada_em));
   }
-  async fornecedoresArquivo(eid) { this._arqSeed(eid); const m = new Map(); for (const r of this.db.notasArquivo) if (r.empresa_id === eid && !r.excluida_em && r.fornecedor) m.set(r.fornecedor, (m.get(r.fornecedor) || 0) + 1); return [...m].map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n); }
+  async fornecedoresArquivo(eid) { const ids = [].concat(eid); ids.forEach((i) => this._arqSeed(i)); const m = new Map(); for (const r of this.db.notasArquivo) if (ids.includes(r.empresa_id) && !r.excluida_em && r.fornecedor) m.set(r.fornecedor, (m.get(r.fornecedor) || 0) + 1); return [...m].map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n); }
   async salvarNotaArquivo(x) {
     this.db.notasArquivo ||= [];
     if (x.id) { const i = this.db.notasArquivo.findIndex((y) => y.id === x.id); this.db.notasArquivo[i] = { ...this.db.notasArquivo[i], ...x, alterado_em: new Date().toISOString() }; return this.db.notasArquivo[i]; }

@@ -2,7 +2,7 @@
 // convenções guardadas (PDF) e comparação com a anterior.
 import { h, toast, fmtCNPJ, cnpjValido, soDigitos, fmtData, fmtDataHora, confirmar } from '../ui.js';
 import { abrirModal } from './fronteira.js';
-import { lerConvencao, compararConvencoes, situacaoVigencia } from '../dp/convencao.js';
+import { lerConvencao, compararConvencoes, situacaoVigencia, pisosDaConvencao } from '../dp/convencao.js';
 
 const STATUS = {
   novo: ['Ainda não consultado', 'gray'], ok: ['Em dia', 'green'], nova: ['Convenção nova', 'blue'], vencida: ['Vencida', 'red'],
@@ -57,6 +57,24 @@ export async function viewConvencoes({ S, cabecalho }) {
       }))));
   }
 
+  // pisos salariais da convenção: o apura. sugere pelo PDF e você confere (são usados no aviso dos Funcionários)
+  function editarPisos(c) {
+    let linhas = (c.resumo?.pisos || []).length ? c.resumo.pisos.map((p) => ({ ...p })) : pisosDaConvencao(c.clausulas || []);
+    const sugeridos = !(c.resumo?.pisos || []).length && linhas.length;
+    const caixa = h('div', { class: 'cvpisos', id: 'cv-pisos' });
+    const desenhaL = () => caixa.replaceChildren(...linhas.map((p, i) => h('div', { class: 'cvpl' },
+      h('input', { class: 'input', placeholder: 'Cargo ou função (em branco = todos)', value: p.cargo || '', oninput: (e) => { p.cargo = e.target.value; } }),
+      h('input', { class: 'input num', placeholder: '0,00', inputmode: 'decimal', value: p.valor ? String(p.valor).replace('.', ',') : '', oninput: (e) => { p.valor = Number(String(e.target.value).replace(/\./g, '').replace(',', '.')) || 0; } }),
+      h('button', { class: 'lnk', onclick: () => { linhas.splice(i, 1); desenhaL(); } }, 'tirar'))),
+      h('button', { class: 'btn ghost sm', id: 'cv-piso-add', onclick: () => { linhas.push({ cargo: '', valor: 0 }); desenhaL(); } }, '+ Piso'));
+    desenhaL();
+    const fechar = abrirModal('Pisos salariais', [
+      h('p', { class: 'small muted', style: { margin: '-4px 0 10px' } }, `${c.tipo || 'Convenção coletiva'} ${c.registro || ''} · vigência ${c.vigencia_ini ? `${dd(c.vigencia_ini)} a ${dd(c.vigencia_fim)}` : '—'}. O apura. avisa nos Funcionários quem ganha menos que o piso do cargo.`),
+      sugeridos ? h('div', { class: 'msg info slim' }, 'Encontrados no texto da convenção. Confira os cargos e os valores antes de salvar.') : null, caixa],
+    [['Salvar', async () => {
+      try { await store.salvarConvencao({ id: c.id, resumo: { ...(c.resumo || {}), pisos: linhas.filter((p) => Number(p.valor) > 0) } }); fechar(); toast('Pisos salvos.'); await carregar(); desenha(); } catch (e) { toast(e.message); }
+    }, 'primary']], true);
+  }
   function telaConvencoes() {
     const caixa = h('div', { class: 'card', id: 'cv-guardadas' }, h('h3', null, 'Convenções guardadas'));
     if (!convs.length) { caixa.append(h('div', { class: 'small muted' }, 'Nenhuma ainda. Use "Guardar convenção (PDF)" com o PDF do Mediador, ou marque como conferida uma convenção que a consulta encontrou.')); return caixa; }
@@ -64,7 +82,7 @@ export async function viewConvencoes({ S, cabecalho }) {
     for (const [cnpj, l] of porSind) {
       l.sort((a, b) => String(b.vigencia_ini || b.criado_em || '').localeCompare(String(a.vigencia_ini || a.criado_em || '')));
       caixa.append(h('div', { class: 'small muted', style: { margin: '10px 0 6px', fontWeight: 600 } }, cnpj ? nomeSind(cnpj) : 'Sem sindicato informado'),
-        h('table', { class: 'tbl res' }, h('thead', null, h('tr', null, h('th', null, 'Instrumento'), h('th', null, 'Vigência'), h('th', null, 'Situação'), h('th', null, 'Cláusulas'), h('th'))),
+        h('table', { class: 'tbl res' }, h('thead', null, h('tr', null, h('th', null, 'Instrumento'), h('th', null, 'Vigência'), h('th', null, 'Situação'), h('th', null, 'Cláusulas'), h('th', null, 'Pisos'), h('th'))),
           h('tbody', null, ...l.map((c, i) => {
             const v = situacaoVigencia(c); const anterior = l.slice(i + 1).find((x) => (x.clausulas || []).length);
             return h('tr', null,
@@ -72,6 +90,7 @@ export async function viewConvencoes({ S, cabecalho }) {
               h('td', { class: 'num' }, c.vigencia_ini ? `${dd(c.vigencia_ini)} a ${dd(c.vigencia_fim)}` : '—'),
               h('td', null, pill(VIG[v.status]), v.status === 'vence' ? h('div', { class: 'small muted' }, v.texto) : null),
               h('td', { class: 'num' }, (c.clausulas || []).length ? String(c.clausulas.length) : '—'),
+              h('td', null, h('button', { class: 'btn ghost sm', id: 'cv-pisos-' + c.id, onclick: () => editarPisos(c) }, (c.resumo?.pisos || []).length ? `${c.resumo.pisos.length} piso(s)` : 'Informar pisos')),
               h('td', { class: 'r', style: { whiteSpace: 'nowrap' } },
                 (c.clausulas || []).length ? h('button', { class: 'btn ghost sm', onclick: () => verClausulas(c) }, 'Cláusulas') : null, ' ',
                 (c.clausulas || []).length && anterior ? h('button', { class: 'btn primary sm', id: 'cv-cmp-' + c.id, onclick: () => comparar(anterior, c) }, 'Comparar com a anterior') : null, ' ',

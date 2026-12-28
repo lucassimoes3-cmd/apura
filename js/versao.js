@@ -1,6 +1,17 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.28.1';
+export const VERSAO = '1.28.2';
 export const NOVIDADES = [
+  { versao: '1.28.2', data: '2026-12-28', itens: [
+    'Simples Nacional: novo módulo no Fiscal. Importe as notas do mês (NF-e, NFC-e e NFS-e) e veja faturamento, RBT12, faixa, alíquota efetiva, imposto por imposto e o DAS a recolher; compras aparecem só para informação; confira com o valor do PGDAS-D; o extrato do PGDAS-D é pedido uma vez para guardar os meses anteriores',
+    'Ferramentas rápidas: Fronteira sem XML — uma ou mais notas preenchidas à mão, com o total da 1154 e da 1106',
+    'Controle de entradas: Tab aceita o fornecedor sugerido; clique no título da coluna para ordenar e use ▾ para filtrar por fornecedor, quem deu entrada ou estabelecimento',
+    'Controle de entradas: escolha o estabelecimento (matriz, cada filial ou todos) para ver e dar entrada nas notas',
+    'Simples Nacional: aviso de limite (sublimite de R$ 3,6 milhões, teto de R$ 4,8 milhões e excesso de 20%) pela receita do ano; Fator R com a folha puxada do DP ou informada por você',
+    'DP: pisos salariais da convenção (o apura. sugere pelo PDF e você confere) e aviso nos Funcionários de quem ganha menos que o piso do cargo',
+    'Agenda: DCTFWeb e EFD-Reinf com “Sem fato gerador” (o 1º mês entrega sem movimento; depois pode esconder até ter movimento); MEI só tem DCTFWeb com empregado; regime “Outro” sem obrigações automáticas',
+    'Agenda: EFD-Reinf antecipa quando o dia 15 não é útil; feriados nacionais (e estaduais/municipais nos prazos do estado e do município) contam; EFD do Simples na PB no dia 20; DeSTDA no dia 28',
+    'Correções: regime MEI salvando no cadastro e guias do PIS e COFINS e do SPED Contribuições sendo lançadas (rode o schema_v28.sql)',
+  ] },
   { versao: '1.28.1', data: '2026-12-24', itens: [
     'Área Mestre: excluir usuário (só quem ainda não tem dados no apura.; quem tem empresas ou apurações continua com o Bloquear)',
     'Menu de departamento: “Tela inicial” no topo da lista',

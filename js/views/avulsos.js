@@ -14,6 +14,7 @@ export const FERRAMENTAS = {
   nfse: { nome: 'Verificar retenções de NFS-e', ic: 'nfse', cor: 'violet' },
   auditoria: { nome: 'Auditar SPED', ic: 'audit', cor: 'amber' },
   simulador: { nome: 'Simulador de compra', ic: 'cart', cor: 'green' },
+  fronteira: { nome: 'Fronteira sem XML', ic: 'front', cor: 'blue' },
 };
 const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
 

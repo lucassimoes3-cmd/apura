@@ -1,5 +1,5 @@
 // apura. — formulário de cadastro/edição da empresa
-import { SEGMENTOS, segmento, perguntasDe, PRAZOS, regimeDe } from '../fiscal/biblioteca.js';
+import { SEGMENTOS, segmento, perguntasDe, PRAZOS, regimeAgenda } from '../fiscal/biblioteca.js';
 import { alvaraConhecido } from '../feriados.js';
 import { h, soDigitos, fmtCNPJ, cnpjValido, toast, confirmar } from '../ui.js';
 import { textoDoPdf } from '../fiscal/leitura.js';
@@ -257,14 +257,19 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
     const resp = (q) => q.tipo === 'sim_nao'
       ? h('div', { class: 'seg' }, ...[['sim', 'Sim'], ['nao', 'Não']].map(([v, t]) => h('button', { type: 'button', class: pf.respostas[q.id] === v ? 'on' : '', onclick: () => { pf.respostas[q.id] = v; desenhaSegmento(); } }, t)))
       : h('select', { class: 'input', onchange: (ev) => { pf.respostas[q.id] = ev.target.value; } }, h('option', { value: '' }, 'Não informado'), ...q.opcoes.map(([v, t]) => h('option', { value: v, selected: pf.respostas[q.id] === v }, t)));
-    const reg = regimeDe(e); const offs = new Set(pf.obrig_off || []);
+    const reg = regimeAgenda(e); const offs = new Set(pf.obrig_off || []); const semMov = { ...(pf.sem_mov || {}) };
     const tp = e.tipos || [];
-    const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && !(p2.centralizada && pf.estab === 'filial') && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')) && !(p2.mercadoria && tp.length && tp.every((t) => t === 'servicos')) && !(p2.id === 'iss' && pf.sua));
+    const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && !(p2.centralizada && pf.estab === 'filial') && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')) && !(p2.mercadoria && tp.length && tp.every((t) => t === 'servicos')) && !(p2.id === 'iss' && pf.sua) && !(reg === 'mei' && p2.meiSoComEmpregado && pf.mei_empregado !== 'sim'));
     segBox.replaceChildren(...[
       h('div', { class: 'grid3' }, campo('Segmento', h('select', { class: 'input', id: 'emp-segmento', onchange: (ev) => { pf.segmento = ev.target.value; desenhaSegmento(); } }, h('option', { value: '' }, 'Escolha o segmento'),
         ...['Comércio', 'Indústria', 'Construção'].map((g) => { const og = document.createElement('optgroup'); og.label = g; SEGMENTOS.filter((x) => x.grupo === g).forEach((x) => og.append(h('option', { value: x.id, selected: pf.segmento === x.id }, x.nome))); return og; }))),
         sg ? h('div', { class: 'segres', style: { gridColumn: 'span 2' } }, h('small', null, 'Pelo manual: '), sg.resumo[0]) : h('div', { class: 'small muted', style: { gridColumn: 'span 2', alignSelf: 'center' } }, 'O segmento aplica as regras do manual em todo o sistema: classificação das entradas, Auditoria, apuração, SPED Contribuições e Compras.')),
       pergs.length ? h('div', { class: 'pergs' }, ...pergs.map((q) => h('div', { class: 'perg' }, h('div', null, h('b', null, q.texto), q.ajuda ? h('small', null, q.ajuda) : null), resp(q)))) : null,
+      reg === 'mei' ? h('div', { class: 'perg' }, h('div', null, h('b', null, 'O MEI tem empregado?'), h('small', null, 'Sem empregado, o MEI não entrega a DCTFWeb (IN RFB 2.237/2024). Com empregado, ela entra no calendário.')),
+        h('div', { class: 'seg', id: 'emp-mei-empregado' }, ...[['sim', 'Sim'], ['nao', 'Não']].map(([v, t]) => h('button', { type: 'button', class: (pf.mei_empregado || 'nao') === v ? 'on' : '', onclick: () => { pf.mei_empregado = v; desenhaSegmento(); } }, t)))) : null,
+      reg === 'outro' ? h('div', { class: 'small muted', style: { margin: '6px 0' } }, 'Regime “Outro”: o apura. não coloca obrigações automáticas no calendário. Cadastre as que valem para esta empresa em Atividades.') : null,
+      Object.keys(semMov).length ? h('div', { class: 'msg slim', id: 'emp-semmov' }, h('span', null, 'Escondidas por estar sem movimento: '),
+        ...Object.entries(semMov).map(([id, desde]) => h('button', { type: 'button', class: 'chip on', title: 'Voltar a mostrar no calendário', onclick: () => { delete semMov[id]; pf.sem_mov = semMov; desenhaSegmento(); } }, `${(PRAZOS.find((x) => x.id === id) || { nome: id }).nome} · desde ${desde.slice(5, 7)}/${desde.slice(0, 4)} · reativar`))) : null,
       h('div', { class: 'obrigs' }, h('small', null, 'Obrigações que entram no calendário (clique para tirar as que não se aplicam):'),
         h('div', { class: 'chips' }, ...obrig.map((o) => h('button', { type: 'button', class: 'chip' + (offs.has(o.id) ? ' off' : ' on'), title: o.base, onclick: () => { if (offs.has(o.id)) offs.delete(o.id); else offs.add(o.id); pf.obrig_off = [...offs]; desenhaSegmento(); } }, (offs.has(o.id) ? '' : '✓ ') + o.nome))))].filter(Boolean));
   };
