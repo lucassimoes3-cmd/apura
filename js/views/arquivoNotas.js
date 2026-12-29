@@ -1,10 +1,11 @@
-// apura. — Controladoria · Controle de entradas: as notas de compra que chegam e quem deu entrada.
+// apura. — Monitoramento · Controle de entradas: as notas de compra que chegam e quem deu entrada.
 // Dar entrada é rápido (número, fornecedor e emissão; a data e a hora entram sozinhas).
 // A competência é o mês da entrada no apura. (o mês lá de cima).
 import { h, icon, toast, fmtData, fmtDataHora, confirmar, compLonga } from '../ui.js';
 import { abrirModal } from './fronteira.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { AVISO_EXCLUIR_NOTA } from '../store.js';
+import { abrirFornecedores } from './monitoramento.js';
 
 const sem = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const numN = (s) => String(s || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -233,7 +234,7 @@ export async function viewArquivoNotas({ S, cabecalho }) {
   desenhaCabTab();
   raiz.replaceChildren(
     cabecalho('Controle de entradas', 'Notas de compra que chegaram, com quem deu entrada e quando · competência pela data de entrada',
-      [selEst, h('button', { class: 'btn ghost', id: 'arq-exportar', onclick: exportar }, icon('baixar', 14), ' Exportar lista'), h('button', { class: 'btn primary', id: 'arq-dar', onclick: () => darEntrada() }, '+ Dar entrada')]),
+      [selEst, h('button', { class: 'btn ghost', id: 'arq-cadforn', title: 'Nome e CNPJ dos fornecedores (para cruzar com o SPED e a Captura)', onclick: () => abrirFornecedores({ S, emp, ids: grupo.map((x) => x.id) }) }, icon('users', 14), ' Cadastrar fornecedor'), h('button', { class: 'btn ghost', id: 'arq-exportar', onclick: exportar }, icon('baixar', 14), ' Exportar lista'), h('button', { class: 'btn primary', id: 'arq-dar', onclick: () => darEntrada() }, '+ Dar entrada')]),
     ymHoje !== S.comp ? h('div', { class: 'msg info slim', id: 'arq-outro-mes', style: { marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } },
       h('span', { style: { flex: 1 } }, `Você está vendo as entradas de ${mesLongo(S.comp)}. As notas que você der entrada hoje vão para ${mesLongo(ymHoje)}.`),
       S.trocarComp ? h('button', { class: 'btn ghost sm', id: 'arq-ir-hoje', onclick: () => S.trocarComp(ymHoje) }, `Ver ${mesLongo(ymHoje)}`) : null) : null,

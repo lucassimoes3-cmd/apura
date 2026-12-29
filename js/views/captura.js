@@ -27,7 +27,7 @@ export const idsComMatriz = (lista) => [...new Set(lista.flatMap((e) => [e.id, e
 
 /** XMLs capturados de uma empresa na competência (para alimentar os módulos sem importar) */
 export async function xmlsCapturados(store, empresaId, comp, tipos) {
-  const l = (await store.capturadas([empresaId], { competencia: comp }).catch(() => [])).filter((n) => tipos.includes(n.tipo) && n.situacao === 'completa');
+  const l = (await store.capturadas([empresaId], { competencia: comp }).catch(() => [])).filter((n) => tipos.includes(n.tipo) && n.situacao === 'completa' && (tipos.includes('saida') || n.integrado_em));
   const out = [];
   for (const n of l) { const x = await store.xmlCapturado(n.id).catch(() => null); if (x) out.push(new File([x], `${n.tipo}-${n.numero || n.chave}.xml`, { type: 'text/xml' })); }
   return out;
@@ -39,8 +39,15 @@ export function botaoCapturadas({ S, emp, comp, tipos, receber, rotulo = 'Usar n
     try { const fs = await xmlsCapturados(S.store, emp.id, comp, tipos); if (!fs.length) { toast('Nenhuma nota completa capturada nesta competência.'); return; } await receber(fs); }
     finally { b.disabled = false; b.replaceChildren(icon('baixar', 14), ` ${rotulo}`); }
   } });
-  S.store.capturadas([emp.id], { competencia: comp }).then((l) => { const n = l.filter((x) => tipos.includes(x.tipo) && x.situacao === 'completa').length; if (n) { b.replaceChildren(icon('baixar', 14), ` ${rotulo} (${n})`); b.classList.remove('hide'); } }).catch(() => {});
-  return b;
+  // 1.29: só as notas que o Monitoramento integrou ao Fiscal (as saídas anexadas pelo usuário valem direto)
+  const espera = h('small', { class: 'muted hide', id: 'cap-aguardando' });
+  S.store.capturadas([emp.id], { competencia: comp }).then((l) => {
+    const ok = (x) => tipos.includes(x.tipo) && x.situacao === 'completa'; const integ = (x) => x.tipo === 'saida' || !!x.integrado_em;
+    const n = l.filter((x) => ok(x) && integ(x)).length; const fora = l.filter((x) => ok(x) && !integ(x)).length;
+    if (n) { b.replaceChildren(icon('baixar', 14), ` ${rotulo} (${n})`); b.classList.remove('hide'); }
+    if (fora) { espera.textContent = `${fora} nota(s) capturada(s) aguardando “Integrar com o Fiscal” no Monitoramento`; espera.classList.remove('hide'); }
+  }).catch(() => {});
+  return h('span', { class: 'capusar' }, b, espera);
 }
 
 export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
@@ -249,6 +256,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
         h('div', { class: 'capcnt' }, ...Object.keys(TIPOS).filter((t) => cont(t)).map((t) => h('span', { class: 'chip on' }, `${CURTO[t]} ${cont(t)}`)), canc ? h('span', { class: 'chip red' }, `Canceladas ${canc}`) : null),
         exp !== null ? h('span', { class: 'pill ' + (exp <= 5 ? 'red' : exp <= 10 ? 'amber' : 'blue'), title: `Os XMLs desta competência são apagados em ${exp} dia(s)` }, `faltam ${Math.max(0, exp)} dia${exp === 1 ? '' : 's'}`) : null,
         h('div', { class: 'capba' },
+          pendInt(ns) ? h('button', { class: 'btn primary sm', id: 'cap-integrar-' + i, title: 'Leva as notas desta competência para o Fiscal (Fronteira, SPED, NFS-e e Auditoria)', onclick: () => integrar([e]) }, `Integrar com o Fiscal (${pendInt(ns)})`) : ns.length ? h('span', { class: 'pill green', title: 'Todas as notas desta competência já estão no Fiscal' }, '✓ No Fiscal') : null,
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => { ST.aberta = aberta ? null : e.id; desenha(); } }, aberta ? 'Fechar' : 'Ver notas') : null,
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => confronto(e, ns) }, 'Confrontar') : null,
           ns.length ? h('button', { class: 'btn ghost sm', onclick: () => baixarZip(e, ns) }, icon('baixar', 14), '.zip') : null,
@@ -415,6 +423,15 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
     document.body.appendChild(janelaFechavel(ov, () => ov.remove(), { fora: false }));
   }
 
+  // 1.29: integrar com o Fiscal — as notas só aparecem nos módulos do Fiscal depois disso
+  const pendInt = (ns) => ns.filter((n) => !n.integrado_em && n.tipo !== 'saida' && n.situacao !== 'cancelada').length;
+  async function integrar(lista) {
+    let tot = 0;
+    try { for (const e of lista) tot += await store.integrarCapturadas(e.id, S.comp); } catch (err) { toast(err.message); return; }
+    await carregar(); desenha();
+    toast(tot ? `${tot} nota${tot === 1 ? '' : 's'} integrada${tot === 1 ? '' : 's'} com o Fiscal.` : 'Nada a integrar.');
+  }
+
   // ---------------------------------------------------------------- tela
   function desenha() {
     const btn = h('button', { class: 'btn primary', id: 'cap-capturar', disabled: ST.rodando, onclick: capturarAgora }, icon('baixar', 16), ST.rodando ? ' Capturando…' : ' Capturar agora');
@@ -426,10 +443,13 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
     raiz.replaceChildren(
       cabecalho('Captura de notas', 'Download apenas pelo certificado', [seletorComp ? seletorComp() : null]),
       h('div', { class: 'msg info capav' }, h('div', null, h('b', null, 'A captura traz as notas de entrada do período '), '(NF-e e CT-e tomados) e as NFS-e do padrão nacional. Para as ', h('b', null, 'saídas'), ', baixe o .zip no ATF da SEFAZ-PB ou no emissor e use ', h('b', null, '“Anexar saídas”'), ' na empresa.'),
-        h('div', { style: { marginTop: '6px' } }, `Os XMLs ficam aqui por ${DIAS_GUARDA} dias: baixe o .zip da competência para guardar. A guarda legal dos XMLs (5 anos) é da empresa.`)),
+        h('div', { style: { marginTop: '6px' } }, `Os XMLs ficam aqui por ${DIAS_GUARDA} dias: baixe o .zip da competência para guardar. A guarda legal dos XMLs (5 anos) é da empresa.`),
+        h('div', { style: { marginTop: '6px' } }, h('b', null, 'Integrar com o Fiscal: '), 'depois de conferir, leve as notas para o Fiscal. Só então elas aparecem no Fronteira, no SPED, na NFS-e e na Auditoria.')),
       cartaoOpcoes(), cartaoEmpresas(),
       h('div', { class: 'capgo' }, btn, h('button', { class: 'btn', id: 'cap-testar', disabled: ST.rodando, onclick: testarConexao }, 'Testar conexão'), h('small', { class: 'muted' }, ST.modo === 'todas' ? `${emps.length} empresa${emps.length === 1 ? '' : 's'}` : `${ST.sel.size} empresa${ST.sel.size === 1 ? ' escolhida' : 's escolhidas'}`)), ...(prog ? [prog] : []),
-      h('div', { class: 'caph2', id: 'cap-caixas' }, h('h3', null, `Notas capturadas · ${compLonga(S.comp)}`)), caixas());
+      h('div', { class: 'caph2', id: 'cap-caixas' }, h('h3', null, `Notas capturadas · ${compLonga(S.comp)}`),
+        (() => { const comPend = emps.filter((e) => pendInt(notas.filter((n) => n.empresa_id === e.id))); const tot = comPend.reduce((t, e) => t + pendInt(notas.filter((n) => n.empresa_id === e.id)), 0);
+          return tot ? h('button', { class: 'btn primary sm', id: 'cap-integrar-todas', onclick: () => integrar(comPend) }, `Integrar todas com o Fiscal (${tot})`) : null; })()), caixas());
   }
   await carregar();
   desenha();

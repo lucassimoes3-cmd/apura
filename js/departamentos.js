@@ -1,9 +1,10 @@
-// apura. — departamentos (Fiscal, Controladoria e Departamento Pessoal); a chave interna de Controladoria continua 'compras'
+// apura. — departamentos (Fiscal, Monitoramento, Controladoria, Departamento Pessoal, Financeiro e Área do Cliente); a chave interna de Controladoria continua 'compras'
 // Tela inicial de escolha (na cor da marca) e o tema de cada departamento (menu em tom claro da cor dele).
 import { h } from './ui.js';
 
 export const DEPTOS = {
   fiscal: { nome: 'Fiscal', curto: 'Fiscal', sub: 'Fronteira, SPED, NFS-e e Auditoria' },
+  monit: { nome: 'Monitoramento', curto: 'Monitoramento', sub: 'Notas capturadas, entradas e certidões' },
   compras: { nome: 'Controladoria', curto: 'Controladoria', sub: 'Compras, custos e resultado' },
   dp: { nome: 'Departamento Pessoal', curto: 'Dep. Pessoal', sub: 'Ponto, funcionários e integração com a folha' },
   financeiro: { nome: 'Financeiro', curto: 'Financeiro', sub: 'Contas a pagar e receber, fluxo de caixa e bancos' },
@@ -11,12 +12,12 @@ export const DEPTOS = {
 };
 export const deptoValido = (k) => (k in DEPTOS ? k : 'fiscal');
 // empresa sem a informação vale para os dois departamentos
-export const empresaNoDepto = (e, k) => k === 'cliente' || k === 'financeiro' || !Array.isArray(e?.departamentos) || !e.departamentos.length || e.departamentos.includes(k);
+export const empresaNoDepto = (e, k) => k === 'cliente' || k === 'financeiro' || k === 'monit' || !Array.isArray(e?.departamentos) || !e.departamentos.length || e.departamentos.includes(k);
 // atividade sem departamento é do Fiscal (as que já existiam)
 export const atividadeNoDepto = (a, k) => (a?.alcance?.depto || 'fiscal') === k;
 
 export function aplicarTema(k) {
-  document.body.classList.remove('dep-fiscal', 'dep-dp', 'dep-compras', 'dep-cliente', 'dep-financeiro', 'dep-home');
+  document.body.classList.remove('dep-fiscal', 'dep-dp', 'dep-compras', 'dep-cliente', 'dep-financeiro', 'dep-monit', 'dep-home');
   document.body.classList.add(k ? 'dep-' + k : 'dep-home');
 }
 
@@ -26,6 +27,9 @@ const ILU = {
     <rect x="22" y="10" width="56" height="74" rx="7" fill="var(--ilu-f)"/>
     <path d="M40 26h58l14 14v58a7 7 0 0 1-7 7H47a7 7 0 0 1-7-7z" fill="#fff"/><path d="M98 26v14h14"/>
     <path d="M52 50h34M52 62h40M52 74h22"/><path d="M80 94l16-18"/><circle cx="81" cy="78" r="3.4"/><circle cx="95" cy="92" r="3.4"/></g></svg>`,
+  monit: `<svg viewBox="0 0 130 110" class="ilu" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="58" cy="56" r="42" fill="#fff"/><circle cx="58" cy="56" r="26" fill="var(--ilu-f)"/><circle cx="58" cy="56" r="10"/><path d="M58 56l30-30"/>
+    <circle cx="76" cy="44" r="4" fill="currentColor"/><circle cx="42" cy="70" r="3" fill="currentColor"/><rect x="92" y="62" width="30" height="38" rx="5" fill="#fff"/><path d="M99 74h16M99 84h16M99 94h9"/></g></svg>`,
   compras: `<svg viewBox="0 0 130 110" class="ilu" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M10 18h16l12 52h58l12-38H34" fill="#fff"/><path d="M38 70l-4 14h66"/><circle cx="46" cy="96" r="7" fill="var(--ilu-f)"/><circle cx="90" cy="96" r="7" fill="var(--ilu-f)"/>
     <path d="M56 46h30M60 32v28" /><rect x="96" y="8" width="26" height="26" rx="6" fill="var(--ilu-f)"/><path d="M103 21h12M109 15v12"/></g></svg>`,
@@ -44,54 +48,107 @@ const ILU = {
 
 const saudacao = () => { const hr = new Date().getHours(); return hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite'; };
 
+// atalhos de cada departamento (telas do escritório: abrem já dentro do departamento)
+const ATALHOS = {
+  fiscal: [['pendencias', 'Pendências'], ['agenda', 'Agenda'], ['empresas', 'Empresas']],
+  monit: [['captura', 'Captura de notas'], ['certidoes', 'Certidões'], ['fornecedores', 'Fornecedores'], ['empresas', 'Empresas']],
+  compras: [['pendencias', 'Pendências'], ['empresas', 'Empresas']],
+  dp: [['pendencias', 'Pendências'], ['agenda', 'Agenda'], ['empresas', 'Empresas']],
+  financeiro: [],
+  cliente: [['cli_guias', 'Guias'], ['cli_pedidos', 'Pedidos dos clientes'], ['cli_msgs', 'Mensagens']],
+};
+const EM_BREVE = [['contabil', 'Contábil']];
+const dataLonga = () => { const s = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); return s.charAt(0).toUpperCase() + s.slice(1); };
+
 /**
- * Tela inicial: escolher o departamento. resumo(k) → Promise<{texto, cor}> com a situação de cada um.
- * animar: 'abertura' (logo depois do login: abertura coreografada), 'direto' (F5: entra sem animação)
- * ou false (voltando de um departamento: a entrada suave de sempre).
+ * Tela inicial: os departamentos lado a lado, fechados ao entrar. Cada um mostra numa bolinha laranja quantas
+ * pendências urgentes tem; ao clicar, abre embaixo o quadro dele (pendências agrupadas, botão para entrar e atalhos).
+ * resumo(k) → Promise<{texto, cor, n, grupos:[{nome, n}]}>. entrar(k, vista) abre o departamento.
+ * animar: 'abertura' (logo depois do login), 'direto' (F5) ou false (voltando de um departamento).
  */
-export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, animar = false }) {
+export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, animar = false, compTexto = '' }) {
   const abertura = animar === 'abertura' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const sits = [];
-  const cartoes = Object.entries(DEPTOS).map(([k, d], i) => {
-    // na abertura a linha da situação fica vazia e aparece com um esmaecer quando chega (nada troca no meio do movimento)
-    const sit = h('small', { class: 'dsit' }, abertura ? '' : '…');
-    sits.push([k, sit]);
-    const b = h('button', { class: 'dcard', id: 'dep-' + k, type: 'button', onclick: () => escolher(k, b) },
-      h('span', { class: 'iw', html: ILU[k] }), h('b', null, d.nome), sit, h('span', { class: 'dgo' }, 'Entrar →'), h('kbd', null, String(i + 1)));
+  const dados = {}; const badges = {};
+  let aberto = null;
+  const chaves = Object.keys(DEPTOS);
+  const abas = chaves.map((k, i) => {
+    const badge = h('span', { class: 'dbadge', 'aria-hidden': 'true' });
+    badges[k] = badge;
+    const b = h('button', { class: 'deptab', id: 'dep-' + k, type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-controls': 'dpainel', onclick: () => alterna(k) },
+      h('span', { class: 'iw', html: ILU[k] }), h('span', { class: 'dnome' }, k === 'dp' ? 'Pessoal' : DEPTOS[k].nome), badge, h('kbd', null, String(i + 1)));
+    b.style.setProperty('--i', i);
     return b;
   });
+  const breve = EM_BREVE.map(([k, n], j) => { const b = h('div', { class: 'deptab breve', id: 'dep-' + k, title: 'Em breve' }, h('span', { class: 'iw', html: ILU_BREVE }), h('span', { class: 'dnome' }, n), h('span', { class: 'embreve' }, 'em breve')); b.style.setProperty('--i', chaves.length + j); return b; });
+  const painel = h('div', { class: 'dpainel', id: 'dpainel', role: 'tabpanel', hidden: true });
+  const dica = h('p', { class: 'ddica' }, 'Clique num departamento para ver as pendências.');
+
+  function desenhaPainel(k) {
+    const d = DEPTOS[k]; const r = dados[k];
+    const atalhos = ATALHOS[k] || [];
+    const esq = h('div', { class: 'dp-esq' },
+      h('h2', null, d.nome), h('p', { class: 'dp-sub' }, d.sub),
+      h('div', { class: 'dp-acoes' },
+        h('button', { class: 'btn primary', id: 'dp-abrir', onclick: () => sair(k) }, `Abrir ${d.curto}`),
+        ...atalhos.map(([v, t]) => h('button', { class: 'btn ghost', onclick: () => sair(k, v) }, t))));
+    let dir;
+    if (!r) dir = h('div', { class: 'dp-caixa carregando' }, h('span', { class: 'spin' }), 'Conferindo as pendências…');
+    else if (r.n > 0) {
+      dir = h('div', { class: 'dp-caixa urg' },
+        h('div', { class: 'dp-num' }, h('span', { class: 'dp-ic', html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.2M12 16.9v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' }),
+          h('b', null, String(r.n)), h('span', null, r.rotulo || (r.n > 1 ? 'pendências urgentes' : 'pendência urgente'))),
+        r.grupos?.length ? h('ul', { class: 'dp-lista' }, ...r.grupos.slice(0, 6).map((g) => h('li', null, h('span', { class: 'dp-qt' }, String(g.n)), h('span', null, g.nome))),
+          r.grupos.length > 6 ? h('li', { class: 'mais' }, `e mais ${r.grupos.length - 6} tipo(s)`) : null) : null,
+        h('button', { class: 'dp-ver', onclick: () => sair(k, k === 'cliente' ? 'cli_inicio' : 'pendencias') }, k === 'cliente' ? 'Ver novidades →' : 'Ver pendências →'));
+    } else dir = h('div', { class: 'dp-caixa ok' }, h('span', { class: 'dp-ok' }, '✓'), h('div', null, h('b', null, r.texto || 'Em dia'), h('small', null, k === 'financeiro' ? 'Contas, fluxo de caixa e bancos' : 'Nenhuma pendência urgente agora.')));
+    painel.replaceChildren(h('div', { class: 'dp-in' }, esq, h('div', { class: 'dp-div' }), dir));
+  }
+  function alterna(k) {
+    if (aberto === k) { fecha(); return; }
+    aberto = k;
+    abas.forEach((b) => { const on = b.id === 'dep-' + k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    desenhaPainel(k); painel.hidden = false; dica.hidden = true;
+    painel.classList.remove('abre'); void painel.offsetWidth; painel.classList.add('abre');
+  }
+  function fecha() { aberto = null; painel.hidden = true; dica.hidden = false; abas.forEach((b) => { b.classList.remove('on'); b.setAttribute('aria-selected', 'false'); }); }
+
   let pediu = false;
   const pedirResumos = () => {
     if (pediu) return; pediu = true;
-    for (const [k, sit] of sits) {
-      resumo(k).then((r) => { sit.textContent = r.texto; sit.className = 'dsit ' + (r.cor || '') + (abertura ? ' chegou' : ''); }).catch(() => { sit.textContent = ''; });
+    for (const k of chaves) {
+      resumo(k).then((r) => {
+        dados[k] = r; const n = Number(r?.n || 0);
+        badges[k].textContent = n ? (n > 99 ? '99+' : String(n)) : ''; badges[k].classList.toggle('tem', !!n); badges[k].title = n ? `${n} pendência(s) urgente(s)` : '';
+        if (aberto === k) desenhaPainel(k);
+      }).catch(() => { dados[k] = { texto: '', n: 0 }; if (aberto === k) desenhaPainel(k); });
     }
   };
   let saindo = false;
-  function escolher(k, b) {
+  function sair(k, vista) {
     if (saindo) return; saindo = true;
-    b?.classList.add('escolhido'); home.classList.add('saindo');
-    document.removeEventListener('keydown', tecla);
-    setTimeout(() => entrar(k), 180);
+    home.classList.add('saindo'); document.removeEventListener('keydown', tecla);
+    setTimeout(() => entrar(k, vista), 160);
   }
-  const tecla = (e) => { if (e.target.closest?.('input,textarea')) return; const k = Object.keys(DEPTOS)[Number(e.key) - 1]; if (k) escolher(k, cartoes[Number(e.key) - 1]); };
+  const tecla = (e) => {
+    if (e.target.closest?.('input,textarea,.modal')) return;
+    if (e.key === 'Escape' && aberto) { fecha(); return; }
+    if (e.key === 'Enter' && aberto && !e.target.closest?.('.dpainel, .hme')) { e.preventDefault(); sair(aberto); return; }
+    const k = chaves[Number(e.key) - 1]; if (k) alterna(k);
+  };
   document.addEventListener('keydown', tecla);
   const frase = `${saudacao()}, ${(nome || '').trim().split(' ')[0] || 'bem-vindo'}.`;
-  // na abertura a saudação entra palavra por palavra (letra por letra mudava o espaçamento no fim e dava um pulo)
   const palavras = frase.split(' ');
   const palavra = (w, wi) => { const s = h('span', { class: 'hw' }, w); s.style.setProperty('--w', wi); return s; };
   const titulo = abertura ? h('h1', null, ...palavras.flatMap((w, wi) => [wi ? ' ' : null, palavra(w, wi)]).filter(Boolean)) : h('h1', null, frase);
-  cartoes.forEach((c, i) => c.style.setProperty('--i', i));
-  const home = h('div', { id: 'home', class: abertura ? 'intro' : animar ? 'direto' : '' },
+  const home = h('div', { id: 'home', class: (abertura ? 'intro' : animar ? 'direto' : '') + ' novo' },
     h('div', { class: 'htop' }, h('div', { class: 'hbrand' }, logo), menuConta),
     h('div', { class: 'hcorpo' },
       titulo,
-      h('p', { class: 'hsub' }, 'Escolha um departamento para começar.'),
-      h('div', { class: 'dgrid' }, ...cartoes)));
+      h('p', { class: 'hsub' }, dataLonga() + (compTexto ? ` · competência ${compTexto}` : '')),
+      h('div', { class: 'dtabs', role: 'tablist', 'aria-label': 'Departamentos' }, ...abas, ...breve),
+      painel, dica));
   root.replaceChildren(home);
   if (!abertura) { pedirResumos(); return; }
-  // abertura: uma animação só (≈1,2 s), que começa depois da fonte e do layout prontos.
-  // No fim a tela fica exatamente como a tela parada ('direto'), então nada se mexe quando a animação termina.
   let fim = null;
   const terminar = () => {
     if (!home.classList.contains('intro')) return;
@@ -103,7 +160,7 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   home.addEventListener('pointerdown', pula, true);
   const comecar = () => {
     if (!home.isConnected || !home.classList.contains('intro')) return;
-    void home.offsetHeight; // layout pronto antes do 1º quadro
+    void home.offsetHeight;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (!home.classList.contains('intro')) return;
       home.classList.add('play');
@@ -113,4 +170,6 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   const fontes = document.fonts?.ready || Promise.resolve();
   Promise.race([fontes, new Promise((r) => setTimeout(r, 500))]).then(comecar, comecar);
 }
-export const DURACAO_ABERTURA = 1340; // ms: último (4º) cartão termina em 0,36 + 3 × 0,11 + 0,62 s (ver app.css)
+export const DURACAO_ABERTURA = 1100; // ms: última aba termina em 0,30 + 5 × 0,06 + 0,5 s (ver app.css)
+const ILU_BREVE = `<svg viewBox="0 0 120 110" class="ilu" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="18" y="12" width="84" height="88" rx="9" fill="#fff"/><path d="M34 34h52M34 50h52M34 66h30"/><circle cx="84" cy="80" r="12" fill="var(--ilu-f)"/><path d="M84 74v6l4 3"/></g></svg>`;

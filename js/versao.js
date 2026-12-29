@@ -1,6 +1,15 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.28.4';
+export const VERSAO = '1.29.0';
 export const NOVIDADES = [
+  { versao: '1.29.0', data: '2026-12-29', itens: [
+    'Novo site do apura. em apuraweb.com.br, com o login em “Entrar” (o sistema fica em apuraweb.com.br/app)',
+    'Tela inicial nova: os departamentos lado a lado, com as pendências urgentes numa bolinha laranja; ao clicar, abre o quadro com as pendências agrupadas e os atalhos',
+    'Novo departamento Monitoramento: Radar da carteira (certidões, certificados, notas capturadas e entradas de todas as empresas numa tela só)',
+    'Monitoramento: a Captura de notas e o Controle de entradas passaram para cá; as notas capturadas chegam ao Fiscal pelo botão “Integrar com o Fiscal”',
+    'Monitoramento: certidões em PDF (Federal, Estadual, Municipal, FGTS e Trabalhista) — o apura. lê a validade e avisa 15 dias antes de vencer',
+    'Cadastro de fornecedores do escritório (nome e CNPJ), com os nomes usados nas entradas para completar ou juntar',
+    'SPED Fiscal: ao importar, o apura. pergunta se deseja o relatório de notas faltantes de entrada (SPED e Captura × Controle de entradas), com as colunas que você escolher, em Excel ou PDF',
+  ] },
   { versao: '1.28.4', data: '2026-12-28', itens: [
     'Auditoria do SPED Fiscal (PB): cada problema com o código da regra (EST, DOC, ITM, TRI, APU, CIA, INV, PRO, INF…), a confiança e o tipo de correção — automática, você aprova ou corrigir na origem',
     'Auditoria: novas conferências — chave de acesso (dígito, modelo e número), nota escriturada duas vezes, CFOP de saída em entrada, C190 repetido (junta sozinho), débitos e créditos do E110 contra os documentos, ST (E210/E250), DIFAL (E300), código do E111, mês do E116, energia, comunicação e frete (CT-e) com crédito indevido, 1010 × bloco 1 e o 1601',

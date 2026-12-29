@@ -1,6 +1,7 @@
 // apura. — módulo SPED Fiscal (EFD ICMS/IPI): diagnóstico, perguntas, classificação das entradas e TXT editado
 // O arquivo é lido e editado no navegador. 1.8.0: o TXT original fica guardado (últimas 3 competências) e o trabalho é salvo sozinho.
 import { h, toast, fmtMoeda, fmtCNPJ, fmtData, compBarra, compLonga, compSoma, confirmar } from '../ui.js';
+import { perguntarFaltantes, relatorioFaltantes } from './faltantes.js';
 import { subUso, lerSpedEfd, bytesParaTexto, textoParaBytes, diagnostico, itensDaNota, infoNota, editar, validar, TIPOS, ORDEM_TIPOS } from '../fiscal/sped.js';
 import { sugerirClasse, limparDescricao, chaveDesc, ehIndustria, r2 } from '../fiscal/calculo.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
@@ -143,7 +144,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       h('div', { class: 'kv' }, h('span', null, 'Notas de entrada'), h('b', null, String(F.diag.notas))),
       F.sp.cnpj !== emp.cnpj ? h('div', { class: 'msg err slim', style: { marginTop: '10px' } }, 'O CNPJ do arquivo não é o desta empresa. Confira o estabelecimento.') : null,
       F.sp.ini.slice(0, 7) !== S.comp ? h('div', { class: 'msg warn slim', style: { marginTop: '10px' } }, `O arquivo é de ${compBarra(F.sp.ini.slice(0, 7))}; a competência selecionada é ${compBarra(S.comp)}.`) : null,
-      h('div', { class: 'acts-end' }, h('button', { class: 'btn primary', onclick: () => ir(2) }, 'Ver diagnóstico →'))) : null;
+      h('div', { class: 'acts-end' }, h('button', { class: 'btn ghost', id: 'sped-faltantes', title: 'Notas de compra do SPED e da Captura sem entrada no Controle de entradas', onclick: () => relatorioFaltantes({ S, emp, sp: F.sp }) }, 'Notas faltantes de entrada'), h('button', { class: 'btn primary', onclick: () => ir(2) }, 'Ver diagnóstico →'))) : null;
     return h('div', { class: 'gridimp' }, travada ? h('div', { class: 'card allok' }, 'Competência fechada. Para editar o SPED, destrave no Resumo da empresa.') : drop, info || h('div'));
   }
   async function abrir(f) {
@@ -161,6 +162,7 @@ export async function viewSped({ S, abrir: abrirEmp, cabecalho }) {
       F.resp.canceladas = true; F.resp.avulsas = true; F.resp.limitar = F.diag.acimaInter.length > 0;
       F.resp.ciap = emp.credito_imobilizado === 'ciap';
       sugerir(); redesenha(); toast('SPED lido.');
+      perguntarFaltantes({ S, emp, sp }); // 1.29: notas de compra sem entrada no Controle de entradas
     } catch (e) { toast(e.message); }
   }
 

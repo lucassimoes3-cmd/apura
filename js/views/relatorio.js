@@ -93,7 +93,7 @@ async function montar(S, store, cfg) {
       h('div', { class: 'rph' }, h('div', null, h('div', { class: 'rpt' }, 'Relatório fiscal'), h('div', { class: 'rps' }, periodo)),
         h('div', { style: { textAlign: 'right' } }, h('b', null, e.razao), h('div', null, [e.estabelecimento, 'CNPJ ' + fmtCNPJ(e.cnpj)].filter(Boolean).join(' · ')), h('div', null, [e.ie ? 'IE ' + e.ie : '', e.regime, e.uf].filter(Boolean).join(' · ')))),
       ...secs,
-      h('div', { class: 'rpf' }, h('img', { src: 'assets/logo.svg', alt: 'apura.' }), h('span', null, `Gerado em ${hoje} · página ${i + 1} de ${emps.length}`)));
+      h('div', { class: 'rpf' }, h('img', { src: '/assets/logo.svg', alt: 'apura.' }), h('span', null, `Gerado em ${hoje} · página ${i + 1} de ${emps.length}`)));
   });
   return h('div', { class: 'doc relat' }, ...paginas);
 }

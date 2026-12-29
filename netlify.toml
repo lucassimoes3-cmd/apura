@@ -3,6 +3,29 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
+# a raiz é o site de apresentação; o sistema do escritório fica em /app
+# (o site repassa para /app os links de convite, de senha e o app instalado)
+[[redirects]]
+  from = "/"
+  to = "/site.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/app"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/termos"
+  to = "/site.html"
+  status = 200
+
+[[redirects]]
+  from = "/privacidade"
+  to = "/site.html"
+  status = 200
+
 # Área do cliente: o mesmo site, aberto em /cliente (instalável no celular)
 [[redirects]]
   from = "/cliente"

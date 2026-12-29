@@ -38,7 +38,7 @@ export async function viewBiblioteca({ S, cabecalho }) {
       h('div', { class: 'bwrap' }, lado,
         h('div', { class: 'bmain' },
           h('div', { class: 'bhero', style: { '--c': sg.cor } }, h('div', null, h('small', null, sg.grupo || 'Regime especial'), h('h2', null, sg.nome)),
-            h('a', { class: 'btn ghost sm', href: 'assets/manuais/' + sg.manual, target: '_blank', rel: 'noopener' }, icon('doc', 14), 'Abrir o manual (PDF)')),
+            h('a', { class: 'btn ghost sm', href: '/assets/manuais/' + sg.manual, target: '_blank', rel: 'noopener' }, icon('doc', 14), 'Abrir o manual (PDF)')),
           h('ul', { class: 'bres' }, ...sg.resumo.map((t) => h('li', null, t))),
           h('div', { class: 'tabs2' }, ...[['regras', `Regras (${REGRAS.filter((r) => cadeia.includes(r.seg)).length})`], ['cadastro', 'Perguntas do cadastro'], ['prazos', 'Prazos do calendário']].map(([k, t]) => h('button', { class: ABA === k ? 'on' : '', onclick: () => { ABA = k; desenha(); } }, t))),
           ...corpo,

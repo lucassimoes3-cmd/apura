@@ -36,6 +36,7 @@ const PRECISA_V21 = 'Rode o SQL da versão 1.24.0 (schema_v21.sql) no Supabase p
 const PRECISA_V27 = 'Rode o SQL da versão 1.28.0 (schema_v27.sql) no Supabase para usar holerites, processos, boas-vindas e a leitura dos comunicados.';
 const PRECISA_V20 = 'Rode o SQL da versão 1.23.5 (schema_v20.sql) no Supabase para usar a Área do Cliente.';
 const PRECISA_V18 = 'Rode o SQL da versão 1.21 (schema_v18.sql) no Supabase para usar escritório compartilhado, favoritas e convenções.';
+const PRECISA_V29 = 'Rode o SQL da versão 1.29 (schema_v29.sql) no Supabase para usar este recurso do Monitoramento.';
 const PRECISA_V19 = 'Rode o SQL da versão 1.22 (schema_v19.sql) no Supabase para usar o Controle de entradas.';
 export const AVISO_EXCLUIR_NOTA = 'Esse lançamento só pode ser excluído pelo usuário que deu entrada ou pelo gestor do departamento.';
 const msgSql = (e) => String(e?.message || e || '').replace(/^.*?ERROR:\s*/, '');
@@ -359,14 +360,25 @@ export class SupabaseStore {
   }
   async manifestarNota(empresaId, chave, tpEvento, just) { return this._netlify({ acao: 'manifestar', empresa_id: empresaId, chave, tpEvento, just }); }
   async capturadas(empresaIds, { competencia } = {}) {
-    let q = this.sb.from('notas_capturadas').select('id,empresa_id,tipo,chave,numero,emit_cnpj,emit_nome,emit_uf,dest_cnpj,emissao,competencia,valor,situacao,manifestada,nao_reconhecida,origem,criado_em,expira_em').in('empresa_id', [].concat(empresaIds)).order('emissao', { ascending: true }).limit(5000);
-    if (competencia) q = q.eq('competencia', competencia);
-    q = q.neq('situacao', 'ignorada'); // nota de outro estabelecimento: fica só como controle, não aparece
-    const { data, error } = await q; if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); } return data;
+    const campos = 'id,empresa_id,tipo,chave,numero,emit_cnpj,emit_nome,emit_uf,dest_cnpj,emissao,competencia,valor,situacao,manifestada,nao_reconhecida,origem,criado_em,expira_em';
+    const busca = (cs) => { let q = this.sb.from('notas_capturadas').select(cs).in('empresa_id', [].concat(empresaIds)).order('emissao', { ascending: true }).limit(5000);
+      if (competencia) q = q.eq('competencia', competencia);
+      return q.neq('situacao', 'ignorada'); }; // nota de outro estabelecimento: fica só como controle, não aparece
+    let { data, error } = await busca(this._semInteg ? campos : campos + ',integrado_em');
+    // 1.29: sem o SQL v29 ainda não existe a coluna integrado_em → tudo conta como integrado (como era antes)
+    if (error && /integrado_em/.test(error.message || '')) { this._semInteg = true; ({ data, error } = await busca(campos)); }
+    if (error) { if (semTabela(error)) return []; throw new Error(erroAmigavel(error)); }
+    return this._semInteg ? data.map((n) => ({ ...n, integrado_em: n.criado_em || 'sim' })) : data;
   }
   async xmlCapturado(id) { const { data, error } = await this.sb.from('notas_capturadas').select('xml_gz').eq('id', id).single(); if (error || !data?.xml_gz) return null; return new TextDecoder().decode(await gunzip(Uint8Array.from(atob(data.xml_gz), (c) => c.charCodeAt(0)))); }
   async descartarCapturadas(empresaId, competencia) { ok(await this.sb.from('notas_capturadas').delete().eq('empresa_id', empresaId).eq('competencia', competencia)); }
   async marcarNaoReconhecida(id, v) { ok(await this.sb.from('notas_capturadas').update({ nao_reconhecida: v }).eq('id', id)); }
+  // 1.29: leva as notas capturadas da competência para o Fiscal (Fronteira, SPED, NFS-e e Auditoria passam a vê-las)
+  async integrarCapturadas(empresaId, competencia) {
+    if (this._semInteg) throw new Error(PRECISA_V29);
+    const { data, error } = await this.sb.from('notas_capturadas').update({ integrado_em: new Date().toISOString() }).eq('empresa_id', empresaId).eq('competencia', competencia).is('integrado_em', null).select('id');
+    if (error) throw new Error(/integrado_em/.test(error.message || '') ? PRECISA_V29 : erroAmigavel(error)); return (data || []).length;
+  }
   async importarSaidas(empresaId, notas) {
     const linhas = [];
     for (const n of notas) { const gz = await gzip(new TextEncoder().encode(n.xml)); let s2 = ''; for (let i = 0; i < gz.length; i += 8192) s2 += String.fromCharCode.apply(null, gz.subarray(i, i + 8192)); const { xml, ...m } = n; void xml; linhas.push({ ...m, empresa_id: empresaId, tipo: 'saida', origem: 'zip', xml_gz: btoa(s2) }); }
@@ -564,7 +576,40 @@ export class SupabaseStore {
     const { data, error } = await this.sb.from('notas_arquivo').update({ excluida_em: new Date().toISOString(), excluida_nome: nome || '' }).eq('id', id).select('id');
     if (error) throw new Error(/só pode ser excluído/i.test(error.message || '') ? AVISO_EXCLUIR_NOTA : erroAmigavel(error));
     if (!data?.length) throw new Error(AVISO_EXCLUIR_NOTA);
+  }  // ---- 1.29: Monitoramento — certidões (PDF) e cadastro de fornecedores do escritório
+  async certidoes(empresaIds) {
+    const { data, error } = await this.sb.from('certidoes').select('*').in('empresa_id', [].concat(empresaIds)).order('validade', { ascending: false }).limit(5000);
+    if (error) { if (semTabela(error)) { const e = new Error(PRECISA_V29); e.semSql = true; throw e; } throw new Error(erroAmigavel(error)); } return data;
   }
+  async salvarCertidao(x) {
+    const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por;
+    const res = id ? await this.sb.from('certidoes').update(r).eq('id', id).select().single() : await this.sb.from('certidoes').insert(r).select().single();
+    if (res.error && semTabela(res.error)) throw new Error(PRECISA_V29); return ok(res);
+  }
+  async excluirCertidao(c) {
+    if (c.arquivo) await this.sb.storage.from('arquivos').remove([c.arquivo]).catch(() => {});
+    ok(await this.sb.from('certidoes').delete().eq('id', c.id));
+  }
+  async enviarPdfCertidao(empresaId, arquivo) {
+    const caminho = `${empresaId}/certidoes/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.pdf`;
+    const { error } = await this.sb.storage.from('arquivos').upload(caminho, arquivo, { contentType: 'application/pdf', upsert: false });
+    if (error) throw new Error(erroAmigavel(error)); return caminho;
+  }
+  async linkCertidao(caminho, nome) { const { data, error } = await this.sb.storage.from('arquivos').createSignedUrl(caminho, 300, nome ? { download: nome } : undefined); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
+  async fornecedores(escId) {
+    let q = this.sb.from('fornecedores').select('*').order('nome').limit(5000);
+    q = escId ? q.eq('escritorio_id', escId) : q.is('escritorio_id', null);
+    const { data, error } = await q;
+    if (error) { if (semTabela(error)) { const e = new Error(PRECISA_V29); e.semSql = true; throw e; } throw new Error(erroAmigavel(error)); } return data;
+  }
+  async salvarFornecedor(x) {
+    const { id, owner, criado_em, ...r } = x; void owner; void criado_em; r.alterado_em = new Date().toISOString();
+    const res = id ? await this.sb.from('fornecedores').update(r).eq('id', id).select().single() : await this.sb.from('fornecedores').insert(r).select().single();
+    if (res.error) { if (semTabela(res.error)) throw new Error(PRECISA_V29); if (/duplicate|unique/i.test(res.error.message || '')) throw new Error('Já existe um fornecedor com este CNPJ no escritório.'); }
+    return ok(res);
+  }
+  async excluirFornecedor(id) { ok(await this.sb.from('fornecedores').delete().eq('id', id)); }
+
   async sindicatos(empresaId) { const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').eq('empresa_id', empresaId).order('nome'); if (error) { if (semTabela(error)) throw new Error(PRECISA_V18); throw new Error(erroAmigavel(error)); } return data || []; }
   async sindicatosDe(ids) { const l = [].concat(ids); if (!l.length) return []; const { data, error } = await this.sb.from('convencoes_sindicatos').select('*').in('empresa_id', l); return error ? [] : data || []; }
   async salvarSindicato(x) { const { id, criado_em, criado_por, ...r } = x; void criado_em; void criado_por; return ok(id ? await this.sb.from('convencoes_sindicatos').update(r).eq('id', id).select().single() : await this.sb.from('convencoes_sindicatos').insert(r).select().single()); }
@@ -818,6 +863,47 @@ export class DemoStore {
   }
   async podeExcluirNotaArquivo(id) { const r = (this.db.notasArquivo || []).find((y) => y.id === id); return !!r && (r.criado_por === 'demo' || this._gestorCompras(r.empresa_id)); }
   async excluirNotaArquivo(id, nome = '') { const r = (this.db.notasArquivo || []).find((y) => y.id === id); if (!r) return; if (!(await this.podeExcluirNotaArquivo(id))) throw new Error(AVISO_EXCLUIR_NOTA); r.excluida_em = new Date().toISOString(); r.excluida_nome = nome; r.excluida_por = 'demo'; }
+  // ---- 1.29: Monitoramento (demonstração: certidões, certificados e notas fictícias)
+  _monitSeed() {
+    if (this.db._monitOk) return; this.db._monitOk = true;
+    const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+    const ids = this.db.empresas.map((e) => e.id);
+    const tipos = [['federal', 'Receita Federal / PGFN'], ['estadual', 'SEFAZ-PB'], ['municipal', 'Prefeitura'], ['fgts', 'Caixa (FGTS)'], ['trabalhista', 'TST (CNDT)']];
+    const venc = { [ids[0]]: [120, 9, 55, -4, 160], [ids[1]]: [150, 70, 25, 21, 170], [ids[2]]: [80, 40, 12, 28, 140], [ids[3]]: [-2, 60, 90, 6, 100] };
+    this.db.certidoes ||= [];
+    ids.forEach((eid, i) => (venc[eid] || [90, 60, 30, 20, 120]).forEach((v, j) => {
+      if (eid === ids[2] && j === 3) return; // uma empresa sem certidão do FGTS: aparece como "falta"
+      this.db.certidoes.push({ id: `ct-${i}-${j}`, empresa_id: eid, tipo: tipos[j][0], orgao: tipos[j][1], situacao: 'Negativa', numero: `${(i + 1) * 1000 + j}.${2026}`, emissao: d(v - (j === 3 ? 30 : 180)), validade: d(v), arquivo: '', nome_arquivo: `certidao-${tipos[j][0]}.pdf`, criado_nome: 'Visitante', criado_em: new Date().toISOString() });
+    }));
+    this.db.certificados ||= [];
+    const val = [210, 18, -3, 95];
+    ids.forEach((eid, i) => { if (i < val.length && !this.db.certificados.some((c) => c.empresa_id === eid)) { const e = this.db.empresas[i]; this.db.certificados.push({ empresa_id: eid, titular: e.razao, cnpj: e.cnpj, validade: d(val[i]), enviado_em: new Date().toISOString() }); } });
+    this.db.capturadas ||= [];
+    const forn = [['Distribuidora Aurora Ltda', '12345678000195', 'PE'], ['Atacado Boa Vista', '23456789000110', 'PB'], ['Embalagens Sol Nascente', '34567890000123', 'SP'], ['Laticínios Serra Azul', '45678901000134', 'PB'], ['Indústria Ficticia SA', '56789012000145', 'CE']];
+    const agora = new Date(); const comps = [-1, 0].map((n) => { const x = new Date(agora.getFullYear(), agora.getMonth() + n, 1); return x.toISOString().slice(0, 7); });
+    ids.slice(0, 3).forEach((eid, i) => comps.forEach((comp, ci) => {
+      for (let k = 0; k < 6 + i * 2; k++) {
+        const f = forn[(k + i) % forn.length]; const num = String(7100 + i * 300 + ci * 50 + k);
+        const exp = new Date(); exp.setDate(exp.getDate() + 30 - ci * 4 - i);
+        this.db.capturadas.push({ id: `cm-${i}-${ci}-${k}`, empresa_id: eid, tipo: k % 5 === 4 ? 'cte' : 'nfe', chave: `25${comp.slice(2, 4)}${comp.slice(5, 7)}${f[1]}55001${num.padStart(9, '0')}1${String(k).padStart(8, '0')}${k % 10}`, numero: num, emit_cnpj: f[1], emit_nome: f[0], emit_uf: f[2], dest_cnpj: this.db.empresas[i].cnpj, emissao: `${comp}-${String(3 + k * 3).padStart(2, '0')}`, competencia: comp, valor: Math.round((380 + k * 517.35 + i * 120) * 100) / 100, situacao: 'completa', origem: 'demo', criado_em: new Date(Date.now() - (k + 1) * 36e5).toISOString(), expira_em: exp.toISOString().slice(0, 10), integrado_em: k < 3 ? new Date().toISOString() : null });
+      }
+    }));
+    this.db.fornecedores ||= [{ id: 'fo-1', escritorio_id: null, nome: 'Distribuidora Aurora Ltda', cnpj: '12345678000195', apelidos: ['Distribuidora Aurora Ltda'] }, { id: 'fo-2', escritorio_id: null, nome: 'Atacado Boa Vista', cnpj: '23456789000110', apelidos: ['Atacado Boa Vista'] }];
+  }
+  async certidoes(ids) { this._monitSeed(); const l = [].concat(ids); return this.db.certidoes.filter((c) => l.includes(c.empresa_id)).sort((a, b) => String(b.validade).localeCompare(String(a.validade))); }
+  async salvarCertidao(x) { this._monitSeed(); if (x.id) { const i = this.db.certidoes.findIndex((c) => c.id === x.id); this.db.certidoes[i] = { ...this.db.certidoes[i], ...x }; return this.db.certidoes[i]; } const n = { ...x, id: 'ct-' + Date.now() + Math.random().toString(36).slice(2, 5), criado_em: new Date().toISOString(), criado_nome: 'Visitante' }; this.db.certidoes.push(n); return n; }
+  async excluirCertidao(c) { this.db.certidoes = (this.db.certidoes || []).filter((x) => x.id !== c.id); }
+  async enviarPdfCertidao(eid, arquivo) { (this.db.pdfsCert ||= {})[eid + '/' + arquivo.name] = arquivo; return eid + '/' + arquivo.name; }
+  async linkCertidao(caminho) { const f = this.db.pdfsCert?.[caminho]; if (!f) throw new Error('Modo demonstração: certidão de exemplo, sem arquivo.'); return URL.createObjectURL(f); }
+  async fornecedores(esc) { this._monitSeed(); return this.db.fornecedores.filter((f) => (f.escritorio_id || null) === (esc || null)).sort((a, b) => a.nome.localeCompare(b.nome)); }
+  async salvarFornecedor(x) {
+    this._monitSeed(); const cn = String(x.cnpj || '');
+    if (cn && this.db.fornecedores.some((f) => f.id !== x.id && f.cnpj === cn && (f.escritorio_id || null) === (x.escritorio_id || null))) throw new Error('Já existe um fornecedor com este CNPJ no escritório.');
+    if (x.id) { const i = this.db.fornecedores.findIndex((f) => f.id === x.id); this.db.fornecedores[i] = { ...this.db.fornecedores[i], ...x }; return this.db.fornecedores[i]; }
+    const n = { apelidos: [], ...x, id: 'fo-' + Date.now() + Math.random().toString(36).slice(2, 5) }; this.db.fornecedores.push(n); return n;
+  }
+  async excluirFornecedor(id) { this.db.fornecedores = (this.db.fornecedores || []).filter((f) => f.id !== id); }
+  async integrarCapturadas(eid, comp) { this._monitSeed(); let n = 0; for (const x of this.db.capturadas || []) if (x.empresa_id === eid && x.competencia === comp && !x.integrado_em) { x.integrado_em = new Date().toISOString(); n++; } return n; }
   async sindicatos(eid) { return (this.db.sindicatos ||= []).filter((x) => x.empresa_id === eid); }
   async sindicatosDe(ids) { return (this.db.sindicatos ||= []).filter((x) => ids.includes(x.empresa_id)); }
   async salvarSindicato(x) { this.db.sindicatos ||= []; if (x.id) { const i = this.db.sindicatos.findIndex((y) => y.id === x.id); this.db.sindicatos[i] = { ...this.db.sindicatos[i], ...x }; return this.db.sindicatos[i]; } if (this.db.sindicatos.some((y) => y.empresa_id === x.empresa_id && y.cnpj === x.cnpj)) throw new Error('Este sindicato já está cadastrado nesta empresa.'); const n = { status: 'novo', status_texto: '', achados: [], monitorar: true, ...x, id: 'sd-' + Date.now() + Math.random().toString(36).slice(2, 6), criado_em: new Date().toISOString() }; this.db.sindicatos.push(n); return n; }
@@ -870,7 +956,7 @@ export class DemoStore {
   async lerArquivo(eid, mod, comp) { return this.db.txts?.[`${eid}/${mod}`]?.[comp] || null; }
   async salvarPrecos(lista) { const l = (this.db.precos ||= []); for (const p of lista) if (!l.some((x) => x.empresa_id === p.empresa_id && x.chave_nota === p.chave_nota && x.chave_prod === p.chave_prod)) l.push({ ...p, id: 'pr-' + Math.random().toString(36).slice(2) }); }
   async precos(ids, { de } = {}) { const l = [].concat(ids); return (this.db.precos ||= []).filter((p) => l.includes(p.empresa_id) && (!de || p.competencia >= de)).sort((a, b) => String(a.data).localeCompare(String(b.data))); }
-  async certificados(ids) { const l = [].concat(ids); return (this.db.certificados ||= []).filter((c) => l.includes(c.empresa_id)); }
+  async certificados(ids) { this._monitSeed(); const l = [].concat(ids); return (this.db.certificados ||= []).filter((c) => l.includes(c.empresa_id)); }
   async enviarCertificado(id, bytes, senha) { void bytes; if (!senha) throw new Error('Informe a senha do certificado.'); const e = this.db.empresas.find((x) => x.id === id); const m = { empresa_id: id, titular: e.razao, cnpj: e.cnpj, validade: new Date(Date.now() + 300 * 864e5).toISOString().slice(0, 10), enviado_em: new Date().toISOString() }; this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id).concat(m); return m; }
   async removerCertificado(id) { this.db.certificados = (this.db.certificados || []).filter((c) => c.empresa_id !== id); }
   async testarSefazNetlify(id) { void id; const t = (ms) => ({ ok: true, status: 200, ms, tls: 'TLSv1.2', cifra: 'ECDHE-RSA-AES256-SHA384' }); return { ok: true, via: 'netlify', regiao: 'us-east-2', pais: 'US', cidade: 'Columbus', ip: '0.0.0.0', testes: [{ nome: 'NF-e · Distribuição (Ambiente Nacional)', sem: t(150), com: t(210) }, { nome: 'NF-e · Eventos (Ciência da Operação)', sem: t(140), com: t(200) }, { nome: 'CT-e · Distribuição', sem: t(160), com: t(220) }] }; }
@@ -886,7 +972,7 @@ export class DemoStore {
     return { ok: true, conta, total: Object.values(conta).reduce((a, b) => a + b, 0), mensagens: ['Modo demonstração: notas fictícias.'] };
   }
   async manifestarNota() { return { ok: true, cStat: '135', xMotivo: 'Evento registrado (demonstração)' }; }
-  async capturadas(ids, { competencia } = {}) { const l = [].concat(ids); return (this.db.capturadas || []).filter((n) => l.includes(n.empresa_id) && n.situacao !== 'ignorada' && (!competencia || n.competencia === competencia)); }
+  async capturadas(ids, { competencia } = {}) { this._monitSeed(); const l = [].concat(ids); return (this.db.capturadas || []).filter((n) => l.includes(n.empresa_id) && n.situacao !== 'ignorada' && (!competencia || n.competencia === competencia)); }
   async xmlCapturado() { return null; }
   async descartarCapturadas(id, comp) { this.db.capturadas = (this.db.capturadas || []).filter((n) => !(n.empresa_id === id && n.competencia === comp)); }
   async marcarNaoReconhecida(nid, v) { const n = (this.db.capturadas || []).find((x) => x.id === nid); if (n) n.nao_reconhecida = v; }

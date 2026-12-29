@@ -66,6 +66,7 @@ export function clear(el) { while (el.firstChild) el.removeChild(el.firstChild);
 
 // --------- ícones (SVG fixos, sem dados do usuário) ---------
 const I = {
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6.4-6.4"/><circle cx="16" cy="9" r=".9" fill="currentColor"/>',
   pend: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8.5 15l2.5 2.5 4.5-4.5"/>',
   front: '<path d="M2 7h11v9H2zM13 10h4l4 4v2h-8z"/><circle cx="6.5" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
   sped: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
@@ -181,7 +182,7 @@ export function confirmar({ titulo, texto, ok = 'Confirmar', cancelar = 'Cancela
 
 // logo (usa os arquivos do usuário, sem fundo)
 export function logoImg(escuro, cls = 'logo') {
-  return h('img', { class: cls, src: escuro ? 'assets/logo-escuro.svg' : 'assets/logo.svg', alt: 'apura.' });
+  return h('img', { class: cls, src: escuro ? '/assets/logo-escuro.svg' : '/assets/logo.svg', alt: 'apura.' });
 }
 
 // ---------------------------------------------------------------- tabelas que ordenam ao clicar no título da coluna
