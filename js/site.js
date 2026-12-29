@@ -23,7 +23,15 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const j 
 // ---------------------------------------------------------------- topo e menu
 const topo = $('#topo');
 const flut = $('#flut-whats');
-const aoRolar = () => { topo.classList.toggle('rolou', scrollY > 8); flut.classList.toggle('ve', scrollY > innerHeight * 0.75); };
+// no celular, o botão do WhatsApp sai da frente quando um celular de exemplo passa pelo canto de baixo da tela
+let celNoCanto = false;
+if ('IntersectionObserver' in window) {
+  const vistos = new Set();
+  const io = new IntersectionObserver((es) => { for (const e of es) { if (e.isIntersecting) vistos.add(e.target); else vistos.delete(e.target); } celNoCanto = vistos.size > 0; aoRolar(); }, { rootMargin: '-62% 0px 0px 0px' });
+  document.querySelectorAll('.cel, .q-cel').forEach((c) => io.observe(c));
+  window.__observaCel = (el) => el.querySelectorAll('.cel').forEach((c) => io.observe(c));
+}
+const aoRolar = () => { topo.classList.toggle('rolou', scrollY > 8); flut.classList.toggle('ve', scrollY > innerHeight * 0.75 && !(celNoCanto && innerWidth <= 640)); };
 addEventListener('scroll', aoRolar, { passive: true }); aoRolar();
 $('#ano').textContent = String(new Date().getFullYear());
 const entrar = $('#entrar'), entrarBt = $('#entrar-bt');
@@ -77,7 +85,7 @@ $$('#pv-cores button').forEach((b) => b.addEventListener('click', () => {
   cel.style.setProperty('--cor', b.dataset.cor);
 }));
 const iniciais = (s) => (s.trim().split(/\s+/).filter((w) => w.length > 2 || /^[A-Z]/.test(w)).slice(0, 2).map((w) => w[0]).join('') || 'a.').toUpperCase();
-$('#pv-nome').addEventListener('input', (e) => { const v = e.target.value.trim() || 'Seu escritório'; $('#ms-nome').textContent = v; $('#ms-ic').textContent = iniciais(v); });
+$('#pv-nome').addEventListener('input', (e) => { const v = e.target.value.trim() || 'Contabilidade Modelo'; $('#ms-nome').textContent = v; $('#ms-ic').textContent = iniciais(v); });
 const giro = () => {
   const r = $('#emp-vis').getBoundingClientRect(); const meio = r.top + r.height / 2; const k = Math.max(0, Math.min(1, 1 - (meio - innerHeight * 0.5) / (innerHeight * 0.6)));
   cel.style.setProperty('--giro', `${(-28 * (1 - k)).toFixed(2)}deg`);
@@ -87,7 +95,7 @@ if (!calmo) { addEventListener('scroll', giro, { passive: true }); giro(); }
 // ---------------------------------------------------------------- departamentos
 const pc = (img, alt, tit = 'apuraweb.com.br/app') => `<div class="pc"><div class="pc-barra"><i></i><i></i><i></i><span>${tit}</span></div><img src="/assets/site/img/${img}" alt="${alt}" width="1800" height="1125" loading="lazy"></div>`;
 const STATUS = `<div class="iph-status"><b>9:41</b><span class="iph-ic"><svg viewBox="0 0 18 12" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" aria-hidden="true"><path d="M8 2.2c2.5 0 4.8 1 6.5 2.6l1.2-1.3A11 11 0 0 0 8 .4 11 11 0 0 0 .3 3.5l1.2 1.3A9.2 9.2 0 0 1 8 2.2zm0 3.7c1.5 0 2.9.6 3.9 1.5l1.2-1.3A7.4 7.4 0 0 0 8 4.1a7.4 7.4 0 0 0-5.1 2l1.2 1.3A5.6 5.6 0 0 1 8 5.9zM8 9.6l2.2-2.3a3.3 3.3 0 0 0-4.4 0z"/></svg><svg class="bat" viewBox="0 0 27 13" aria-hidden="true"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="2.2" y="2.2" width="19.6" height="8.6" rx="2"/><path d="M25 4.5v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2z" fill-opacity=".45"/></svg></span></div><div class="iph-ilha"></div>`;
-const celHtml = (img, alt, marca) => `<div class="cel"><div class="iphone"><div class="iph-tela">${STATUS}<div class="iph-app"><img src="/assets/site/img/${img}" alt="${alt}" width="780" height="1688" loading="lazy">${marca ? '<div class="marca-sob"><span class="ms-ic" style="color:#14213D">PC</span><span class="ms-nome">Prisma Contabilidade</span></div>' : ''}</div><div class="iph-home"></div></div></div></div>`;
+const celHtml = (img, alt, marca) => `<div class="cel"><div class="iphone"><div class="iph-tela">${STATUS}<div class="iph-app"><img src="/assets/site/img/${img}" alt="${alt}" width="780" height="1688" loading="lazy">${marca ? '<div class="marca-sob"><span class="ms-ic" style="color:#14213D">CM</span><span class="ms-nome">Contabilidade Modelo</span></div>' : ''}</div><div class="iph-home"></div></div></div></div>`;
 const ABAS = {
   fiscal: { t: 'Fiscal', p: 'Tudo o que cada empresa precisa entregar e pagar no mês, num painel só. O apura. avisa o que está vencendo e o que ficou para trás.',
     l: ['Fronteira calculada direto do XML, nota por nota', 'SPED Fiscal, SPED Contribuições e Simples Nacional', 'Agenda de obrigações com os prazos de cada regime'], v: pc('pc-empresa.webp', 'Resumo fiscal de uma empresa'),
@@ -104,10 +112,10 @@ const ABAS = {
     mais: { p: 'O DP acompanha cada funcionário do cadastro à rescisão e avisa antes do prazo, para nada virar multa ou pagamento em dobro.',
       l: ['Férias vencidas, a vencer e em dobro', 'Convenção coletiva com os pisos por cargo', 'Auditoria de ponto e banco de horas', 'Escala de trabalho montada pelo gerente, por link, sem login', 'Integração com a folha', 'Fator R para o Simples Nacional'],
       f: [pc('pc-funcionarios.webp', 'Funcionários', 'Funcionários'), pc('pc-pessoal.webp', 'Painel do DP', 'Departamento Pessoal')] } },
-  monitoramento: { t: 'Monitoramento', p: 'As notas de compra chegam pelo certificado e você controla o que já deu entrada. Certidões e vencimentos da carteira inteira, à vista.',
-    l: ['Captura de NF-e, CT-e e NFS-e pelo certificado', 'Controle de entradas por estabelecimento', 'Certidões com aviso antes de vencer'], v: pc('pc-entradas.webp', 'Controle de entradas'),
+  monitoramento: { t: 'Monitoramento', p: 'A carteira inteira numa tela: notas capturadas, entradas, certidões e certificados, com o que está vencendo em primeiro lugar.',
+    l: ['Radar da carteira com os alertas de todas as empresas', 'Captura de NF-e, CT-e e NFS-e pelo certificado, integrada ao Fiscal', 'Certidões em PDF com aviso antes de vencer'], v: pc('pc-radar.webp', 'Radar da carteira'),
     mais: { p: 'O Monitoramento vigia a carteira inteira de uma vez: o que chegou, o que falta e o que está vencendo, sem abrir empresa por empresa.',
-      l: ['Captura automática de madrugada, sem repetir nota', 'Ciência da operação para liberar o XML completo', 'Controle de entradas da matriz e das filiais', 'Notas que não deram entrada, cruzadas com o SPED', 'Certidões e certificado digital com aviso de vencimento'],
+      l: ['Captura automática de madrugada, sem repetir nota', 'Integrar com o Fiscal: as notas vão para o Fronteira, o SPED e a NFS-e quando você conferir', 'Controle de entradas da matriz e das filiais', 'Cadastro de fornecedores do escritório, com CNPJ', 'Relatório de notas faltantes de entrada, cruzado com o SPED', 'Certidões Federal, Estadual, Municipal, FGTS e Trabalhista com aviso de vencimento'],
       f: [pc('pc-captura.webp', 'Captura de notas', 'Captura de notas'), pc('pc-entradas.webp', 'Controle de entradas', 'Controle de entradas')] } },
   cliente: { t: 'Área do cliente', p: 'O app do seu cliente, com a marca do seu escritório. Guias, pedidos, certidões e mensagens, tudo no celular dele.',
     l: ['Guia conferida antes de chegar ao cliente', 'Aviso na hora, com “marcar como paga”', 'Você vê quem já viu e quem já pagou'],
@@ -128,7 +136,7 @@ function mostraAba(k, anima = true) {
   const poe = () => {
     $('#p-tit').innerHTML = a.t + (k === 'contabil' ? ' <em class="breve">em breve</em>' : ''); $('#p-txt').textContent = a.p;
     $('#p-lista').innerHTML = a.l.map((x) => `<li>${x}</li>`).join('');
-    $('#p-vis').innerHTML = a.v; requestAnimationFrame(() => painel.classList.remove('trocando'));
+    $('#p-vis').innerHTML = a.v; window.__observaCel?.($('#p-vis')); requestAnimationFrame(() => painel.classList.remove('trocando'));
   };
   if (!anima || calmo) return poe();
   painel.classList.add('trocando'); setTimeout(poe, 220);
@@ -185,16 +193,17 @@ import('/js/views/fronteiraAvulsa.js').then((m) => { calcularAvulsa = m.calcular
 function calcula() {
   if (!calcularAvulsa) return;
   const sn = $('#c-sn').checked; const cl = $('#c-dest').value;
-  const d = { uf: $('#c-uf').value, vProd: String(num($('#c-valor').value)), vFrete: String(num($('#c-frete').value)), classe: cl, remetente: sn ? 'simples' : 'normal', pCredSN: '', origem: 'nacional', destino: 'normal', atividade: 'comercio',
-    vDesc: '', vOutro: '', vIPI: '', vICMS: '', aliq: '', freteCte: '', st: false, mva: '', descricao: '' };
+  const d = { uf: $('#c-uf').value, vProd: String(num($('#c-valor').value)), vFrete: String(num($('#c-frete').value)), classe: cl, remetente: 'normal', pCredSN: '', origem: 'nacional', destino: 'normal', atividade: 'comercio',
+    vDesc: '', vOutro: '', vIPI: '', vICMS: sn ? '0' : '', aliq: '', freteCte: '', st: false, mva: '', descricao: '' };
   if (!num(d.vProd)) { $('#r-valor').textContent = '—'; $('#r-rec').textContent = 'Informe o valor dos produtos'; $('#r-det').innerHTML = ''; return; }
   let r; try { r = calcularAvulsa(d); } catch { $('#r-valor').textContent = '—'; $('#r-rec').textContent = 'Não foi possível calcular'; return; }
   const L = r.linha || {}; const g = L.g1106 || L.g1154;
   if (!g) { $('#r-valor').textContent = brl(0); $('#r-rec').textContent = 'Sem Fronteira para esta operação'; $('#r-det').innerHTML = ''; return; }
   $('#r-valor').textContent = brl(g.icms);
-  $('#r-rec').textContent = `Receita ${L.g1106 ? '1106' : '1154'} · ${cl === 'revenda' ? 'antecipação' : 'diferencial de alíquotas'}`;
+  $('#r-tit').textContent = L.g1106 ? 'ICMS ST por Entradas a recolher' : 'ICMS Normal Fronteira (DIFAL a recolher)';
+  $('#r-rec').textContent = `Receita ${L.g1106 ? '1106' : '1154'}`;
   const linha = (t, v) => `<div><dt>${t}</dt><dd>${v}</dd></div>`;
-  $('#r-det').innerHTML = linha('Valor da operação', brl(r.valor)) + linha('Alíquota de origem', sn ? 'Simples Nacional' : pct(r.aliq / 100)) +
+  $('#r-det').innerHTML = linha('Valor da operação', brl(r.valor)) + linha('Alíquota de origem', pct(r.aliq / 100)) +
     linha('Base de cálculo', brl(g.bc)) + linha('Crédito da nota', brl(g.cred || 0));
 }
 ['#c-uf', '#c-valor', '#c-frete', '#c-dest', '#c-sn'].forEach((s) => { $(s).addEventListener('input', calcula); $(s).addEventListener('change', calcula); });
@@ -225,3 +234,13 @@ function abreLegal(k, empilha = true) {
 $$('[data-legal]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); abreLegal(a.dataset.legal); }));
 addEventListener('popstate', () => { const m = location.pathname.match(/^\/(termos|privacidade)\/?$/); if (m) abreLegal(m[1], false); else if (!$('#legal').hidden) { $('#legal').hidden = true; document.body.style.overflow = ''; } });
 { const m = location.pathname.match(/^\/(termos|privacidade)\/?$/); if (m) abreLegal(m[1], false); }
+
+// etapas: no celular e no tablet (sem o palco ao lado), cada passo leva a própria imagem
+document.querySelectorAll('#lista-etapas li').forEach((li, i) => {
+  const q = document.querySelectorAll('#palco .quadro')[i]; if (!q) return;
+  const m = document.createElement('div'); m.className = 'et-mini'; m.setAttribute('aria-hidden', 'true');
+  m.appendChild((q.querySelector('.pc') || q.querySelector('.cel')).cloneNode(true));
+  m.querySelectorAll('img').forEach((im) => im.setAttribute('loading', 'lazy'));
+  li.querySelector('div').appendChild(m);
+  window.__observaCel?.(m);
+});

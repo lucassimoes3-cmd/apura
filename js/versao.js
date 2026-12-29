@@ -1,6 +1,10 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.29.0';
+export const VERSAO = '1.29.1';
 export const NOVIDADES = [
+  { versao: '1.29.1', data: '2026-12-29', itens: [
+    'Monitoramento: Controle de entradas direto no menu (busca a empresa, com as favoritas e as últimas usadas em cima) e no quadro da tela inicial',
+    'Site: imagens do app do cliente refeitas, celular encaixado na abertura, simulador com “Nota sem crédito destacado” e ajustes no celular e no tablet',
+  ] },
   { versao: '1.29.0', data: '2026-12-29', itens: [
     'Novo site do apura. em apuraweb.com.br, com o login em “Entrar” (o sistema fica em apuraweb.com.br/app)',
     'Tela inicial nova: os departamentos lado a lado, com as pendências urgentes numa bolinha laranja; ao clicar, abre o quadro com as pendências agrupadas e os atalhos',

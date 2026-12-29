@@ -311,3 +311,37 @@ export function itensDeCertidoes(certidoes, emps, comp) {
   }
   return out;
 }
+
+// ============================================================================ CONTROLE DE ENTRADAS (menu do escritório)
+// Atalho do menu: escolher a empresa (favoritas e últimas usadas em cima) ou continuar na última.
+const ULT_K = 'apura.entradas.ult';
+export function lembrarEmpresaEntradas(id) { try { const l = JSON.parse(localStorage.getItem(ULT_K) || '[]').filter((x) => x !== id); localStorage.setItem(ULT_K, JSON.stringify([id, ...l].slice(0, 8))); } catch { /* */ } }
+export function viewEntradasEsc({ S, cabecalho, abrirEmpresa }) {
+  let ult = []; try { ult = JSON.parse(localStorage.getItem(ULT_K) || '[]'); } catch { /* */ }
+  const emps = S.empresas; const porId = new Map(emps.map((e) => [e.id, e]));
+  const recentes = ult.map((id) => porId.get(id)).filter(Boolean);
+  const fav = (e) => !!S.favoritos?.has(e.id);
+  const ir = (e) => abrirEmpresa(e.id, 'arquivo');
+  let busca = '';
+  const lista = h('div', { class: 'entlist', id: 'ent-lista' });
+  const linha = (e, extra = '') => h('button', { type: 'button', class: 'entrow', onclick: () => ir(e) },
+    h('span', { class: 'entic' }, (e.razao || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()),
+    h('span', { class: 'entn' }, h('b', null, nomeEmp(e)), h('small', null, `${ehMatriz(e) ? 'Matriz' : 'Filial'} · ${fmtCNPJ(e.cnpj)}`)),
+    extra ? h('span', { class: 'pill gray' }, extra) : null, h('span', { class: 'rseta' }, '›'));
+  function desenha() {
+    const q = normNome(busca); const qd = soDigitos(busca);
+    const passa = (e) => !q || normNome(nomeEmp(e)).includes(q) || (qd.length > 2 && String(e.cnpj).includes(qd));
+    const ord = [...emps].filter(passa).sort((a, b) => (fav(b) - fav(a)) || (recentes.indexOf(a) === -1 ? 999 : recentes.indexOf(a)) - (recentes.indexOf(b) === -1 ? 999 : recentes.indexOf(b)) || nomeEmp(a).localeCompare(nomeEmp(b)));
+    const mostra = ord.slice(0, 60);
+    lista.replaceChildren(...(mostra.length ? mostra.map((e) => linha(e, fav(e) ? '★ favorita' : recentes.includes(e) ? 'usada há pouco' : '')) : [h('div', { class: 'small muted', style: { padding: '16px' } }, 'Nenhuma empresa encontrada.')]),
+      ord.length > 60 ? h('div', { class: 'small muted', style: { padding: '10px 14px' } }, `+ ${ord.length - 60} empresa(s): digite para encontrar`) : null);
+  }
+  const inp = h('input', { class: 'input', id: 'ent-busca', placeholder: 'Buscar empresa ou CNPJ', autocomplete: 'off', oninput: (ev) => { busca = ev.target.value; desenha(); }, onkeydown: (ev) => { if (ev.key === 'Enter') lista.querySelector('.entrow')?.click(); } });
+  desenha(); setTimeout(() => inp.focus(), 60);
+  const ultima = recentes[0];
+  return h('div', { class: 'vin', id: 'entradas-esc' },
+    cabecalho('Controle de entradas', 'Escolha a empresa para dar entrada nas notas que chegaram'),
+    ultima ? h('button', { type: 'button', class: 'card entcont', id: 'ent-continuar', onclick: () => ir(ultima) }, h('span', { class: 'entic big' }, icon('doc', 20)),
+      h('span', { class: 'entn' }, h('small', null, 'Continuar na última empresa'), h('b', null, nomeEmp(ultima))), h('span', { class: 'btn primary sm' }, 'Abrir')) : null,
+    h('div', { class: 'card entcard' }, h('div', { class: 'arqbusca fbusca' }, icon('search', 16), inp), lista));
+}

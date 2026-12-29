@@ -28,8 +28,8 @@ const ILU = {
     <path d="M40 26h58l14 14v58a7 7 0 0 1-7 7H47a7 7 0 0 1-7-7z" fill="#fff"/><path d="M98 26v14h14"/>
     <path d="M52 50h34M52 62h40M52 74h22"/><path d="M80 94l16-18"/><circle cx="81" cy="78" r="3.4"/><circle cx="95" cy="92" r="3.4"/></g></svg>`,
   monit: `<svg viewBox="0 0 130 110" class="ilu" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="58" cy="56" r="42" fill="#fff"/><circle cx="58" cy="56" r="26" fill="var(--ilu-f)"/><circle cx="58" cy="56" r="10"/><path d="M58 56l30-30"/>
-    <circle cx="76" cy="44" r="4" fill="currentColor"/><circle cx="42" cy="70" r="3" fill="currentColor"/><rect x="92" y="62" width="30" height="38" rx="5" fill="#fff"/><path d="M99 74h16M99 84h16M99 94h9"/></g></svg>`,
+    <circle cx="58" cy="56" r="42" fill="none"/><circle cx="58" cy="56" r="26" fill="var(--ilu-f)"/><circle cx="58" cy="56" r="10"/><path d="M58 56l30-30"/>
+    <circle cx="76" cy="44" r="4" fill="currentColor"/><circle cx="42" cy="70" r="3" fill="currentColor"/><rect x="92" y="62" width="30" height="38" rx="5" fill="var(--ilu-f)"/><path d="M99 74h16M99 84h16M99 94h9"/></g></svg>`,
   compras: `<svg viewBox="0 0 130 110" class="ilu" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M10 18h16l12 52h58l12-38H34" fill="#fff"/><path d="M38 70l-4 14h66"/><circle cx="46" cy="96" r="7" fill="var(--ilu-f)"/><circle cx="90" cy="96" r="7" fill="var(--ilu-f)"/>
     <path d="M56 46h30M60 32v28" /><rect x="96" y="8" width="26" height="26" rx="6" fill="var(--ilu-f)"/><path d="M103 21h12M109 15v12"/></g></svg>`,
@@ -51,7 +51,7 @@ const saudacao = () => { const hr = new Date().getHours(); return hr < 12 ? 'Bom
 // atalhos de cada departamento (telas do escritório: abrem já dentro do departamento)
 const ATALHOS = {
   fiscal: [['pendencias', 'Pendências'], ['agenda', 'Agenda'], ['empresas', 'Empresas']],
-  monit: [['captura', 'Captura de notas'], ['certidoes', 'Certidões'], ['fornecedores', 'Fornecedores'], ['empresas', 'Empresas']],
+  monit: [['entradas', 'Controle de entradas'], ['captura', 'Captura de notas'], ['certidoes', 'Certidões'], ['fornecedores', 'Fornecedores'], ['empresas', 'Empresas']],
   compras: [['pendencias', 'Pendências'], ['empresas', 'Empresas']],
   dp: [['pendencias', 'Pendências'], ['agenda', 'Agenda'], ['empresas', 'Empresas']],
   financeiro: [],

@@ -5,7 +5,7 @@ import { h, icon, toast, fmtData, fmtDataHora, confirmar, compLonga } from '../u
 import { abrirModal } from './fronteira.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 import { AVISO_EXCLUIR_NOTA } from '../store.js';
-import { abrirFornecedores } from './monitoramento.js';
+import { abrirFornecedores, lembrarEmpresaEntradas } from './monitoramento.js';
 
 const sem = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const numN = (s) => String(s || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -16,6 +16,7 @@ const mesLongo = (ym) => { const t = compLonga(ym); return t.charAt(0).toUpperCa
 
 export async function viewArquivoNotas({ S, cabecalho }) {
   const store = S.store; const emp = S.empresa;
+  lembrarEmpresaEntradas(emp.id);
   // estabelecimentos do grupo (matriz + filiais vinculadas): ver e dar entrada em cada um, ou em todos
   const todas = S.todasEmpresas || [];
   const ehFil = (e) => (e?.perfil_fiscal?.estab ? e.perfil_fiscal.estab === 'filial' : !!e?.cnpj && String(e.cnpj).slice(8, 12) !== '0001');
