@@ -1,6 +1,14 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.28.3';
+export const VERSAO = '1.28.4';
 export const NOVIDADES = [
+  { versao: '1.28.4', data: '2026-12-28', itens: [
+    'Auditoria do SPED Fiscal (PB): cada problema com o código da regra (EST, DOC, ITM, TRI, APU, CIA, INV, PRO, INF…), a confiança e o tipo de correção — automática, você aprova ou corrigir na origem',
+    'Auditoria: novas conferências — chave de acesso (dígito, modelo e número), nota escriturada duas vezes, CFOP de saída em entrada, C190 repetido (junta sozinho), débitos e créditos do E110 contra os documentos, ST (E210/E250), DIFAL (E300), código do E111, mês do E116, energia, comunicação e frete (CT-e) com crédito indevido, 1010 × bloco 1 e o 1601',
+    'Auditoria: CIAP (1/48, índice de saídas e crédito no E111), inventário (total, estoque negativo, custo zero, unidade, H020), bloco K (período, estoque negativo, insumo sem cadastro) e TARE/regime especial vencido no período',
+    'Auditoria: antes de baixar o TXT corrigido, mostra o ICMS a recolher antes e depois; cada correção fica no histórico com quem fez, quando, a regra e os valores; o saldo do E110 só muda se você aprovar uma correção que mexe na apuração',
+    'Auditoria: exposição estimada a multas da PB (5% por nota não informada ou divergente, teto de 400 UFR-PB por período) e o prazo de retificação sem autorização (último dia do 3º mês seguinte)',
+    'Controle de entradas: sugestão de fornecedor só a partir da 3ª letra; a entrada só salva com número, fornecedor e data de emissão completa (avisa o que falta e leva o cursor até o campo)',
+  ] },
   { versao: '1.28.3', data: '2026-12-28', itens: ['Controle de entradas: ao dar entrada numa filial, a sugestão de fornecedor usa os nomes do grupo inteiro (matriz e filiais)'] },
   { versao: '1.28.2', data: '2026-12-28', itens: [
     'Simples Nacional: novo módulo no Fiscal. Importe as notas do mês (NF-e, NFC-e e NFS-e) e veja faturamento, RBT12, faixa, alíquota efetiva, imposto por imposto e o DAS a recolher; compras aparecem só para informação; confira com o valor do PGDAS-D; o extrato do PGDAS-D é pedido uma vez para guardar os meses anteriores',

@@ -130,7 +130,7 @@ export async function viewArquivoNotas({ S, cabecalho }) {
     const fecharSug = () => { sug.replaceChildren(); opc = []; at = -1; };
     const marcaSug = () => [...sug.children].forEach((c, i) => c.classList.toggle('on', i === at));
     function mostraSug() {
-      const q = sem(iForn.value); if (!q) { fecharSug(); return; }
+      const q = sem(iForn.value).trim(); if (q.length < 3) { fecharSug(); return; }  // só a partir da 3ª letra
       opc = forn.filter((f) => sem(f.nome).includes(q) && sem(f.nome) !== q).slice(0, 6); at = opc.length ? 0 : -1;
       sug.replaceChildren(...opc.map((f, i) => h('div', { class: 'arqsugi' + (i === at ? ' on' : ''), onmousedown: (e) => { e.preventDefault(); escolhe(f); } }, h('span', null, f.nome), h('small', null, `${f.n} nota${f.n === 1 ? '' : 's'} já registrada${f.n === 1 ? '' : 's'}${grupo.length > 1 ? ' no grupo' : ''}`))));
     }
@@ -148,9 +148,13 @@ export async function viewArquivoNotas({ S, cabecalho }) {
     const erroMsg = (t, cls = 'err') => { msg.className = `msg ${cls} slim`; msg.replaceChildren(...[].concat(t)); };
     async function salvar(continuar) {
       const numero = iNum.value.trim(); const fornecedor = iForn.value.trim().replace(/\s+/g, ' '); const emissao = iEm.value || null;
-      if (!numN(numero)) { erroMsg('Informe o número da NF-e.'); iNum.focus(); return; }
-      if (!fornecedor) { erroMsg('Informe o fornecedor.'); iForn.focus(); return; }
-      if (emissao && emissao > new Date().toISOString().slice(0, 10)) { erroMsg('A data de emissão está no futuro. Confira.'); iEm.focus(); return; }
+      // os três campos são obrigatórios: sem eles não salva, nem pelo Enter
+      const falta = (el, t) => { [iNum, iForn, iEm].forEach((x) => x.classList.toggle('arqerr', x === el)); erroMsg(t); el.focus(); };
+      if (!numN(numero)) { falta(iNum, 'Falta o número da NF-e.'); return; }
+      if (!fornecedor) { falta(iForn, 'Falta o fornecedor.'); return; }
+      if (!emissao || !/^(19|20)\d\d-\d\d-\d\d$/.test(emissao)) { falta(iEm, 'Falta a data de emissão completa (dia, mês e ano).'); return; }
+      if (emissao > new Date().toISOString().slice(0, 10)) { falta(iEm, 'A data de emissão está no futuro. Confira.'); return; }
+      [iNum, iForn, iEm].forEach((x) => x.classList.remove('arqerr'));
       // mesma nota (número + fornecedor) já registrada? avisa uma vez; Enter de novo salva mesmo assim
       const chave = numN(numero) + '|' + sem(fornecedor);
       if (dupOk !== chave) {
@@ -181,12 +185,12 @@ export async function viewArquivoNotas({ S, cabecalho }) {
       salvar(true);
     };
     for (const i of [iNum, iForn, iEm]) i.addEventListener('keydown', enter);
-    for (const i of [iNum, iForn]) i.addEventListener('input', () => { if (msg.classList.contains('err') || msg.classList.contains('warn')) msg.className = 'msg slim hide'; });
+    for (const i of [iNum, iForn, iEm]) i.addEventListener('input', () => { i.classList.remove('arqerr'); if (msg.classList.contains('err') || msg.classList.contains('warn')) msg.className = 'msg slim hide'; });
     const campo = (rot, el, extra = null) => h('label', { class: 'arqcampo' }, h('span', null, rot), el, extra);
     const iEst = grupo.length > 1 ? h('select', { class: 'input', id: 'arq-est-nota', onchange: (e) => { estDaNota = e.target.value; } },
       h('option', { value: '' }, 'Escolha o estabelecimento'), ...grupo.map((x) => h('option', { value: x.id, selected: x.id === estDaNota }, rotEst(x)))) : null;
     const fechar = abrirModal(ed ? 'Editar nota' : 'Dar entrada em nota', [
-      h('p', { class: 'small muted', style: { margin: '-4px 0 14px' } }, ed ? 'Corrija o que precisar. A data e a hora da entrada ficam como estão.' : 'Três campos e Enter. A data e a hora entram sozinhas.'),
+      h('p', { class: 'small muted', style: { margin: '-4px 0 14px' } }, ed ? 'Corrija o que precisar. A data e a hora da entrada ficam como estão.' : 'Número, fornecedor e data de emissão, depois Enter. A data e a hora da entrada vêm sozinhas.'),
       iEst ? campo('Estabelecimento que recebeu', iEst) : null,
       campo('Número da NF-e', iNum), h('div', { class: 'arqfornw' }, campo('Fornecedor', iForn, h('small', { class: 'arqdica' }, 'Tab aceita a sugestão')), sug), campo('Data de emissão', iEm), info, msg,
     ], ed ? [['Salvar alteração', () => salvar(false), 'primary']] : [['Salvar e fechar', () => salvar(false), 'ghost'], ['Salvar e dar outra (Enter)', () => salvar(true), 'primary']]);

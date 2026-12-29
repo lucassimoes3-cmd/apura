@@ -5,7 +5,8 @@ import { lerArquivos } from '../fiscal/leitura.js';
 import { lerSpedEfd, bytesParaTexto, textoParaBytes } from '../fiscal/sped.js';
 import { auditarNotas, auditarSped, corrigirSped, GRAV } from '../fiscal/auditoria.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
-import { imprimir } from './fronteira.js';
+import { imprimir, abrirModal } from './fronteira.js';
+import { MODO, CONF, prazoRetificacao } from '../fiscal/auditoriaPB.js';
 import { decodificar, lerContrib, base as baseContrib, baseDeXmls, analisar as analisarContrib } from '../fiscal/contrib.js';
 import { REGRAS, segmento } from '../fiscal/biblioteca.js';
 
@@ -38,8 +39,8 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
     store.auditorias(emp.id).then((l) => {
       hist.replaceChildren(h('h3', null, 'Histórico de auditorias'), !l.length ? h('div', { class: 'small muted' }, 'Nenhuma auditoria salva ainda.') : h('table', { class: 'tbl', 'data-ord': 'aud-hist' },
         h('thead', null, h('tr', null, h('th', null, 'Data'), h('th', null, 'Competência'), h('th', null, 'Análise'), h('th', { class: 'r' }, 'Nota de saúde'), h('th', { class: 'r' }, 'Erros'), h('th', { class: 'r' }, 'Atenção'), h('th', { class: 'r' }, 'Impacto'))),
-        h('tbody', null, ...l.map((a) => h('tr', null, h('td', null, fmtData(String(a.criado_em).slice(0, 10))), h('td', null, compBarra(String(a.competencia).slice(0, 7))), h('td', null, (a.fontes || []).join(' + ')),
-          h('td', { class: 'r' }, h('span', { class: 'pill ' + corSaude(a.resumo?.saude) }, String(a.resumo?.saude ?? '—'))), h('td', { class: 'r num' }, String(a.resumo?.erro ?? 0)), h('td', { class: 'r num' }, String(a.resumo?.atencao ?? 0)), h('td', { class: 'r num' }, fmtMoeda(a.resumo?.impacto || 0)))))));
+        h('tbody', null, ...l.map((a) => h('tr', null, h('td', null, fmtData(String(a.criado_em).slice(0, 10))), h('td', null, compBarra(String(a.competencia).slice(0, 7))), h('td', null, (a.fontes || []).join(' + '), a.resumo?.aplicadas != null ? h('div', { class: 'small muted' }, `${a.resumo.aplicadas} correção(ões) · por ${a.resumo.por || '—'}${a.resumo.antes && a.resumo.depois ? ` · a recolher ${fmtMoeda(a.resumo.antes.recolher)} → ${fmtMoeda(a.resumo.depois.recolher)}` : ''}`) : null),
+          h('td', { class: 'r' }, a.resumo?.aplicadas != null ? '' : h('span', { class: 'pill ' + corSaude(a.resumo?.saude) }, String(a.resumo?.saude ?? '—'))), h('td', { class: 'r num' }, a.resumo?.aplicadas != null ? '' : String(a.resumo?.erro ?? 0)), h('td', { class: 'r num' }, a.resumo?.aplicadas != null ? '' : String(a.resumo?.atencao ?? 0)), h('td', { class: 'r num' }, fmtMoeda(a.resumo?.impacto || 0)))))));
     }).catch((e) => hist.replaceChildren(h('h3', null, 'Histórico de auditorias'), h('div', { class: 'small muted' }, e.message)));
     return h('div', null, h('div', { class: 'audgrid' },
       card('aud-notas', icon('nfse', 20), 'Notas fiscais', 'XML ou PDF de entradas e saídas: tributação, CST, CFOP, valores', () => { F.modo = 'notas'; redesenha(); }),
@@ -102,12 +103,13 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
       if (outros.length) { const r = await lerArquivos(outros); F.xmls.push(...r.notas.filter((x) => x.origem === 'xml')); }
       if (!F.sp) { toast('Importe o TXT do SPED Fiscal.'); redesenha(); return; }
       espera(`Analisando ${F.sp.docs.length.toLocaleString('pt-BR')} documentos…`); await new Promise((r) => setTimeout(r, 30));
+      if (!F.regimes) F.regimes = await store.regimes([emp.id]).catch(() => []);
       analisarSped(true);
     } catch (e) { toast(e.message); }
   }
   function analisarSped(salvar) {
-    F.resS = auditarSped(F.sp, emp, { xmls: F.xmls, garantido: F.garantido || 0 });
-    F.marcados = new Set(F.resS.achados.filter((a) => a.fix && a.sev === 'erro').map((a) => a.id));
+    F.resS = auditarSped(F.sp, emp, { xmls: F.xmls, garantido: F.garantido || 0, regimes: F.regimes || [] });
+    F.marcados = new Set(F.resS.achados.filter((a) => a.modo === 'auto' && a.sev === 'erro').map((a) => a.id));   // só os erros com correção automática; “você aprova” e sugestões ficam desmarcadas
     if (salvar) salvarHist(['SPED Fiscal', ...(F.xmls.length ? ['XMLs'] : [])], F.resS);
     redesenha();
   }
@@ -115,7 +117,7 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
     if (!F.sp) return h('div', null, zona('aud-drop-sped', 'TXT do SPED Fiscal (EFD ICMS/IPI)', '.txt,.xml,.zip', importarSped),
       h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Opcional: junto com o TXT, solte os XMLs do mês para cruzar nota por nota (valor, situação e notas não escrituradas).'));
     return h('div', null,
-      h('div', { class: 'card slim audinfo' }, h('span', null, h('b', null, F.nomeArq || 'SPED'), ` · ${F.sp.nome} · ${fmtData(F.sp.ini)} a ${fmtData(F.sp.fim)} · ${F.sp.docs.length} documentos`, F.xmls.length ? ` · cruzado com ${F.xmls.length} XML(s)` : ''),
+      h('div', { class: 'card slim audinfo' }, h('span', null, h('b', null, F.nomeArq || 'SPED'), ` · ${F.sp.nome} · ${fmtData(F.sp.ini)} a ${fmtData(F.sp.fim)} · ${F.sp.docs.length} documentos`, F.xmls.length ? ` · cruzado com ${F.xmls.length} XML(s)` : '', ` · retificação sem autorização até ${fmtData(prazoRetificacao(F.sp.ini))}`),
         h('span', { style: { display: 'flex', gap: '8px' } },
           h('button', { class: 'btn ghost sm', onclick: () => { const i = h('input', { type: 'file', multiple: true, accept: '.xml,.zip', onchange: async () => { const r = await lerArquivos([...i.files]); F.xmls.push(...r.notas.filter((x) => x.origem === 'xml')); analisarSped(false); } }); i.click(); } }, '+ XMLs para cruzar'),
           h('button', { class: 'btn ghost sm', id: 'aud-sp-recomecar', onclick: async () => { if (await confirmar({ titulo: 'Recomeçar a análise do SPED?', texto: 'O TXT e os XMLs importados nesta tela serão descartados.', ok: 'Recomeçar', cancelar: 'Cancelar' })) { F.sp = null; F.xmls = []; F.resS = null; redesenha(); } } }, '↺ Recomeçar'))),
@@ -155,14 +157,34 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
           h('button', { class: 'btn ghost sm', onclick: () => { F.spc = null; F.resC = null; F.xmlsC = []; redesenha(); } }, '↺ Recomeçar'))),
       resultado(F.resC, 'contrib'));
   }
-  function gerarCorrigido() {
+  async function gerarCorrigido() {
     const sel = F.resS.achados.filter((a) => a.fix && F.marcados.has(a.id));
     if (!sel.length) { toast('Marque pelo menos uma correção.'); return; }
     const R = corrigirSped(F.sp, sel);
+    const n = (v) => Number(String(v ?? '').replace(',', '.')) || 0;
+    const e0 = F.sp.L.find((r) => r[1] === 'E110'); const antes = e0 ? { recolher: n(e0[13]), credor: n(e0[14]) } : null; const depois = R.e110;
     const nome = `SPED ${compBarra(S.comp).replace('/', '-')} ${emp.razao.slice(0, 30)} AUDITADO.txt`.replace(/[^\p{L}\p{N} ._-]/gu, '');
-    baixar(new Blob([textoParaBytes(R.texto)], { type: 'text/plain' }), nome);
-    store.registrar(emp.id, 'auditoria', 'SPED corrigido pela Auditoria', { texto: `${sel.length} correção(ões) aplicada(s)` }).catch(() => {});
-    toast(`TXT corrigido baixado: ${sel.length} correção(ões).`);
+    const quem = S.perfil?.chamar || String(S.perfil?.nome || '').split(' ')[0] || 'Usuário';
+    const lin = (t, a, d) => h('tr', null, h('td', null, t), h('td', { class: 'r num' }, fmtMoeda(a)), h('td', { class: 'r num' }, fmtMoeda(d)), h('td', { class: 'r num ' + (d - a > 0.004 ? 'neg' : d - a < -0.004 ? 'pos' : '') }, d - a ? fmtMoeda(d - a) : '—'));
+    const corpo = h('div', { id: 'aud-simula' },
+      h('p', { class: 'small muted', style: { margin: '0 0 10px' } }, 'Confira o efeito antes de baixar. O arquivo original não muda; o corrigido é um arquivo novo, para importar no PVA, assinar e transmitir.'),
+      antes && depois ? h('table', { class: 'tbl', style: { marginBottom: '12px' } }, h('thead', null, h('tr', null, h('th', null, 'Apuração (E110)'), h('th', { class: 'r' }, 'Antes'), h('th', { class: 'r' }, 'Depois'), h('th', { class: 'r' }, 'Diferença'))),
+        h('tbody', null, lin('ICMS a recolher', antes.recolher, depois.recolher), lin('Saldo credor a transportar', antes.credor, depois.credor))) : null,
+      h('div', { class: 'small', style: { fontWeight: '700', margin: '4px 0 6px' } }, `${sel.length} correção(ões)`),
+      h('div', { class: 'audsimlista' }, ...sel.slice(0, 60).map((a) => h('div', null, h('span', { class: 'audcod' }, a.cod), ` ${a.titulo}`, a.nota ? h('span', { class: 'muted' }, ` · NF ${a.nota.numero}`) : null, a.atual || a.certo ? h('div', { class: 'small muted' }, `${a.atual || '—'} → ${a.certo || '—'}`) : null)),
+        sel.length > 60 ? h('div', { class: 'small muted' }, `e mais ${sel.length - 60}`) : null),
+      h('p', { class: 'small muted', style: { marginTop: '10px' } }, `Fica registrado no histórico: ${quem}, data e hora, regra, valores de antes e depois.`));
+    const fechar = abrirModal('Antes e depois da correção', [corpo], [['Baixar TXT corrigido', async () => {
+      fechar(); baixar(new Blob([textoParaBytes(R.texto)], { type: 'text/plain' }), nome);
+      const dif = antes && depois ? Math.round((depois.recolher - antes.recolher) * 100) / 100 : 0;
+      try {
+        await store.salvarAuditoria({ empresa_id: emp.id, competencia: S.comp + '-01', fontes: ['Correção do SPED Fiscal'],
+          resumo: { aplicadas: sel.length, por: quem, arquivo: F.nomeArq || '', antes, depois, impacto: dif },
+          achados: sel.map(({ fix, ...a }) => ({ ...a, aplicado_em: new Date().toISOString(), por: quem })) });
+      } catch (e) { if (!/schema_v7/.test(e.message)) toast('Histórico não salvo: ' + e.message); }
+      store.registrar(emp.id, 'auditoria', 'SPED corrigido pela Auditoria', { texto: `${sel.length} correção(ões) aplicada(s) por ${quem}` }).catch(() => {});
+      toast(`TXT corrigido baixado: ${sel.length} correção(ões).`);
+    }, 'primary']]);
   }
 
   // ---------------------------------------------------------------- resultado (comum)
@@ -188,8 +210,9 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
       h('button', { class: 'btn ghost sm', id: 'aud-xlsx', onclick: () => relatorioXlsx(R, tipo) }, 'Excel'));
     const fixaveis = tipo === 'sped' ? R.achados.filter((a) => a.fix) : [];
     const corr = tipo === 'sped' && fixaveis.length ? h('div', { class: 'card audcorr' },
-      h('div', null, h('b', null, `${F.marcados.size} de ${fixaveis.length} correção(ões) marcada(s)`), h('div', { class: 'small muted' }, 'Só o que estiver marcado entra no TXT corrigido. O resto fica como está.')),
-      h('div', { style: { display: 'flex', gap: '8px' } },
+      h('div', null, h('b', null, `${F.marcados.size} de ${fixaveis.length} correção(ões) marcada(s)`), h('div', { class: 'small muted' }, 'Erros com correção automática (contagens, agrupamentos) já vêm marcados. As de “Você aprova” mudam crédito ou débito: marque uma a uma. O resto se corrige na origem.')),
+      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+        h('button', { class: 'btn ghost sm', id: 'aud-marcar-auto', onclick: () => { F.marcados = new Set(fixaveis.filter((a) => a.modo === 'auto' && a.sev === 'erro').map((a) => a.id)); redesenha(); } }, 'Só as automáticas'),
         h('button', { class: 'btn ghost sm', onclick: () => { F.marcados = new Set(fixaveis.map((a) => a.id)); redesenha(); } }, 'Marcar todas'),
         h('button', { class: 'btn ghost sm', onclick: () => { F.marcados = new Set(); redesenha(); } }, 'Desmarcar'),
         h('button', { class: 'btn ghost sm', onclick: () => abrir(emp.id, 'sped') }, 'Abrir no SPED Fiscal'),
@@ -198,13 +221,13 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
     const linha = (a) => h('tr', { class: 'sev-' + a.sev },
       tipo === 'sped' ? h('td', null, a.fix ? h('input', { type: 'checkbox', checked: F.marcados.has(a.id), onchange: (e) => { e.target.checked ? F.marcados.add(a.id) : F.marcados.delete(a.id); redesenha(); } }) : null) : null,
       h('td', null, h('span', { class: 'pill ' + COR[a.sev] }, GRAV[a.sev])),
-      h('td', null, h('b', null, a.titulo), h('div', { class: 'small muted' }, a.grupo, a.reg ? ` · ${a.reg}` : '', a.base ? ` · ${a.base}` : '')),
+      h('td', null, a.cod ? h('span', { class: 'audcod' }, a.cod) : null, h('b', null, a.titulo), h('div', { class: 'small muted' }, a.grupo, a.reg ? ` · ${a.reg}` : '', a.base ? ` · ${a.base}` : '', a.conf ? ` · confiança ${CONF[a.conf].toLowerCase()}` : '')),
       h('td', null, a.nota ? h('div', null, h('b', null, `NF ${a.nota.numero}`), h('div', { class: 'small muted pn' }, a.nota.part || '')) : h('span', { class: 'muted' }, '—'),
         a.item ? h('div', { class: 'small muted pn', title: a.item.desc }, /C190/.test(a.item.desc) ? 'Resumo da nota (C190)' : `item ${a.item.n} · ${a.item.desc}`) : null),
       h('td', { class: 'small' }, a.atual), h('td', { class: 'small' }, a.certo),
       h('td', { class: 'r num' }, a.impacto ? fmtMoeda(a.impacto) : ''),
-      h('td', null, h('span', { class: 'tagc ' + a.corrige }, a.corrige === 'sozinho' ? 'Correção automática' : 'Corrigir na origem')));
-    return h('div', null, kp, corr, barra, h('div', { class: 'tcard', style: { maxHeight: 'calc(100vh - 340px)', overflow: 'auto' } }, h('table', { class: 'tbl audtab', 'data-ord': 'aud-' + tipo },
+      h('td', null, tagModo(a)));
+    return h('div', null, kp, tipo === 'sped' ? cartaoMultas(R.penalidades) : null, corr, barra, h('div', { class: 'tcard', style: { maxHeight: 'calc(100vh - 340px)', overflow: 'auto' } }, h('table', { class: 'tbl audtab', 'data-ord': 'aud-' + tipo },
       h('thead', null, h('tr', null, tipo === 'sped' ? h('th', null, '') : null, h('th', null, 'Gravidade'), h('th', null, 'Problema'), h('th', null, 'Nota / item'), h('th', null, 'Como está'), h('th', null, 'Correto'), h('th', { class: 'r' }, 'Impacto'), h('th', null, 'Correção'))),
       h('tbody', null, ...agrupar(vis).slice(0, 500).flatMap((g) => (g.lista.length < 3 ? g.lista.map(linha) : [linhaGrupo(g), ...(F.abertos.has(g.chave) ? g.lista.slice(0, 200).map((a) => { const tr = linha(a); tr.classList.add('filho'); return tr; }) : [])]))))),
       vis.length > 500 ? h('div', { class: 'small muted', style: { padding: '8px' } }, `Mostrando os 500 primeiros. Use os filtros.`) : null);
@@ -216,27 +239,36 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
       return h('tr', { class: 'grupo sev-' + a.sev + (ab ? ' aberto' : ''), onclick: () => { ab ? F.abertos.delete(g.chave) : F.abertos.add(g.chave); redesenha(); } },
         tipo === 'sped' ? h('td', null, g.lista.some((x) => x.fix) ? h('input', { type: 'checkbox', checked: g.lista.filter((x) => x.fix).every((x) => F.marcados.has(x.id)), onclick: (e) => e.stopPropagation(), onchange: (e) => { for (const x of g.lista.filter((y) => y.fix)) e.target.checked ? F.marcados.add(x.id) : F.marcados.delete(x.id); redesenha(); } }) : null) : null,
         h('td', null, h('span', { class: 'pill ' + COR[a.sev] }, GRAV[a.sev])),
-        h('td', null, h('b', null, `${a.titulo} · ${g.lista.length} ${notas.length ? 'notas' : 'ocorrências'}`), h('div', { class: 'small muted' }, a.grupo, a.base ? ` · ${a.base}` : '')),
+        h('td', null, a.cod ? h('span', { class: 'audcod' }, a.cod) : null, h('b', null, `${a.titulo} · ${g.lista.length} ${notas.length ? 'notas' : 'ocorrências'}`), h('div', { class: 'small muted' }, a.grupo, a.base ? ` · ${a.base}` : '', a.conf ? ` · confiança ${CONF[a.conf].toLowerCase()}` : '')),
         h('td', null, h('div', { class: 'small muted pn' }, notas.length ? `NF ${notas.slice(0, 4).join(', ')}${notas.length > 4 ? ` e mais ${notas.length - 4}` : ''}` : '—'), h('a', { class: 'small' }, ab ? 'Fechar a lista ▴' : 'Ver a lista ▾')),
         h('td', { class: 'small' }, a.atual), h('td', { class: 'small' }, a.certo),
         h('td', { class: 'r num' }, imp ? fmtMoeda(imp) : ''),
-        h('td', null, h('span', { class: 'tagc ' + a.corrige }, a.corrige === 'sozinho' ? 'Correção automática' : 'Corrigir na origem')));
+        h('td', null, tagModo(a)));
     }
   }
+  function cartaoMultas(P) {
+    if (!P || !P.linhas.length) return null;
+    return h('div', { class: 'card slim audmulta', id: 'aud-multas' },
+      h('div', { class: 'audmh' }, h('b', null, 'Exposição estimada a multas (PB)'), h('span', { class: 'pill amber' }, fmtMoeda(P.total))),
+      h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, 'Hipótese'), h('th', { class: 'r' }, 'Docs'), h('th', null, 'Cálculo'), h('th', { class: 'r' }, 'Estimativa'))),
+        h('tbody', null, ...P.linhas.map((l) => h('tr', null, h('td', null, h('b', null, l.hip), h('div', { class: 'small muted' }, l.base)), h('td', { class: 'r num' }, String(l.qtd)), h('td', { class: 'small' }, l.calculo, l.teto ? h('div', { class: 'small muted' }, `limitado a 400 UFR-PB (${fmtMoeda(P.teto)}); sem teto daria ${fmtMoeda(l.bruto)}`) : null), h('td', { class: 'r num' }, fmtMoeda(l.valor)))))),
+      h('div', { class: 'small muted', style: { marginTop: '6px' } }, `UFR-PB ${fmtMoeda(P.ufr.valor)}${P.ufr.exato ? '' : ` (valor de ${compBarra(P.ufr.mes)}, o último conhecido)`}. `, P.avisos.join(' ')));
+  }
+  const tagModo = (a) => { const m = a.modo || (a.corrige === 'sozinho' ? 'auto' : 'bloqueado'); return h('span', { class: 'tagc ' + m }, MODO[m]); };
   const kpi = (t, v, cor = '') => h('div', { class: 'kpi ' + cor }, h('div', { class: 'small muted' }, t), h('div', { class: 'v num', style: { fontSize: '15px' } }, v));
 
   function relatorioXlsx(R, tipo) {
     baixar(gerarXlsx([{ nome: 'Auditoria', titulo: `Auditoria ${tipo === 'sped' ? 'do SPED Fiscal' : 'das notas'} · ${emp.razao} · ${compBarra(S.comp)} · nota ${R.saude}/100`,
-      colunas: [{ titulo: 'Gravidade', largura: 10 }, { titulo: 'Tipo', largura: 12 }, { titulo: 'Problema', largura: 42 }, { titulo: 'NF', largura: 10 }, { titulo: 'Participante', largura: 30 }, { titulo: 'Item', largura: 30 },
+      colunas: [{ titulo: 'Gravidade', largura: 10 }, { titulo: 'Regra', largura: 9 }, { titulo: 'Confiança', largura: 10 }, { titulo: 'Tipo', largura: 12 }, { titulo: 'Problema', largura: 42 }, { titulo: 'NF', largura: 10 }, { titulo: 'Participante', largura: 30 }, { titulo: 'Item', largura: 30 },
         { titulo: 'Como está', largura: 28 }, { titulo: 'Correto', largura: 34 }, { titulo: 'Base legal', largura: 30 }, { titulo: 'Impacto', tipo: 'moeda' }, { titulo: 'Correção', largura: 16 }],
-      linhas: R.achados.map((a) => [GRAV[a.sev], a.grupo, a.titulo, a.nota?.numero || '', a.nota?.part || '', a.item ? `${a.item.n} · ${a.item.desc}` : '', a.atual, a.certo, a.base, a.impacto || 0, a.corrige === 'sozinho' ? 'Correção automática' : 'Corrigir na origem']) }], 'apura.'),
+      linhas: R.achados.map((a) => [GRAV[a.sev], a.cod || '', a.conf ? CONF[a.conf] : '', a.grupo, a.titulo, a.nota?.numero || '', a.nota?.part || '', a.item ? `${a.item.n} · ${a.item.desc}` : '', a.atual, a.certo, a.base, a.impacto || 0, MODO[a.modo || (a.corrige === 'sozinho' ? 'auto' : 'bloqueado')]]) }], 'apura.'),
     `Auditoria ${tipo === 'sped' ? 'SPED' : 'notas'} ${compBarra(S.comp).replace('/', '-')}.xlsx`);
   }
   function relatorioPdf(R, tipo) {
     const por = (sev) => R.achados.filter((a) => a.sev === sev);
     const bloco = (sev) => por(sev).length ? [h('h3', { style: { margin: '14px 0 6px' } }, `${GRAV[sev]} (${por(sev).length})`), h('table', { class: 'dtab' },
       h('thead', null, h('tr', null, h('th', null, 'Problema'), h('th', null, 'Nota'), h('th', null, 'Como está'), h('th', null, 'Correto'), h('th', { class: 'r' }, 'Impacto'))),
-      h('tbody', null, ...por(sev).map((a) => h('tr', null, h('td', null, h('b', null, a.titulo), a.item ? h('div', null, `item ${a.item.n} · ${a.item.desc}`) : null, a.base ? h('div', { style: { color: '#555' } }, a.base) : null),
+      h('tbody', null, ...por(sev).map((a) => h('tr', null, h('td', null, h('b', null, (a.cod ? a.cod + ' · ' : '') + a.titulo), a.item ? h('div', null, `item ${a.item.n} · ${a.item.desc}`) : null, a.base ? h('div', { style: { color: '#555' } }, a.base) : null),
         h('td', null, a.nota ? `NF ${a.nota.numero}${a.nota.part ? ' · ' + a.nota.part : ''}` : a.reg || '—'), h('td', null, a.atual), h('td', null, a.certo), h('td', { class: 'r' }, a.impacto ? fmtMoeda(a.impacto) : '')))))] : [];
     const doc = h('div', { class: 'doc' },
       h('div', { class: 'dhead' }, h('div', null, h('div', { class: 'dt' }, `Relatório de auditoria ${tipo === 'sped' ? 'do SPED Fiscal' : 'das notas fiscais'}`),
@@ -244,7 +276,7 @@ export async function viewAuditoria({ S, abrir, cabecalho }) {
         h('div', { style: { textAlign: 'right' } }, h('div', { class: 'dt' }, `${R.saude}/100`), h('div', null, 'nota de saúde'))),
       h('p', null, `Erros: ${por('erro').length} · Atenção: ${por('atencao').length} · Sugestões: ${por('sugestao').length} · Impacto estimado: ${fmtMoeda(R.impacto)}`),
       ...bloco('erro'), ...bloco('atencao'), ...bloco('sugestao'),
-      h('p', { style: { marginTop: '16px', color: '#555' } }, 'Relatório gerado pelo apura. Os itens "corrigir na origem" dependem de correção no emissor da nota ou no cadastro do sistema contábil.'));
+      h('p', { style: { marginTop: '16px', color: '#555' } }, 'Relatório gerado pelo apura. Alerta não é multa constituída; aceitação no PVA não garante ausência de autuação. Os itens "corrigir na origem" dependem de correção no emissor da nota ou no cadastro do sistema contábil.'));
     imprimir(doc, `Auditoria ${emp.razao} ${compBarra(S.comp)}`);
   }
 

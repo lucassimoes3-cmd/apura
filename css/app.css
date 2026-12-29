@@ -1042,6 +1042,10 @@ body.demo #home { padding-top: 30px; }
 .pill.red { background: #FEF3F2; color: #B42318; }
 .tagc { font-size: 11px; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
 .tagc.sozinho { background: var(--green-50); color: #17724E; } .tagc.origem { background: #F2F4F7; color: #475467; }
+.tagc.auto { background: var(--green-50); color: #17724E; } .tagc.assistido { background: #FEF0C7; color: #93370D; } .tagc.bloqueado { background: #F2F4F7; color: #475467; }
+.audcod { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; color: #1E4E8C; background: #DCE9FB; border-radius: 6px; padding: 1px 6px; margin-right: 6px; vertical-align: 1px; white-space: nowrap; }
+.audsimlista { max-height: 260px; overflow: auto; display: grid; gap: 6px; font-size: 13px; }
+.audsimlista > div { padding: 6px 8px; background: #F8F9FB; border-radius: 8px; }
 @media (max-width: 900px) { .audgrid { grid-template-columns: 1fr; } }
 .audtab td.r { white-space: nowrap; }
 /* 1.7.1 — menu recolhido: cartão da empresa e "voltar" sem sobras; menu de departamento no padrão dos outros menus */
@@ -1690,6 +1694,7 @@ b.pn .esctag { white-space: nowrap; }
 .arqfornw { position: relative; }
 .arqsug { position: absolute; left: 0; right: 0; top: calc(100% - 8px); z-index: 5; background: #fff; border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 24, 40, .14); overflow: hidden; }
 .arqsug:empty { display: none; }
+.input.arqerr { border-color: #F04438; box-shadow: 0 0 0 3px rgba(240, 68, 56, .15); }
 .arqsugi { display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; cursor: pointer; font-size: 14px; }
 .arqsugi small { color: var(--mut); white-space: nowrap; } .arqsugi.on, .arqsugi:hover { background: #F1F6FE; }
 .arqinfo { background: #F4F6FA; border-radius: 10px; padding: 10px 14px; margin: 4px 0 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
@@ -2727,3 +2732,11 @@ tr.sn-fora td:last-child { opacity: 1; text-decoration: none; }
 .cvpisos { display: grid; gap: 8px; }
 .cvpl { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; gap: 8px; align-items: center; }
 td .pill.red + * { margin-left: 6px; }
+.audmulta { margin-bottom: 12px; border-left: 3px solid #F79009; }
+.audmulta .audmh { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.audmulta .tbl td, .audmulta .tbl th { padding: 6px 8px; }
+@media (max-width: 760px) {
+  .audinfo, .audcorr { flex-direction: column; align-items: stretch; }
+  .audinfo > span:last-child, .audcorr > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; }
+  .audmulta .audmh { flex-wrap: wrap; }
+}

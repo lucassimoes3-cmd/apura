@@ -1,6 +1,7 @@
 // apura. — Auditoria: regras de conferência das notas (XML/PDF) e do SPED Fiscal, conforme o segmento e o regime da empresa.
 // Só lê e aponta. A correção do SPED é feita em cima de uma cópia, apenas do que o usuário marcar.
 import { itensDaNota, infoNota, editar, recontarBlocos, subUso } from './sped.js';
+import { regrasPB, regrasPB2, penalidadesPB, aplicarPB, classificar } from './auditoriaPB.js';
 
 const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
 const dig = (s) => String(s || '').replace(/\D/g, '');
@@ -166,10 +167,10 @@ function dvCnpj(c) { c = dig(c); if (c.length !== 14 || /^(\d)\1+$/.test(c)) ret
  * sp: lido por lerSpedEfd. xmls: notas lidas (opcional) para o cruzamento. fronteira: crédito do garantido sugerido (opcional).
  * Cada achado pode trazer `fix` (correção automática) — só é aplicada se o usuário marcar.
  */
-export function auditarSped(sp, emp, { xmls = [], garantido = 0 } = {}) {
+export function auditarSped(sp, emp, { xmls = [], garantido = 0, regimes = [] } = {}) {
   const P = perfilDe(emp); const L = sp.L; const achados = [];
   let seq = 0;
-  const add = (sev, grupo, titulo, o = {}) => achados.push({ id: 'a' + (++seq), sev, grupo, titulo, nota: o.nota || null, item: o.item || null, reg: o.reg || '', linha: o.linha ?? null, atual: o.atual || '', certo: o.certo || '', base: o.base || '', impacto: r2(o.impacto || 0), corrige: o.fix ? 'sozinho' : 'origem', fix: o.fix || null });
+  const add = (sev, grupo, titulo, o = {}) => achados.push({ id: 'a' + (++seq), sev, grupo, titulo, nota: o.nota || null, item: o.item || null, reg: o.reg || '', linha: o.linha ?? null, atual: o.atual || '', certo: o.certo || '', base: o.base || '', impacto: r2(o.impacto || 0), corrige: o.fix ? 'sozinho' : 'origem', fix: o.fix || null, cod: o.cod || '', conf: o.conf || '', valorDoc: o.valorDoc || 0 });
   const refNota = (d, info) => ({ numero: info.numero, chave: info.chave, data: info.emissao, part: info.emit.nome, cnpj: info.emit.cnpj, dir: d.r[2] === '0' ? 'entrada' : 'saida' });
 
   // ---- estrutura e cadastro
@@ -236,14 +237,14 @@ export function auditarSped(sp, emp, { xmls = [], garantido = 0 } = {}) {
     // cruzamento com os XMLs
     if (xmls.length && info.chave) {
       const xm = xmls.find((n) => n.chave === info.chave);
-      if (xm && Math.abs((xm.totais?.vNF || 0) - info.vDoc) > 0.02) add('erro', 'Cruzamento', 'Valor da nota no SPED diferente do XML', { nota, reg: 'C100', atual: `SPED ${info.vDoc.toFixed(2)}`, certo: `XML ${(xm.totais?.vNF || 0).toFixed(2)}` });
+      if (xm && Math.abs((xm.totais?.vNF || 0) - info.vDoc) > 0.02) add('erro', 'Cruzamento', 'Valor da nota no SPED diferente do XML', { nota, valorDoc: xm.totais?.vNF || 0, reg: 'C100', atual: `SPED ${info.vDoc.toFixed(2)}`, certo: `XML ${(xm.totais?.vNF || 0).toFixed(2)}` });
       if (xm && ['101', '135'].includes(xm.cStat) && d.r[6] === '00') add('erro', 'Cruzamento', 'Nota cancelada escriturada como normal', { nota, reg: 'C100', atual: 'Situação 00 no SPED', certo: 'Situação 02 (cancelada)' });
     }
   }
   if (xmls.length) {
     const noSped = new Set(sp.docs.map((d) => d.r[9]).filter(Boolean));
     for (const n of xmls) if (n.chave && !noSped.has(n.chave) && !['101', '135'].includes(n.cStat) && (dig(n.dest?.cnpj) === P.cnpj || dig(n.emit.cnpj) === P.cnpj) && n.emissao >= sp.ini && n.emissao <= sp.fim)
-      add('erro', 'Cruzamento', dig(n.emit.cnpj) === P.cnpj ? 'Nota de saída não escriturada' : 'Nota de entrada não escriturada', { nota: { numero: n.numero, chave: n.chave, data: n.emissao, part: n.emit.nome, cnpj: n.emit.cnpj }, reg: 'C100', certo: 'Escriturar no Domínio e gerar o SPED de novo' });
+      add('erro', 'Cruzamento', dig(n.emit.cnpj) === P.cnpj ? 'Nota de saída não escriturada' : 'Nota de entrada não escriturada', { nota: { numero: n.numero, chave: n.chave, data: n.emissao, part: n.emit.nome, cnpj: n.emit.cnpj }, valorDoc: n.totais?.vNF || 0, reg: 'C100', certo: 'Escriturar no Domínio e gerar o SPED de novo' });
   }
 
   // ---- apuração (E110 / E111 / E116)
@@ -273,8 +274,13 @@ export function auditarSped(sp, emp, { xmls = [], garantido = 0 } = {}) {
   if (mes === '02' && !L.some((r) => r[1] === 'H010')) add('atencao', 'Inventário', 'Fevereiro sem inventário (H010)', { reg: 'H005', certo: 'Informar o inventário de 31/12 na EFD de fevereiro', base: 'Guia Prático da EFD, bloco H' });
   if (sp.docs.some((d) => d.r[2] === '0' && itensDaNota(sp, d).some((x) => /^.(551|406)$/.test(x.cfop))) && !L.some((r) => r[1] === 'G110')) add('atencao', 'CIAP', 'Entrada de ativo sem bloco G (CIAP)', { reg: 'G110', certo: 'Controlar o crédito do ativo em 1/48 no CIAP', base: 'LC 87/1996, art. 20, §5º' });
 
+  // ---- regras do manual de auditoria (PB): chaves, CFOP, C190, E110 × documentos, ST, DIFAL, energia, CT-e, bloco 1
+  regrasPB(sp, emp, P, add, { xmls });
+  regrasPB2(sp, emp, P, add, { regimes });
+  achados.forEach(classificar);
+  const penalidades = penalidadesPB(achados, sp);
   const docsCom = new Set(achados.filter((a) => a.sev === 'erro' && a.nota).map((a) => a.nota.chave || a.nota.numero));
-  return resumir(achados, sp.docs.length || 1, docsCom.size + (achados.some((a) => a.sev === 'erro' && !a.nota) ? 1 : 0), 0);
+  return resumir(achados, sp.docs.length || 1, docsCom.size + (achados.some((a) => a.sev === 'erro' && !a.nota) ? 1 : 0), 0, { penalidades });
 }
 
 /**
@@ -293,11 +299,18 @@ export function corrigirSped(sp, selecionados) {
   if (Object.keys(dec).length || remover.size) { R = editar(sp, dec, { remover }); linhas = R.linhas; }
   else linhas = sp.L.map((r) => r.slice());
   if (rem0200.size) linhas = linhas.filter((r) => !(r[1] === '0200' && rem0200.has(r[2])));
+  linhas = aplicarPB(linhas, selecionados);
   const e = linhas.find((r) => r[1] === 'E110');
-  if (e) {
+  // o saldo só é recalculado se uma correção marcada mexe na apuração (nada muda por baixo dos panos)
+  const mexeApuracao = e111 || R || selecionados.some((a) => ['totaisE110', 'e110'].includes(a.fix?.tipo));
+  if (e && mexeApuracao) {
+    const antesRec = cents(e[13]) + cents(e[15]);
     if (e111) { const soma = {}; for (const r of linhas.filter((x) => x[1] === 'E111')) if (r[2][2] === '0') { const c = CAMPO_AJ[r[2][3]]; if (c) soma[c] = (soma[c] || 0) + cents(r[4]); } for (const c of [4, 5, 8, 9]) e[c] = fmtC(soma[c] || 0); }
     const deb = cents(e[2]) + cents(e[3]) + cents(e[4]) + cents(e[5]); const cred = cents(e[6]) + cents(e[7]) + cents(e[8]) + cents(e[9]) + cents(e[10]);
     const sld = deb - cred; e[11] = fmtC(Math.max(0, sld)); e[13] = fmtC(Math.max(0, Math.max(0, sld) - cents(e[12]))); e[14] = fmtC(Math.max(0, -sld));
+    // E116 único e que batia com o E110 antes: acompanha o novo valor
+    const e116 = linhas.filter((r) => r[1] === 'E116');
+    if (e116.length === 1 && cents(e116[0][3]) === antesRec) e116[0][3] = fmtC(cents(e[13]) + cents(e[15]));
   }
   recontarBlocos(linhas);
   const texto = linhas.map((r) => r.join('|')).join(sp.eol) + (sp.fimArquivo ? sp.eol : '');
