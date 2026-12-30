@@ -1,6 +1,6 @@
 // apura. — Área do Cliente: serviços do app do cliente (agenda, certidões, pedidos, emissão de nota,
 // comunicados, honorários, meus dados) e o resumo de um pedido de nota (usado também pelo escritório).
-import { h, icon, toast } from '../ui.js';
+import { h, icon, toast, confirmar } from '../ui.js';
 import { feriadosDoAno } from '../feriados.js';
 
 import { linhaNota } from '../fiscal/notaXml.js';
@@ -254,12 +254,50 @@ export function formPedido(ctx) {
 }
 
 // ------------------------------------------------------------------ certificado digital
+// o cliente envia o próprio certificado A1 (se o escritório liberou): vai direto ao servidor, criptografado
+function meuCertificado(ctx) {
+  const { api, recarregar, fechar } = ctx;
+  const cc = ctx.D?.certCliente; if (!cc || !api?.certEnviar) return null;
+  const err = h('small', { class: 'ca-err', id: 'ca-mc-err' });
+  const remover = h('button', { type: 'button', class: 'ca-bt ca-bt-canc', id: 'ca-mc-remover', onclick: async (e) => {
+    const b = e.currentTarget;
+    if (!(await confirmar({ titulo: 'Remover seu certificado?', texto: 'A emissão automática das suas notas fica parada até um novo certificado ser enviado.', ok: 'Remover', perigo: true }))) return;
+    b.disabled = true;
+    try { await api.certRemover(); toast('Certificado removido.'); fechar?.(); recarregar?.(); } catch (er) { err.textContent = er.message; b.disabled = false; }
+  } }, 'Remover meu certificado');
+  if (cc.pendente) return h('div', { class: 'ca-card ca-mc', id: 'ca-mc-pend' }, h('b', null, 'Certificado enviado: aguardando o escritório aprovar'),
+    h('small', { class: 'ca-mut' }, `${cc.pendente.titular || ''} · válido até ${dmy(cc.pendente.validade)} · enviado em ${dmy(cc.pendente.enviado_em)}`), err, remover);
+  if (cc.ativo?.do_cliente) return h('div', { class: 'ca-card ca-mc', id: 'ca-mc-ativo' }, h('b', null, 'Seu certificado está em uso'),
+    h('small', { class: 'ca-mut' }, `${cc.ativo.titular || ''} · válido até ${dmy(cc.ativo.validade)}. O escritório usa para emitir suas notas de serviço.`), err, remover);
+  if (!cc.permitir) return null;
+  const st = { arq: null, senha: '', aceite: false };
+  const nome = h('span', { class: 'ca-mut' }, 'Nenhum arquivo');
+  const fi = h('input', { type: 'file', id: 'ca-mc-arq', accept: '.pfx,.p12,application/x-pkcs12', style: { display: 'none' }, onchange: (e) => { st.arq = e.target.files?.[0] || null; nome.textContent = st.arq?.name || 'Nenhum arquivo'; } });
+  return h('div', { class: 'ca-card ca-mc', id: 'ca-mc-enviar' },
+    h('b', null, 'Enviar meu certificado digital'),
+    h('small', { class: 'ca-mut' }, 'Para o escritório emitir suas notas de serviço sem você precisar passar a senha. O arquivo vai direto para o servidor, guardado com criptografia: ninguém consegue baixar nem ver a senha.'),
+    h('div', { class: 'ca-gl' }, h('label', { class: 'ca-bt', for: 'ca-mc-arq' }, 'Escolher arquivo .pfx'), nome, fi),
+    campo('Senha do certificado', '', h('input', { class: 'ca-in', type: 'password', id: 'ca-mc-senha', autocomplete: 'new-password', oninput: (e) => { st.senha = e.target.value; } }), true),
+    h('label', { class: 'ca-mc-aceite' }, h('input', { type: 'checkbox', id: 'ca-mc-aceite', onchange: (e) => { st.aceite = e.target.checked; } }), h('span', null, 'Autorizo o escritório a emitir notas fiscais de serviço em nome da minha empresa com este certificado.')),
+    err,
+    h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-mc-ok', onclick: async (e) => {
+      err.textContent = '';
+      if (!st.arq) { err.textContent = 'Escolha o arquivo .pfx do certificado A1.'; return; }
+      if (!st.senha) { err.textContent = 'Digite a senha do certificado.'; return; }
+      if (!st.aceite) { err.textContent = 'Marque a autorização para continuar.'; return; }
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Enviando e conferindo…';
+      try { await api.certEnviar(st.arq, st.senha); toast('Certificado enviado. O escritório vai aprovar.'); fechar?.(); recarregar?.(); }
+      catch (er) { err.textContent = er.message; b.disabled = false; b.textContent = 'Enviar certificado'; }
+    } }, 'Enviar certificado'));
+}
 export function formCertificado(ctx) {
   const { api, recarregar, fechar } = ctx;
   const st = { modelo: 'A1 (arquivo)', titular: 'Da empresa (e-CNPJ)', obs: '' };
   const err = h('small', { class: 'ca-err' });
   const cv = ctx.D?.certificado?.validade; const hoje = hojeISO(); const em30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
   return h('div', { class: 'ca-form' },
+    meuCertificado(ctx),
+    ctx.D?.certCliente?.permitir || ctx.D?.certCliente?.pendente || ctx.D?.certCliente?.ativo?.do_cliente ? h('div', { class: 'ca-sec' }, 'Ou peça um certificado ao escritório') : null,
     cv ? h('div', { class: 'ca-card ca-certv' }, h('small', { class: 'ca-mut' }, 'Seu certificado digital'), h('div', { class: 'ca-gl' }, h('b', null, cv < hoje ? `Venceu em ${dmy(cv)}` : `Válido até ${dmy(cv)}`), h('span', { class: 'ca-pill ' + (cv < hoje ? 'venc' : cv <= em30 ? 'ab' : 'ok') }, cv < hoje ? 'Vencido' : cv <= em30 ? 'Renovar' : 'Em dia'))) : null,
     h('div', { class: 'ca-aviso' }, icon('cert', 16), h('span', null, 'O escritório providencia o certificado e envia o arquivo e a senha aqui no app, só para você.')),
     campo('Tipo', 'A1 é um arquivo instalado no computador (vale 1 ano). A3 fica num cartão ou token (vale até 3 anos).', sel(st, 'modelo', ['A1 (arquivo)', 'A3 (cartão ou token)', 'Não sei'], { id: 'ca-cd-modelo' })),

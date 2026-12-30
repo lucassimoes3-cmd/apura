@@ -3283,3 +3283,12 @@ body:not(.menu-mini) #app .side .esc:not(.emp) > .ch { display: none; }
 /* arquivos da nota emitida (escritório) */
 .nf-arqs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line, #E3E5EA); border-radius: 12px; }
 .nf-arqs-bts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* certificado enviado pelo cliente */
+.ca-mc { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.ca-mc-aceite { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.ca-mc-aceite input { margin-top: 3px; }
+.cli-certpend { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: #FFFAEB; border: 1px solid #FEC84B; margin-bottom: 12px; font-size: 13px; }
+.cli-certpend .cli-agadd { margin-top: 6px; display: flex; gap: 8px; }
+.cli-certlib { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; cursor: pointer; line-height: 1.4; }
+.cli-certlib input { margin-top: 2px; }
+.nf-dica-amb .nf-dica-leiaute { flex-basis: 100%; margin-top: 4px; padding-top: 6px; border-top: 1px dashed #FEC84B; }

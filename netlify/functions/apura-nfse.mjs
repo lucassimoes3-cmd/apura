@@ -33,6 +33,48 @@ async function decifrar(dado) {
   const u = Buffer.from(dado, 'base64');
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, k, u.subarray(12)));
 }
+async function cifrar(texto) {
+  const seg = process.env.APURA_CERT_KEY;
+  if (!seg || seg.length < 16) throw new Error('Falta cadastrar APURA_CERT_KEY nas variáveis do Netlify.');
+  const k = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seg)), 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(texto)));
+  return Buffer.concat([Buffer.from(iv), Buffer.from(ct)]).toString('base64');
+}
+// confere um .pfx (senha, chave, titular, CNPJ e validade) sem guardar nada
+function lerPfxInfo(pfxB64, senha) {
+  let c;
+  try { c = abrirPfx(pfxB64, senha); } catch (e) { throw new Error(/MAC|password|Invalid/i.test(String(e?.message)) ? 'Senha do certificado incorreta.' : 'Não foi possível abrir o certificado (use o arquivo .pfx do certificado A1).'); }
+  const cn = c.cert.subject.getField('CN')?.value || '';
+  return { titular: cn.split(':')[0].trim(), cnpj: (cn.match(/(\d{14})/) || [])[1] || '', validade: c.validade.toISOString().slice(0, 10) };
+}
+function conferirCert(info, cnpjEmpresa) {
+  if (info.cnpj && info.cnpj.slice(0, 8) !== String(cnpjEmpresa || '').slice(0, 8)) throw new Error(`Este certificado é do CNPJ ${info.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}, de outra empresa.`);
+  if (new Date(info.validade + 'T23:59:59') < new Date()) throw new Error(`Este certificado venceu em ${info.validade.split('-').reverse().join('/')}.`);
+}
+// cliente envia o próprio certificado (só se o escritório liberou): fica aguardando a aprovação do escritório
+async function certClienteEnviar(empresa, pfxB64, senha, auth) {
+  if (!pfxB64 || !senha) throw new Error('Escolha o arquivo do certificado e digite a senha.');
+  if (String(pfxB64).length > 400000) throw new Error('Arquivo grande demais para um certificado A1.');
+  const meus = await rpc('apura_cli_meus', { emp: empresa }, auth);
+  if (!meus?.cert_cliente?.permitir) throw new Error('O escritório ainda não liberou o envio do certificado por aqui.');
+  const info = lerPfxInfo(pfxB64, senha); conferirCert(info, meus.empresa?.cnpj);
+  const dado = await cifrar(JSON.stringify({ pfx: pfxB64, senha }));
+  await rpc('apura_cli_cert_enviar', { p_empresa: empresa, p_meta: info, p_dado: dado }, auth);
+  return { ok: true, ...info };
+}
+// escritório aprova: o servidor abre o certificado de novo (titular, CNPJ e validade conferidos aqui, não pelo navegador)
+async function certAprovar(empresa, auth) {
+  const dado = await rpc('apura_cert_pendente_dado', { p_empresa: empresa }, auth);
+  if (!dado) throw new Error('Não há certificado aguardando aprovação.');
+  const { pfx, senha } = JSON.parse(await decifrar(dado));
+  const info = lerPfxInfo(pfx, senha);
+  const emps = await rest(`empresas?id=eq.${encodeURIComponent(empresa)}&select=id,cnpj`, { auth });
+  if (!emps?.[0]) throw new Error('Empresa não encontrada.');
+  conferirCert(info, emps[0].cnpj);
+  await rpc('apura_cert_aprovar', { p_empresa: empresa, p_meta: info }, auth);
+  return { ok: true, ...info };
+}
 function abrirPfx(pfxB64, senha) {
   const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(forge.util.decode64(pfxB64)), String(senha || ''));
   const O = forge.pki.oids;
@@ -235,8 +277,11 @@ export default async (req) => {
   const auth = req.headers.get('authorization') || '';
   if (!/^Bearer\s+\S+/.test(auth)) return resp({ erro: 'Sessão expirada: entre de novo no apura.' }, 401);
   const b = await req.json().catch(() => ({}));
-  if (!b.empresa || !b.item) return resp({ erro: 'Informe a empresa e o pedido.' }, 400);
+  if (!b.empresa) return resp({ erro: 'Informe a empresa.' }, 400);
   try {
+    if (b.acao === 'cert_enviar') return resp(await certClienteEnviar(b.empresa, b.pfx_b64, b.senha, auth));
+    if (b.acao === 'cert_aprovar') return resp(await certAprovar(b.empresa, auth));
+    if (!b.item) return resp({ erro: 'Informe o pedido.' }, 400);
     if (b.acao === 'emitir') return resp(await emitir(b.empresa, b.item, auth, t0));
     if (b.acao === 'cancelar') return resp(await cancelar(b.empresa, b.item, auth));
     if (b.acao === 'pdf') return resp(await pdfOficial(b.empresa, b.item, auth));

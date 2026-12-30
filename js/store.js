@@ -304,7 +304,18 @@ export class SupabaseStore {
     if (data?.erro) throw new Error(data.erro);
     return data;
   }
-  async certificados(empresaIds) { const { data, error } = await this.sb.from('certificados').select('empresa_id,titular,cnpj,validade,enviado_em').in('empresa_id', [].concat(empresaIds)); if (error) return []; return data; }
+  async certificados(empresaIds) {
+    const ids = [].concat(empresaIds);
+    let { data, error } = await this.sb.from('certificados').select('empresa_id,titular,cnpj,validade,enviado_em,origem').in('empresa_id', ids);
+    if (error) ({ data, error } = await this.sb.from('certificados').select('empresa_id,titular,cnpj,validade,enviado_em').in('empresa_id', ids)); // antes do schema_v33
+    if (error) return []; return data;
+  }
+  // certificado enviado pelo próprio cliente (app) e aprovação do escritório
+  async certClienteEnviar(emp, bytes, senha) { let s2 = ''; for (let i = 0; i < bytes.length; i += 8192) s2 += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return this._nfse({ acao: 'cert_enviar', empresa: emp, pfx_b64: btoa(s2), senha }); }
+  async certClienteRemover(emp) { const { error } = await this.sb.rpc('apura_cli_cert_remover', { p_empresa: emp }); if (error) throw new Error(error.message); }
+  async certPendente(emp) { const { data, error } = await this.sb.rpc('apura_cert_pendente', { p_empresa: emp }); if (error) return null; return data || null; }
+  async certAprovar(emp) { return this._nfse({ acao: 'cert_aprovar', empresa: emp }); }
+  async certRecusar(emp) { const { error } = await this.sb.rpc('apura_cert_recusar', { p_empresa: emp }); if (error) throw new Error(error.message); }
   async enviarCertificado(empresaId, bytes, senha) { let s2 = ''; for (let i = 0; i < bytes.length; i += 8192) s2 += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return this._funcao('apura-certificado', { empresa_id: empresaId, pfx_b64: btoa(s2), senha }); }
   async removerCertificado(empresaId) { return this._funcao('apura-certificado', { acao: 'remover', empresa_id: empresaId }); }
   // NF-e e CT-e pelo Netlify (em partes, até terminar); NFS-e pelo Supabase

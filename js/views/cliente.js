@@ -416,7 +416,7 @@ export function telaClienteApp({ root, S, acessos, sair }) {
     document.body.className = 'cliente';
     document.title = a.escritorio || 'Área do cliente';
     let dados = null;
-    if (st?.cliMeus && emp) { try { const m = await st.cliMeus(emp.id); dados = montarDados(m.itens, m.msgs_nao_lidas, m.agenda || [], m.empresa || null); dados.pix = m.pix || ''; dados.certificado = m.certificado || null; } catch { dados = null; } }
+    if (st?.cliMeus && emp) { try { const m = await st.cliMeus(emp.id); dados = montarDados(m.itens, m.msgs_nao_lidas, m.agenda || [], m.empresa || null); dados.pix = m.pix || ''; dados.certificado = m.certificado || null; dados.certCliente = m.cert_cliente || null; } catch { dados = null; } }
     const avE = (corpo, abrir) => { if (emp) pushParaEscritorio(st, emp.id, `${chamarCli()} · ${emp.razao}`, corpo, abrir); };
     const up = async (f) => (f ? st.cliUpload(caminhoCli(a.escritorio_id, emp.id, f.name, true), f) : '');
     const api = st?.cliMeus && emp ? {
@@ -426,6 +426,17 @@ export function telaClienteApp({ root, S, acessos, sair }) {
       baixarArq: (c, n) => abrirArquivoCli(st, c, n),
       textoArq: async (c) => { const u = await st.cliLink(c); const r = await fetch(u); if (!r.ok) throw new Error('Não foi possível abrir o arquivo.'); return r.text(); },
       ver: (ids) => st.cliVer(ids),
+      // certificado digital enviado pelo próprio cliente (vai direto ao servidor; ninguém baixa nem vê a senha)
+      certEnviar: async (f, senha) => {
+        const r = await st.certClienteEnviar(emp.id, new Uint8Array(await f.arrayBuffer()), senha);
+        await st.cliPedir(emp.id, { tipo: 'pedido', titulo: 'Certificado digital enviado para aprovação', texto: `${r.titular || 'Certificado'} · válido até ${String(r.validade || '').split('-').reverse().join('/')}. Aprove em Clientes e acessos › empresa › Certificado digital.`, dados: { assunto: 'Certificado digital', cert: 'enviado', anexos: [] } }).catch(() => {});
+        avE('Certificado digital enviado para aprovação', 'pedidos'); return r;
+      },
+      certRemover: async () => {
+        await st.certClienteRemover(emp.id);
+        await st.cliPedir(emp.id, { tipo: 'pedido', titulo: 'Certificado digital removido pelo cliente', texto: 'O cliente removeu o certificado digital que ele mesmo enviou. A emissão automática de NFS-e fica parada até um novo certificado.', dados: { assunto: 'Certificado digital', cert: 'removido', anexos: [] } }).catch(() => {});
+        avE('Certificado digital removido pelo cliente', 'pedidos');
+      },
       pagar: async (it, f) => { const c = await up(f); await st.cliPagar(it.id, c, f?.name || ''); avE(`Guia paga: ${it.titulo}${f ? ' · com comprovante' : ''}`, 'guias'); },
       responder: async (it, t, fs = []) => {
         const l = Array.isArray(fs) ? fs : fs ? [fs] : [];

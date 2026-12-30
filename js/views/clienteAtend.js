@@ -261,14 +261,34 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
     let c = null; try { c = await S.store.cliCert(e.id); } catch (er) { rc(certBox, h('small', { class: 'muted' }, er.message)); return; }
     // o certificado do cadastro (usado na emissão e na captura) aparece aqui só para consulta: ele fica no servidor e não sai
     let k = null; try { k = (await S.store.certificados?.([e.id, e.perfil_fiscal?.matriz_id].filter(Boolean)) || []).sort((a2, b2) => (a2.empresa_id === e.id ? -1 : b2.empresa_id === e.id ? 1 : 0))[0] || null; } catch { /* sem consulta */ }
-    const doCad = k ? h('div', { class: 'cli-certcad', id: 'cli-cert-cad' }, h('b', null, (k.validade < hojeISO() ? '⚠ ' : '✓ ') + 'Certificado do cadastro' + (k.empresa_id !== e.id ? ' (da matriz)' : '')),
+    const doCad = k ? h('div', { class: 'cli-certcad', id: 'cli-cert-cad' }, h('b', null, (k.validade < hojeISO() ? '⚠ ' : '✓ ') + 'Certificado do cadastro' + (k.empresa_id !== e.id ? ' (da matriz)' : '') + (k.origem === 'cliente' ? ' · enviado pelo cliente' : '')),
         h('span', null, `${k.titular || '—'} · válido até ${dmy(k.validade)}`), h('small', { class: 'muted' }, 'Usado para emitir NFS-e e capturar notas. Fica guardado no servidor; para entregar ao cliente, guarde uma cópia no cofre abaixo.'))
       : h('div', { class: 'cli-certcad vazio', id: 'cli-cert-cad' }, h('small', { class: 'muted' }, 'Sem certificado no cadastro da empresa (Cadastro › Certificado digital). Sem ele não há emissão automática de NFS-e.'));
     const st2 = { arq: null, senha: c?.senha || '', validade: c?.validade || '' };
     const nome = h('span', { class: 'small' }, c?.arquivo_nome || 'Nenhum arquivo');
     const fi = h('input', { type: 'file', id: 'cli-cofre-arq', accept: '.pfx,.p12,application/x-pkcs12', style: { display: 'none' }, onchange: (ev) => { const f = ev.target.files?.[0]; if (f) { st2.arq = f; nome.textContent = f.name; } } });
     const hoje = hojeISO(); const em30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
-    rc(certBox, doCad,
+    // certificado enviado pelo cliente: liberar por empresa e aprovar antes de usar
+    let pend = null; try { pend = await S.store.certPendente?.(e.id); } catch { /* sem o schema_v33 */ }
+    const pf = e.perfil_fiscal || {};
+    const libera = h('label', { class: 'cli-certlib small', id: 'cli-cert-lib' }, h('input', { type: 'checkbox', id: 'cli-cert-permitir', checked: !!pf.cert_cliente, onchange: async (ev) => {
+      const v = ev.target.checked; ev.target.disabled = true;
+      try { const novo = { ...(e.perfil_fiscal || {}), cert_cliente: v }; await S.store.salvarEmpresa({ ...e, perfil_fiscal: novo }); e.perfil_fiscal = novo; const o = (S.empresas || []).find((x) => x.id === e.id); if (o) o.perfil_fiscal = novo;
+        await S.store.registrar?.(e.id, 'cliente', v ? 'Cliente liberado para enviar o certificado digital pelo app' : 'Envio do certificado pelo app desligado').catch(() => {}); toast(v ? 'O cliente já pode enviar o certificado pelo app.' : 'Envio pelo app desligado.'); }
+      catch (er) { toast(er.message); ev.target.checked = !v; }
+      ev.target.disabled = false;
+    } }), ' Permitir que o cliente envie o certificado pelo app (ele digita a senha; você não vê)');
+    const pendBox = pend ? h('div', { class: 'cli-certpend', id: 'cli-cert-pend' }, h('b', null, 'Certificado enviado pelo cliente: aguardando sua aprovação'),
+      h('span', null, `${pend.titular || '—'}${pend.cnpj ? ' · CNPJ ' + fmtCNPJ(pend.cnpj) : ''} · válido até ${dmy(pend.validade)} · enviado em ${dmy(pend.enviado_em)}`),
+      h('small', { class: 'muted' }, k ? 'Ao aprovar, ele substitui o certificado atual do cadastro e passa a ser usado na emissão de NFS-e e na captura.' : 'Ao aprovar, ele passa a ser usado na emissão de NFS-e e na captura.'),
+      h('div', { class: 'cli-agadd' },
+        h('button', { class: 'btn primary sm', id: 'cli-cert-aprovar', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
+          try { const r = await S.store.certAprovar(e.id); await S.store.registrar?.(e.id, 'cliente', 'Certificado digital enviado pelo cliente aprovado', { texto: `${r.titular || ''} · válido até ${dmy(r.validade)}` }).catch(() => {}); toast('Certificado aprovado e em uso.'); pintaCert(); }
+          catch (er) { toast(er.message); b.disabled = false; } } }, 'Aprovar e usar'),
+        h('button', { class: 'btn ghost sm', id: 'cli-cert-recusar', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
+          try { await S.store.certRecusar(e.id); await S.store.registrar?.(e.id, 'cliente', 'Certificado digital enviado pelo cliente recusado').catch(() => {}); toast('Certificado recusado.'); pintaCert(); }
+          catch (er) { toast(er.message); b.disabled = false; } } }, 'Recusar'))) : null;
+    rc(certBox, pendBox, doCad, S.store.certPendente ? libera : null,
       c?.validade ? h('div', { class: 'small ' + (c.validade < hoje ? 'err' : c.validade <= em30 ? 'warn' : 'ok') }, c.validade < hoje ? `Vencido em ${dmy(c.validade)}` : `Válido até ${dmy(c.validade)}`) : null,
       h('div', { class: 'cli-arq' }, h('label', { class: 'btn ghost sm', for: 'cli-cofre-arq' }, c ? 'Trocar arquivo' : 'Escolher .pfx'), nome, fi),
       h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Senha'), h('input', { class: 'input', type: 'password', id: 'cli-cofre-senha', autocomplete: 'new-password', value: st2.senha, oninput: (ev) => { st2.senha = ev.target.value; } })),

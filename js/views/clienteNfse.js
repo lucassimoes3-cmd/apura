@@ -238,7 +238,10 @@ function dicaAmbiente(S, it, motivo) {
   return h('div', { class: 'nf-dica-amb', id: 'nf-dica-amb' },
     h('b', null, 'Pode ser o ambiente da empresa (teste ou produção). '),
     'Confira em: Área do Cliente › Clientes e acessos › ', e ? nomeEmp(e) : 'empresa', ' › Modelo da NFS-e › Ambiente.',
-    e ? h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-dica-abrir', onclick: () => editarModelo({ S, e, depois: () => {} }) }, 'Abrir o modelo da NFS-e') : null);
+    e ? h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-dica-abrir', onclick: () => editarModelo({ S, e, depois: () => {} }) }, 'Abrir o modelo da NFS-e') : null,
+    // o servidor já tentou os dois formatos conhecidos (1.01 e 1.02): se ainda é formato, a Receita mudou o leiaute
+    /versao|TVerNFSe|finNFSe|indDest|cNBS|xDescServ|TSIdPedRegEvt|TSChaveNFSe|invalid child element|expected/i.test(String(motivo || ''))
+      ? h('div', { class: 'nf-dica-leiaute', id: 'nf-dica-leiaute' }, h('b', null, 'Se o ambiente estiver certo: '), 'a Receita pode ter mudado o formato da nota e o apura. precisa de atualização. Enquanto isso, emita pelo Emissor Nacional (nfse.gov.br/EmissorNacional).') : null);
 }
 export function editarModelo({ S, e, depois }) {
   const pf = { ...(e.perfil_fiscal || {}) };
