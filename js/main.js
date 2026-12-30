@@ -823,8 +823,9 @@ function situacaoEmpresa(emp, D) {
 }
 
 // ============================== CASCA (menu lateral + topo) ==============================
-const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_clientes: { ic: 'users', nome: 'Clientes', cli: true }, cli_empresa: { ic: 'conf', nome: 'Cliente', cli: true, sub: 'cli_clientes' }, cli_guias: { ic: 'pagar', nome: 'Guias', cli: true }, cli_pedidos: { ic: 'nfse', nome: 'Pedidos dos clientes', cli: true }, cli_honor: { ic: 'tag', nome: 'Honorários', cli: true }, cli_cert: { ic: 'cert', nome: 'Certidões', cli: true }, cli_comun: { ic: 'msg', nome: 'Comunicados', cli: true }, cli_holer: { ic: 'doc', nome: 'Holerites', cli: true }, cli_proc: { ic: 'tarefa', nome: 'Processos', cli: true },
-  cli_solic: { ic: 'enviar', nome: 'Solicitações', cli: true }, cli_receb: { ic: 'caixa', nome: 'Recebidos', cli: true }, cli_arq: { ic: 'arquivo', nome: 'Arquivo permanente', cli: true }, cli_parc: { ic: 'parcela', nome: 'Parcelamentos', cli: true }, cli_msgs: { ic: 'msg', nome: 'Mensagens', cli: true }, cli_acessos: { ic: 'users', nome: 'Acessos dos clientes', cli: true }, cli_marca: { ic: 'conf', nome: 'Marca do escritório', cli: true },
+const NAV_ESC = { cli_inicio: { ic: 'celular', nome: 'Visão geral', cli: true }, cli_clientes: { ic: 'users', nome: 'Clientes e acessos', cli: true }, cli_empresa: { ic: 'conf', nome: 'Cliente', cli: true, sub: 'cli_clientes' }, cli_guias: { ic: 'pagar', nome: 'Guias', cli: true }, cli_pedidos: { ic: 'nfse', nome: 'Pedidos dos clientes', cli: true }, cli_honor: { ic: 'tag', nome: 'Honorários', cli: true, sub: 'cli_cobr' }, cli_cert: { ic: 'cert', nome: 'Certidões', cli: true, sub: 'cli_docs' }, cli_comun: { ic: 'msg', nome: 'Comunicados', cli: true }, cli_holer: { ic: 'doc', nome: 'Holerites', cli: true, sub: 'cli_docs' }, cli_proc: { ic: 'tarefa', nome: 'Processos', cli: true, sub: 'cli_docs' },
+  cli_solic: { ic: 'enviar', nome: 'Solicitações', cli: true, sub: 'cli_docs' }, cli_receb: { ic: 'caixa', nome: 'Recebidos', cli: true, sub: 'cli_docs' }, cli_arq: { ic: 'arquivo', nome: 'Arquivo permanente', cli: true, sub: 'cli_docs' }, cli_parc: { ic: 'parcela', nome: 'Parcelamentos', cli: true, sub: 'cli_cobr' }, cli_msgs: { ic: 'msg', nome: 'Mensagens', cli: true }, cli_acessos: { ic: 'users', nome: 'Acessos dos clientes', cli: true, sub: 'cli_clientes' }, cli_marca: { ic: 'conf', nome: 'Marca do escritório', cli: true },
+  cli_docs: { ic: 'arquivo', nome: 'Documentos', cli: true, grupo: true }, cli_cobr: { ic: 'tag', nome: 'Cobranças', cli: true, grupo: true },
   painel: { ic: 'grid', nome: 'Visão geral', curto: 'Início' }, entradas: { ic: 'doc', nome: 'Controle de entradas', curto: 'Entradas', monit: true }, empresas: { ic: 'conf', nome: 'Empresas' }, agenda: { ic: 'pend', nome: 'Agenda' }, captura: { ic: 'baixar', nome: 'Captura de notas', curto: 'Captura', monit: true }, certidoes: { ic: 'cert', nome: 'Certidões', monit: true }, fornecedores: { ic: 'users', nome: 'Fornecedores', monit: true }, atividades: { ic: 'tarefa', nome: 'Atividades', sub: 'agenda' }, calendario: { ic: 'pend', nome: 'Calendário', sub: 'agenda' }, pendencias: { ic: 'alerta', nome: 'Pendências', sub: 'agenda' }, biblioteca: { ic: 'book', nome: 'Biblioteca fiscal' }, preench: { ic: 'preench', nome: 'Preenchimento para geração de declarações', oculto: true },
   av_sped: { ic: 'fix', nome: 'Consertar SPED Fiscal', rapida: 'fiscal' }, av_contrib: { ic: 'fix', nome: 'Consertar SPED Contribuições', rapida: 'fiscal' }, av_nfse: { ic: 'nfse', nome: 'Verificar retenções', rapida: 'fiscal' }, av_auditoria: { ic: 'audit', nome: 'Auditar SPED', rapida: 'fiscal' }, av_fronteira: { ic: 'front', nome: 'Fronteira sem XML', curto: 'Fronteira', rapida: 'fiscal' }, av_simulador: { ic: 'cart', nome: 'Simulador de compra', rapida: 'compras' }, avulsos: { ic: 'raio', nome: 'Ferramentas rápidas', rapida: 'todas' } };
 const VIEWS = {
@@ -838,6 +839,11 @@ const VIEWS = {
 const bloqueado = (k) => S.depto === 'fiscal' && ['fronteira', 'sped', 'icms'].includes(k) && soServicos(S.empresa);
 const navEsc = () => Object.fromEntries(Object.entries(NAV_ESC).filter(([k, d]) => (S.depto === 'cliente' ? !!d.cli && !d.sub : !d.cli && !d.rapida && !d.sub && !d.oculto && (!d.monit || S.depto === 'monit') && (S.depto === 'fiscal' || !(d.fiscal || ['preench', 'biblioteca'].includes(k))))));
 // item do menu que fica aceso (Agenda agrupa Pendências, Calendário e Atividades; Cadastro agrupa Perfil, Regime e Histórico)
+// Área do Cliente do escritório: menu curto em seções; Documentos, Cobranças e Clientes reúnem telas em abas
+const SEC_CLI = [[null, ['cli_inicio']], ['Atendimento', ['cli_pedidos', 'cli_msgs', 'cli_comun']], ['Enviar ao cliente', ['cli_guias', 'cli_docs', 'cli_cobr']], ['Configurar', ['cli_clientes', 'cli_marca']]];
+const ABAS_CLI = { cli_docs: [['cli_cert', 'Certidões'], ['cli_holer', 'Holerites'], ['cli_receb', 'Recebidos'], ['cli_solic', 'Solicitações'], ['cli_proc', 'Processos'], ['cli_arq', 'Arquivo permanente']],
+  cli_cobr: [['cli_honor', 'Honorários'], ['cli_parc', 'Parcelamentos']], cli_clientes: [['cli_clientes', 'Clientes'], ['cli_acessos', 'Acessos']] };
+const ultCli = {};
 const navAtivoEsc = () => NAV_ESC[S.viewEsc]?.sub || S.viewEsc;
 const CAD = ['config', 'regime', 'historico'];
 const navAtivoEmp = () => (CAD.includes(S.view) ? 'cadastro' : S.view);
@@ -894,9 +900,10 @@ function casca(modo) {
     const n = S.empresas.length;
     const esc = h('div', { class: 'esc', 'data-menu': '1', id: 'esc-card', onclick: (e) => { e.stopPropagation(); menuEscritorio(esc); } },
       logoEsc(nomeEscritorio(), logoDoEsc(S.escritorio), 'emono'), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
-    topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
+    topo = [esc, S.depto === 'cliente' ? null : h('div', { class: 'navsec txt' }, 'Escritório')];
     const rap = S.escritorio || S.depto === 'cliente' ? [] : navRapidas(); // dentro de um escritório não aparecem (são para empresas sem cadastro)
-    navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, navAtivoEsc() === k, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k)))),
+    navs = [S.depto === 'cliente' ? h('nav', { class: 'nav' }, ...SEC_CLI.flatMap(([t, ks]) => [t ? h('div', { class: 'navsec txt' }, t) : null, ...ks.map((k) => item(k, NAV_ESC[k], navAtivoEsc() === k, () => irEsc(k)))]))
+      : h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, navAtivoEsc() === k, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k)))),
       ...(rap.length ? [h('div', { class: 'navsec txt rapidas', title: 'Utilizar os módulos sem cadastrar a empresa' }, 'Ferramentas rápidas', h('small', null, 'sem cadastro da empresa')),
         h('nav', { class: 'nav rapidas' }, ...(S.depto === 'fiscal'
           ? [...grupoNav('rdecl', 'decl', 'Declarações', ['av_sped', 'av_contrib', 'av_auditoria'], item), ...grupoNav('ricms', 'front', 'ICMS', ['av_fronteira'], item), ...grupoNav('rnfse', 'nfse', 'NFS-e', ['av_nfse'], item)]
@@ -1086,7 +1093,7 @@ async function abrirEscritorio(view = 'painel') {
 }
 // recolhe os grupos (empresas com filiais e os grupos do menu lateral): cada entrada começa do zero
 function recolherTudo() { try { for (const k of ['apura.grupos', 'apura.gruposF', 'apura.decl', 'apura.icmsg', 'apura.pcg', 'apura.rdecl', 'apura.rnfse', 'apura.dpconv', 'apura.navsec']) sessionStorage.removeItem(k); } catch { /* */ } }
-function irEsc(k) { if (k === 'empresas') recolherTudo(); if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); desenhaEsc(); }
+function irEsc(k) { if (ABAS_CLI[k] && NAV_ESC[k]?.grupo) k = ultCli[k] || ABAS_CLI[k][0][0]; { const g = NAV_ESC[k]?.sub; if (ABAS_CLI[g]?.some(([x]) => x === k)) ultCli[g] = k; } if (k === 'empresas') recolherTudo(); if (k === 'agenda') k = S.ultAgenda || 'pendencias'; S.viewEsc = k; if (NAV_ESC[k]?.sub === 'agenda') S.ultAgenda = k; const at = navAtivoEsc(); document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.id === 'nav-' + at)); document.querySelectorAll('.ctabs button[id^="tab-cli_"]').forEach((b) => b.classList.toggle('on', b.id === 'tab-' + at)); desenhaEsc(); }
 async function desenhaEsc() {
   const c = document.getElementById('content'); if (!c) return;
   { const lugar = { depto: S.depto, esc: S.escritorio || null, viewEsc: S.viewEsc }; marcarLugar(`esc:${lugar.depto}:${lugar.esc || ''}:${lugar.viewEsc}`, () => voltarPara(lugar)); }
@@ -1097,7 +1104,9 @@ async function desenhaEsc() {
     if (NAV_ESC[S.viewEsc]?.cli) {
       const vc = { cli_inicio: viewCliInicio, cli_acessos: viewCliAcessos, cli_marca: viewCliMarca, cli_msgs: viewCliMsgs, cli_pedidos: viewCliPedidos, cli_clientes: viewCliClientes, cli_empresa: viewCliEmpresa }[S.viewEsc];
       const arg = { S, cabecalho, irEsc, recarregar: () => desenhaEsc() };
-      mostrar(c, chave, await (vc ? vc(arg) : viewCliItens({ ...arg, tipo: NAV_CLI[S.viewEsc] }))); S.atualizarAvisosCli(); return;
+      let el = await (vc ? vc(arg) : viewCliItens({ ...arg, tipo: NAV_CLI[S.viewEsc] }));
+      const grp = ABAS_CLI[NAV_ESC[S.viewEsc].sub] || ABAS_CLI[S.viewEsc]; if (grp?.some(([x]) => x === S.viewEsc)) el = h('div', null, abas(grp, S.viewEsc, (k) => irEsc(k)), el);
+      mostrar(c, chave, el); S.atualizarAvisosCli(); return;
     }
     const D = await carregarDados(); S.D = D;
     const atrAtv = D.pend.filter((it) => it.tipo === 'atividade' && it.u.k === 'atrasada').length;
@@ -1154,7 +1163,7 @@ S.escolherEscritorio = async (id, vista = 'cli_inicio') => { S.escritorio = id; 
 S.atualizarAvisosCli = async () => {
   if (S.depto !== 'cliente' || !S.escritorio || !S.store?.cliResumo) return;
   try { const r = await S.store.cliResumo(S.escritorio); const nv = r.novas || {};
-    badge('cli_guias', nv.guia || 0, 'green'); badge('cli_honor', nv.honorario || 0, 'green'); badge('cli_pedidos', r.pedidos || 0, 'amber'); badge('cli_solic', nv.solicitacao || 0, 'green'); badge('cli_msgs', r.mensagens || 0, 'amber');
+    badge('cli_guias', nv.guia || 0, 'green'); badge('cli_honor', nv.honorario || 0, 'green'); badge('cli_pedidos', r.pedidos || 0, 'amber'); badge('cli_solic', nv.solicitacao || 0, 'green'); badge('cli_docs', nv.solicitacao || 0, 'green'); badge('cli_cobr', nv.honorario || 0, 'green'); badge('cli_msgs', r.mensagens || 0, 'amber');
   } catch { /* sem aviso */ }
 };
 function badge(id, n, cor) { for (const b of [document.getElementById('badge-' + id), document.getElementById('badge-tab-' + id)]) { if (!b) continue; b.textContent = n; b.className = 'badge ' + (cor || '') + (n ? '' : ' hide'); } }

@@ -19,7 +19,7 @@ const chipSit = (it) => { const [t, c] = sitTxt(it); return h('span', { class: '
 const NOME_TIPO = { pedido: 'Pedido', nota: 'Emissão de nota', certidao: 'Certidão' };
 
 // ------------------------------------------------------------------ pedidos dos clientes (atendimento)
-const est = { aba: 'todos', sit: 'abertos', q: '' };
+const est = { tipo: 'todos', sit: null, q: '' };
 // prazo de resposta: há quanto tempo o pedido espera (âmbar depois de 24 h, vermelho depois de 48 h)
 export const idade = (i) => {
   if (!i.do_cliente || !['aberto', 'andamento'].includes(i.status) || !i.criado_em) return null;
@@ -37,15 +37,18 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
   const corpo = h('div');
   const paraAutorizar = (i) => ehNfseApp(i) && i.status === 'aberto' && !i.dados?.devolvido && !i.dados?.autorizado;
   const nAut = () => itens.filter(paraAutorizar).length;
-  const passa = (i) => (est.aba === 'todos' || (est.aba === 'autorizar' ? paraAutorizar(i) : i.tipo === est.aba))
-    && (est.sit === 'todos' || (est.sit === 'abertos' ? ['aberto', 'andamento'].includes(i.status) && i.do_cliente : i.status === 'concluido'))
+  const aberto = (i) => ['aberto', 'andamento'].includes(i.status) && i.do_cliente;
+  const SIT = { autorizar: paraAutorizar, abertos: aberto, concluidos: (i) => i.status === 'concluido', todos: () => true };
+  // abre em "Para autorizar" quando há nota esperando; senão, em "Em aberto"
+  if (!est.sit) est.sit = nAut() ? 'autorizar' : 'abertos';
+  const passa = (i) => SIT[est.sit](i) && (est.tipo === 'todos' || i.tipo === est.tipo)
     && (!est.q || `${i.titulo} ${i.razao || ''} ${i.cnpj || ''}`.toLowerCase().includes(est.q.toLowerCase()));
   const desenha = () => {
     const l = itens.filter(passa);
-    const n = (t) => itens.filter((i) => (t === 'todos' || i.tipo === t) && i.do_cliente && ['aberto', 'andamento'].includes(i.status)).length;
+    const n = (k) => (k === 'autorizar' ? nAut() : k === 'abertos' ? itens.filter(aberto).length : 0);
     rc(corpo,
-      h('div', { class: 'cli-fl' }, ...[['todos', 'Todos'], ['autorizar', `Para autorizar${nAut() ? ' (' + nAut() + ')' : ''}`], ['nota', 'Notas fiscais'], ['certidao', 'Certidões'], ['pedido', 'Pedidos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.aba === k ? ' on' : ''), id: 'cli-pa-' + k, onclick: () => { est.aba = k; desenha(); } }, t, n(k) ? h('span', { class: 'cli-qtd' }, String(n(k))) : null)),
-        h('span', { class: 'cli-sep' }), ...[['abertos', 'Em aberto'], ['concluidos', 'Concluídos'], ['todos', 'Todos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.sit === k ? ' on' : ''), onclick: () => { est.sit = k; desenha(); } }, t))),
+      h('div', { class: 'cli-fl' }, ...[['autorizar', 'Para autorizar'], ['abertos', 'Em aberto'], ['concluidos', 'Concluídos'], ['todos', 'Todos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.sit === k ? ' on' : ''), id: 'cli-pa-' + k, onclick: () => { est.sit = k; desenha(); } }, t, n(k) ? h('span', { class: 'cli-qtd' }, String(n(k))) : null)),
+        h('select', { class: 'input cli-fl-tipo', id: 'cli-pa-tipo', 'aria-label': 'Tipo de pedido', onchange: (e) => { est.tipo = e.target.value; desenha(); } }, ...[['todos', 'Todos os tipos'], ['nota', 'Notas fiscais'], ['certidao', 'Certidões'], ['pedido', 'Pedidos']].map(([k, t]) => h('option', { value: k, selected: est.tipo === k }, t)))),
       l.length ? h('div', { class: 'card cli-tab' }, h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Pedido'), h('th', null, 'Empresa'), h('th', null, 'Pedido em'), h('th', null, 'Situação'), h('th', null, ''))),
         h('tbody', null, ...l.map((i) => h('tr', { class: 'cli-lin' + (novos.has(i.id) ? ' cli-novo' : ''), 'data-id': i.id },
@@ -58,10 +61,13 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
   };
   desenha();
   const emps = empsDoEsc(S);
-  return h('div', null, cabecalho('Pedidos dos clientes', 'Emissão de notas, certidões e pedidos feitos pelo app', [
+  return h('div', null, cabecalho('Pedidos dos clientes', 'Notas de serviço, certidões e pedidos feitos pelo app', [
     h('input', { class: 'input cli-busca', placeholder: 'Buscar', value: est.q, oninput: (e) => { est.q = e.target.value; desenha(); } }),
-    h('button', { class: 'btn ghost', id: 'cli-nota-nova', onclick: () => enviarNota({ S, emps, depois: recarregar }) }, '+ Enviar nota'),
-    h('button', { class: 'btn ghost', id: 'cli-cert-nova', onclick: () => formItem({ S, tipo: 'certidao', emps, depois: recarregar }) }, '+ Enviar certidão')]), corpo);
+    h('button', { class: 'btn primary', id: 'cli-enviar', onclick: () => {
+      const fechar = abrirModal('Enviar ao cliente', [h('div', { class: 'cli-tipos' },
+        h('button', { class: 'cli-tipo', id: 'cli-nota-nova', onclick: () => { fechar(); enviarNota({ S, emps, depois: recarregar }); } }, icon('nfse', 18), h('span', null, 'Nota fiscal de serviço')),
+        h('button', { class: 'cli-tipo', id: 'cli-cert-nova', onclick: () => { fechar(); formItem({ S, tipo: 'certidao', emps, depois: recarregar }); } }, icon('cert', 18), h('span', null, 'Certidão')))]);
+    } }, '+ Enviar ao cliente')]), corpo);
 }
 
 // detalhe e resposta de um pedido

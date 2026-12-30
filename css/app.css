@@ -3263,3 +3263,5 @@ body:not(.menu-mini) #app .side .esc:not(.emp) > .ch { display: none; }
   .ca-novo-ini .ca-acao b { font-size: 12.5px; line-height: 1.25; }
 }
 .danfe .df-ch .df-c { min-height: 0; height: auto; } .danfe .df-ch .df-c b { overflow-wrap: anywhere; line-height: 1.25; }
+.cli-fl .cli-fl-tipo { margin-left: auto; width: auto; height: 32px; padding: 0 30px 0 10px; font-size: 13px; }
+@media (max-width: 700px) { .cli-fl .cli-fl-tipo { margin-left: 0; width: 100%; } }
