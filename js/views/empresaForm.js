@@ -202,11 +202,15 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
     const arq = h('input', { type: 'file', accept: '.pfx,.p12', id: 'cert-arquivo', class: 'input' });
     const senha = h('input', { type: 'password', class: 'input', id: 'cert-senha', placeholder: 'Senha do certificado', autocomplete: 'new-password', onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); env.click(); } } });
     const msg = h('div', { class: 'small muted' });
+    // cópia opcional no cofre da Área do Cliente (o arquivo que o escritório entrega ao cliente quando ele pede)
+    const cofre = e.escritorio_id && store.cliCertSalvar && store.cliUpload ? h('input', { type: 'checkbox', id: 'cert-cofre' }) : null;
     const env = h('button', { type: 'button', class: 'btn primary sm', id: 'cert-enviar', onclick: async () => {
       const f = arq.files[0]; if (!f) { msg.textContent = 'Escolha o arquivo .pfx do certificado A1.'; return; }
       if (!senha.value) { msg.textContent = 'Informe a senha do certificado.'; return; }
       env.disabled = true; msg.textContent = 'Enviando e conferindo no servidor…';
-      try { const r = await store.enviarCertificado(e.id, new Uint8Array(await f.arrayBuffer()), senha.value); senha.value = ''; toast(`Certificado de ${r.titular || 'empresa'} guardado. Válido até ${String(r.validade).split('-').reverse().join('/')}.`); await store.registrar(e.id, 'geral', 'Certificado digital enviado', { texto: `válido até ${String(r.validade).split('-').reverse().join('/')}` }).catch(() => {}); desenhaCert(); }
+      try { const r = await store.enviarCertificado(e.id, new Uint8Array(await f.arrayBuffer()), senha.value);
+        if (cofre?.checked) { try { const nome = String(f.name || 'certificado.pfx').replace(/[^\w.\-]+/g, '_'); const arquivo = await store.cliUpload(`${e.escritorio_id}/cofre/${e.id}/${Date.now().toString(36)}-${nome}`, f); await store.cliCertSalvar(e.id, { arquivo, arquivo_nome: f.name, senha: senha.value, validade: String(r.validade || '').slice(0, 10) }); toast('Cópia guardada no cofre da Área do Cliente.'); } catch (er2) { toast('O certificado foi guardado, mas a cópia no cofre falhou: ' + er2.message); } }
+        senha.value = ''; toast(`Certificado de ${r.titular || 'empresa'} guardado. Válido até ${String(r.validade).split('-').reverse().join('/')}.`); await store.registrar(e.id, 'geral', 'Certificado digital enviado', { texto: `válido até ${String(r.validade).split('-').reverse().join('/')}` }).catch(() => {}); desenhaCert(); }
       catch (err) { msg.textContent = err.message; env.disabled = false; }
     } }, c ? 'Trocar certificado' : 'Enviar certificado');
     const dias = c ? Math.ceil((new Date(c.validade + 'T23:59:59') - new Date()) / 864e5) : null;
@@ -216,7 +220,8 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
       c ? h('div', { class: 'certst' }, h('span', { class: 'pill ' + (dias < 0 ? 'red' : dias <= 30 ? 'amber' : 'green') }, dias < 0 ? 'Vencido' : dias <= 30 ? `Vence em ${dias} dia${dias === 1 ? '' : 's'}` : 'Válido'),
         h('b', null, c.titular || '—'), h('span', { class: 'muted' }, `CNPJ ${fmtCNPJ(c.cnpj)} · válido até ${String(c.validade).split('-').reverse().join('/')} · enviado em ${new Date(c.enviado_em).toLocaleDateString('pt-BR')}`),
         h('button', { type: 'button', class: 'btn ghost sm', onclick: async () => { if (!(await confirmar({ titulo: 'Remover o certificado?', texto: 'A Captura de notas desta empresa para de funcionar até um novo certificado ser enviado.', ok: 'Remover', perigo: true }))) return; try { await store.removerCertificado(e.id); toast('Certificado removido.'); desenhaCert(); } catch (err) { toast(err.message); } } }, 'Remover')) : null,
-      h('div', { class: 'certup' }, arq, senha, env), msg));
+      h('div', { class: 'certup' }, arq, senha, env),
+      cofre ? h('label', { class: 'cert-cofre small' }, cofre, ' Guardar também uma cópia no cofre da Área do Cliente, para enviar ao cliente quando ele pedir') : null, msg));
   };
   desenhaCert();
   // ---- 1.9.0: copiar produtos aprendidos e o segmento de outra empresa do grupo

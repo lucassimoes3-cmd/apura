@@ -3276,3 +3276,7 @@ body:not(.menu-mini) #app .side .esc:not(.emp) > .ch { display: none; }
 /* dica de ambiente na recusa da Sefin */
 .nf-dica-amb { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #FFFAEB; border: 1px solid #FEC84B; color: #93370D; font-weight: 400; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .nf-dica-amb .btn { margin-left: auto; }
+/* certificado do cadastro no cartão do cofre e cópia no cofre pelo cadastro */
+.cli-certcad { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--green-50, #ECFDF3); border: 1px solid #ABEFC6; margin-bottom: 12px; font-size: 13px; }
+.cli-certcad.vazio { background: #F7F8FA; border-color: var(--line, #E3E5EA); }
+.cert-cofre { display: flex; align-items: center; gap: 8px; margin-top: 10px; cursor: pointer; }

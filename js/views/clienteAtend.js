@@ -256,11 +256,16 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
   const certBox = h('div');
   const pintaCert = async () => {
     let c = null; try { c = await S.store.cliCert(e.id); } catch (er) { rc(certBox, h('small', { class: 'muted' }, er.message)); return; }
+    // o certificado do cadastro (usado na emissão e na captura) aparece aqui só para consulta: ele fica no servidor e não sai
+    let k = null; try { k = (await S.store.certificados?.([e.id, e.perfil_fiscal?.matriz_id].filter(Boolean)) || []).sort((a2, b2) => (a2.empresa_id === e.id ? -1 : b2.empresa_id === e.id ? 1 : 0))[0] || null; } catch { /* sem consulta */ }
+    const doCad = k ? h('div', { class: 'cli-certcad', id: 'cli-cert-cad' }, h('b', null, (k.validade < hojeISO() ? '⚠ ' : '✓ ') + 'Certificado do cadastro' + (k.empresa_id !== e.id ? ' (da matriz)' : '')),
+        h('span', null, `${k.titular || '—'} · válido até ${dmy(k.validade)}`), h('small', { class: 'muted' }, 'Usado para emitir NFS-e e capturar notas. Fica guardado no servidor; para entregar ao cliente, guarde uma cópia no cofre abaixo.'))
+      : h('div', { class: 'cli-certcad vazio', id: 'cli-cert-cad' }, h('small', { class: 'muted' }, 'Sem certificado no cadastro da empresa (Cadastro › Certificado digital). Sem ele não há emissão automática de NFS-e.'));
     const st2 = { arq: null, senha: c?.senha || '', validade: c?.validade || '' };
     const nome = h('span', { class: 'small' }, c?.arquivo_nome || 'Nenhum arquivo');
     const fi = h('input', { type: 'file', id: 'cli-cofre-arq', accept: '.pfx,.p12,application/x-pkcs12', style: { display: 'none' }, onchange: (ev) => { const f = ev.target.files?.[0]; if (f) { st2.arq = f; nome.textContent = f.name; } } });
     const hoje = hojeISO(); const em30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
-    rc(certBox,
+    rc(certBox, doCad,
       c?.validade ? h('div', { class: 'small ' + (c.validade < hoje ? 'err' : c.validade <= em30 ? 'warn' : 'ok') }, c.validade < hoje ? `Vencido em ${dmy(c.validade)}` : `Válido até ${dmy(c.validade)}`) : null,
       h('div', { class: 'cli-arq' }, h('label', { class: 'btn ghost sm', for: 'cli-cofre-arq' }, c ? 'Trocar arquivo' : 'Escolher .pfx'), nome, fi),
       h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Senha'), h('input', { class: 'input', type: 'password', id: 'cli-cofre-senha', autocomplete: 'new-password', value: st2.senha, oninput: (ev) => { st2.senha = ev.target.value; } })),
