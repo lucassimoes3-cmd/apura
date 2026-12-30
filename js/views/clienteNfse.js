@@ -66,7 +66,7 @@ export function atenderNfse({ S, it, depois, atenderPadrao }) {
       const r = cancel ? await S.store.nfseCancelar(it.empresa_id, it.id) : await S.store.nfseEmitir(it.empresa_id, it.id);
       if (!r?.ok) {
         await salvarItem(S, it, { ...d, ultimaRecusa: { motivo: r?.motivo || 'Recusada', quando: new Date().toISOString(), amb: r?.amb } }).catch(() => {});
-        rc(err, h('b', null, 'A Sefin Nacional recusou: '), r?.motivo || 'sem motivo informado', '. Corrija e autorize de novo.'); volta(); return;
+        rc(err, h('b', null, 'A Sefin Nacional recusou: '), r?.motivo || 'sem motivo informado', '. Corrija e autorize de novo.', dicaAmbiente(S, it, r?.motivo)); volta(); return;
       }
       const dados = { ...d, autorizado, ultimaRecusa: null };
       let arquivo = ''; let arquivoNome = '';
@@ -98,7 +98,7 @@ export function atenderNfse({ S, it, depois, atenderPadrao }) {
     !cancel && !fim ? h('div', { class: 'nf-calc' }, ...(() => { const c = calcular(d); return [h('span', null, 'Base ', h('b', null, brl(c.base))), c.iss ? h('span', null, `ISS ${brl(c.iss)}${c.issRet ? ' (retido)' : ''}`) : null, c.totRet ? h('span', null, 'Retenções ', h('b', null, brl(c.totRet))) : null, h('span', null, 'Líquido ', h('b', null, brl(c.liquido)))]; })()) : null,
     d.autorizado ? h('div', { class: 'small muted' }, `Autorizado por ${d.autorizado.quem} em ${dmy(d.autorizado.quando)}`) : null,
     d.nf?.chave ? h('div', { class: 'small' }, `NFS-e nº ${d.nf.num}${d.nf.amb === 2 ? ' (ambiente de teste)' : ''} · chave ${d.nf.chave}`) : null,
-    !fim && d.ultimaRecusa ? h('div', { class: 'msg erro slim', id: 'nf-recusa' }, h('b', null, `Última tentativa recusada (${dmy(d.ultimaRecusa.quando)}): `), d.ultimaRecusa.motivo) : null,
+    !fim && d.ultimaRecusa ? h('div', { class: 'msg erro slim', id: 'nf-recusa' }, h('b', null, `Última tentativa recusada (${dmy(d.ultimaRecusa.quando)}): `), d.ultimaRecusa.motivo, dicaAmbiente(S, it, d.ultimaRecusa.motivo)) : null,
     !fim && !cancel ? h('div', { class: 'small muted' }, `Emissão automática pela Sefin Nacional · ${modeloDe(empresaDe(S, it.empresa_id)).ambiente === 'producao' ? 'produção' : 'ambiente de TESTE (nota sem valor fiscal)'}`) : null,
     err)], acoes, true);
   [...document.querySelectorAll('.overlay .modal')].pop()?.classList.add('nf-m');
@@ -180,6 +180,15 @@ function corrigir({ S, it, depois, atenderPadrao }) {
 }
 
 // ------------------------------------------------------------------ modelo da NFS-e da empresa (feito uma vez)
+// recusa por formato (E1235): quase sempre é o ambiente da empresa (teste × produção); mostra o caminho e abre o modelo
+function dicaAmbiente(S, it, motivo) {
+  if (!/E1235/.test(String(motivo || ''))) return null;
+  const e = (S.empresas || []).find((x) => x.id === it.empresa_id);
+  return h('div', { class: 'nf-dica-amb', id: 'nf-dica-amb' },
+    h('b', null, 'Pode ser o ambiente da empresa (teste ou produção). '),
+    'Confira em: Área do Cliente › Clientes e acessos › ', e ? nomeEmp(e) : 'empresa', ' › Modelo da NFS-e › Ambiente.',
+    e ? h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-dica-abrir', onclick: () => editarModelo({ S, e, depois: () => {} }) }, 'Abrir o modelo da NFS-e') : null);
+}
 export function editarModelo({ S, e, depois }) {
   const pf = { ...(e.perfil_fiscal || {}) };
   const m0 = modeloDe(e);

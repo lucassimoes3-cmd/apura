@@ -80,7 +80,7 @@ async function carregar(sb, empresa, itemId) {
   if (!it || it.tipo !== 'nota') throw new Error('Pedido de nota não encontrado.');
   const m = emp.perfil_fiscal?.nfse || {};
   const amb = m.ambiente === 'producao' ? 1 : 2;
-  return { info, emp, it, m, amb, ctx: { info, cli: clienteTls(info) } };
+  return { info, emp, it, m, amb, itens, ctx: { info, cli: clienteTls(info) } };
 }
 
 async function emitir(sb, empresa, itemId) {
@@ -106,7 +106,7 @@ async function emitir(sb, empresa, itemId) {
   const { data: nDPS, error: en } = await sb.rpc('apura_nfse_proximo', { p_empresa: empresa, p_serie: serie, p_amb: amb });
   if (en) throw new Error(en.message.includes('apura_nfse_proximo') ? 'Rode o schema_v31.sql no Supabase para emitir NFS-e.' : en.message);
   const x = {
-    tpAmb: String(amb), dhEmi: agoraBR(), serie, nDPS, dCompet: d.data || agoraBR().slice(0, 10), cLocEmi,
+    versao: versaoDoAmbiente(amb), tpAmb: String(amb), dhEmi: agoraBR(), serie, nDPS, dCompet: d.data || agoraBR().slice(0, 10), cLocEmi,
     prest: { cnpj: emp.cnpj, im: m.im || '', opSimpNac: mei ? '2' : simples ? '3' : '1', regApTribSN: '1', regEspTrib: m.regEspTrib || '0' },
     toma: { doc: t.doc, nome: t.nome, cMun: cMunToma, cep: t.cep, xLgr: t.logradouro, nro: t.numero, xCpl: t.complemento, xBairro: t.bairro, email: t.email, fone: t.fone },
     serv: { cLocPrestacao: cLocPrest, cTribNac: s.cTribNac, cTribMun: s.cTribMun, xDescServ: s.descricao, cNBS: s.cNBS, xInfComp: [d.obs, d.pedidoB2B ? `Pedido: ${d.pedidoB2B}` : ''].filter(Boolean).join(' · ') },
@@ -123,7 +123,7 @@ async function emitir(sb, empresa, itemId) {
   let { r, j, txt, id } = await enviar('sha1');
   if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt, id } = await enviar('sha256'));
   // leiaute: se a Sefin recusar a versão (E1235 · versao), tenta a versão anterior do esquema
-  if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /E1235/.test(txt) && /versao/i.test(txt)) { x.versao = '1.01'; ({ r, j, txt, id } = await enviar('sha1')); }
+  if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && recusaDeLeiaute(txt)) { x.versao = outraVersao(x.versao); ({ r, j, txt, id } = await enviar('sha1')); }
   const nz = j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64;
   if (!r.ok || !nz) {
     const erros = errosSefin(j);
@@ -141,15 +141,17 @@ async function emitir(sb, empresa, itemId) {
 }
 
 async function cancelar(sb, empresa, itemId) {
-  const { info, emp, it, amb, ctx } = await carregar(sb, empresa, itemId);
+  const { info, emp, it, amb, ctx, itens: ctxItens } = await carregar(sb, empresa, itemId);
   const d = it.dados || {};
   const chave = d.ref?.chave;
   if (d.acao !== 'cancelar' || !/^[0-9A-Za-z]{50}$/.test(String(chave || ''))) throw new Error('Pedido de cancelamento sem a chave da nota.');
   const motivo = String(d.motivo || '').trim();
   const xMotivo = (`${d.motivoTxt ? d.motivoTxt + ': ' : ''}${motivo}`).slice(0, 255);
   if (xMotivo.length < 15) throw new Error('O motivo do cancelamento precisa ter pelo menos 15 letras.');
-  const ambNota = Number(d.ref?.amb) || amb;
-  let vEv; // versão do leiaute do evento: a atual; se a Sefin recusar a versão (E1235 · versao), tenta as anteriores
+  // o cancelamento vai ao mesmo ambiente em que a nota foi emitida (não ao ambiente atual do modelo)
+  const orig = (ctxItens || []).find((x) => x.id === d.ref?.id);
+  const ambNota = Number(d.ref?.amb) || Number(orig?.dados?.nf?.amb) || amb;
+  let vEv = versaoDoAmbiente(ambNota); // versão do leiaute do evento pelo ambiente da nota; se a Sefin recusar o leiaute, troca uma vez
   const enviar = async (alg) => {
     const ev = await cancelamentoAssinado({ tpAmb: String(ambNota), chave, cnpj: emp.cnpj, cMotivo: d.cMotivo === '2' ? 2 : d.cMotivo === '9' ? 9 : 1, xMotivo, versao: vEv }, opcoesAssinatura(info, alg));
     const r = await chamar(ctx, `${HOST[ambNota].sefin}/SefinNacional/nfse/${chave}/eventos`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ pedidoRegistroEventoXmlGZipB64: await gzipB64(ev.xml) }) });
@@ -158,7 +160,7 @@ async function cancelar(sb, empresa, itemId) {
   };
   let { r, j, txt } = await enviar('sha1');
   if (!r.ok && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt } = await enviar('sha256'));
-  for (const v of ['1.01', '1.00']) { if (r.ok || !(/E1235/.test(txt) && /versao/i.test(txt))) break; vEv = v; ({ r, j, txt } = await enviar('sha1')); }
+  if (!r.ok && recusaDeLeiaute(txt)) { vEv = outraVersao(vEv); ({ r, j, txt } = await enviar('sha1')); }
   if (!r.ok) { const erros = errosSefin(j); return { ok: false, motivo: erros.length ? erros.join(' | ') : `A Sefin Nacional respondeu ${r.status}: ${txt.slice(0, 400)}` }; }
   const ez = j?.eventoXmlGZipB64 || j?.EventoXmlGZipB64;
   return { ok: true, amb: ambNota, eventoXml: ez ? await gunzipB64(ez) : '' };

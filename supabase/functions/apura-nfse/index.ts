@@ -54,6 +54,12 @@ function lerPfx(pfxB64, senha) {
 const NS_NFSE = 'http://www.sped.fazenda.gov.br/nfse';
 // leiaute atual da DPS (o Emissor Nacional emite em 1.02 desde dez/2026; a Sefin recusa 1.00 com E1235)
 const VERSAO_DPS = '1.02';
+// a produção da Sefin ainda valida no leiaute 1.01 (sem finNFSe/indDest, cNBS depois da descrição) e a produção
+// restrita já exige o 1.02 (NT 009). A versão vai pelo ambiente; se a Sefin recusar o leiaute (E1235), troca e tenta de novo.
+const versaoDoAmbiente = (amb) => (Number(amb) === 1 ? '1.01' : '1.02');
+const outraVersao = (v) => (v === '1.02' ? '1.01' : '1.02');
+// recusa por leiaute (E1235 citando versão ou elementos que só existem num dos leiautes)
+const recusaDeLeiaute = (txt) => /E1235/.test(txt) && /versao|TVerNFSe|finNFSe|indDest|cNBS|xDescServ|TSIdPedRegEvt|TSChaveNFSe|nPedRegEvento/i.test(txt);
 const NS_DS = 'http://www.w3.org/2000/09/xmldsig#';
 const C14N = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315';
 const ALG = {
@@ -90,6 +96,7 @@ function agoraBR(d = new Date()) {
  *     totTrib: { sn } | { fed, est, mun } } }
  */
 function montarInfDps(x) {
+  const novo = !/^1\.0[01]$/.test(x.versao || VERSAO_DPS); // leiaute 1.02 (NT 009)
   const p = x.prest || {}; const t = x.toma || {}; const s = x.serv || {}; const v = x.valores || {};
   const id = idDps({ cMun: x.cLocEmi, doc: p.cnpj, serie: x.serie, nDPS: x.nDPS });
   const td = dig(t.doc);
@@ -99,7 +106,7 @@ function montarInfDps(x) {
     + (t.cMun ? grupo('end', grupo('endNac', el('cMun', dig(t.cMun)) + el('CEP', dig(t.cep))) + el('xLgr', limpa(t.xLgr, 255)) + el('nro', limpa(t.nro || 'S/N', 60)) + el('xCpl', limpa(t.xCpl, 156)) + el('xBairro', limpa(t.xBairro, 60))) : '')
     + el('fone', dig(t.fone).slice(0, 20) || '') + el('email', limpa(t.email, 80));
   const serv = grupo('locPrest', el('cLocPrestacao', dig(s.cLocPrestacao)))
-    + grupo('cServ', el('cTribNac', dig(s.cTribNac)) + el('cTribMun', s.cTribMun) + el('cNBS', dig(s.cNBS)) + el('xDescServ', limpa(s.xDescServ, 2000)))
+    + grupo('cServ', el('cTribNac', dig(s.cTribNac)) + el('cTribMun', s.cTribMun) + (novo ? el('cNBS', dig(s.cNBS)) + el('xDescServ', limpa(s.xDescServ, 2000)) : el('xDescServ', limpa(s.xDescServ, 2000)) + el('cNBS', dig(s.cNBS))))
     + (s.xInfComp ? grupo('infoCompl', el('xInfComp', limpa(s.xInfComp, 2000))) : '');
   const desc = (Number(v.vDescIncond) > 0 || Number(v.vDescCond) > 0) ? grupo('vDescCondIncond', (Number(v.vDescIncond) > 0 ? el('vDescIncond', v2(v.vDescIncond)) : '') + (Number(v.vDescCond) > 0 ? el('vDescCond', v2(v.vDescCond)) : '')) : '';
   const pc = v.piscofins;
@@ -112,8 +119,8 @@ function montarInfDps(x) {
   const trib = grupo('tribMun', el('tribISSQN', v.tribISSQN || '1') + el('tpRetISSQN', v.tpRetISSQN || '1') + (Number(v.pAliq) > 0 ? el('pAliq', v2(v.pAliq)) : ''))
     + grupo('tribFed', fed) + grupo('totTrib', totTrib);
   const corpo = el('tpAmb', x.tpAmb) + el('dhEmi', x.dhEmi) + el('verAplic', x.verAplic || 'apura_1.30') + el('serie', String(x.serie)) + el('nDPS', String(Number(x.nDPS)))
-    + el('dCompet', x.dCompet) + el('tpEmit', '1') + el('finNFSe', '0') + el('cLocEmi', dig(x.cLocEmi))
-    + grupo('prest', prest) + grupo('toma', toma) + (td ? el('indDest', '0') : '') + grupo('serv', serv)
+    + el('dCompet', x.dCompet) + el('tpEmit', '1') + (novo ? el('finNFSe', '0') : '') + el('cLocEmi', dig(x.cLocEmi))
+    + grupo('prest', prest) + grupo('toma', toma) + (novo && td ? el('indDest', '0') : '') + grupo('serv', serv)
     + grupo('valores', grupo('vServPrest', el('vServ', v2(v.vServ))) + desc + grupo('trib', trib));
   // forma canônica do elemento assinado: a declaração do namespace do pai entra nele (C14N inclusivo)
   return { id, canon: `<infDPS xmlns="${NS_NFSE}" Id="${id}">${corpo}</infDPS>`, xml: `<infDPS Id="${id}">${corpo}</infDPS>` };
@@ -228,7 +235,7 @@ async function carregar(sb, empresa, itemId) {
   if (!it || it.tipo !== 'nota') throw new Error('Pedido de nota não encontrado.');
   const m = emp.perfil_fiscal?.nfse || {};
   const amb = m.ambiente === 'producao' ? 1 : 2;
-  return { info, emp, it, m, amb, ctx: { info, cli: clienteTls(info) } };
+  return { info, emp, it, m, amb, itens, ctx: { info, cli: clienteTls(info) } };
 }
 
 async function emitir(sb, empresa, itemId) {
@@ -254,7 +261,7 @@ async function emitir(sb, empresa, itemId) {
   const { data: nDPS, error: en } = await sb.rpc('apura_nfse_proximo', { p_empresa: empresa, p_serie: serie, p_amb: amb });
   if (en) throw new Error(en.message.includes('apura_nfse_proximo') ? 'Rode o schema_v31.sql no Supabase para emitir NFS-e.' : en.message);
   const x = {
-    tpAmb: String(amb), dhEmi: agoraBR(), serie, nDPS, dCompet: d.data || agoraBR().slice(0, 10), cLocEmi,
+    versao: versaoDoAmbiente(amb), tpAmb: String(amb), dhEmi: agoraBR(), serie, nDPS, dCompet: d.data || agoraBR().slice(0, 10), cLocEmi,
     prest: { cnpj: emp.cnpj, im: m.im || '', opSimpNac: mei ? '2' : simples ? '3' : '1', regApTribSN: '1', regEspTrib: m.regEspTrib || '0' },
     toma: { doc: t.doc, nome: t.nome, cMun: cMunToma, cep: t.cep, xLgr: t.logradouro, nro: t.numero, xCpl: t.complemento, xBairro: t.bairro, email: t.email, fone: t.fone },
     serv: { cLocPrestacao: cLocPrest, cTribNac: s.cTribNac, cTribMun: s.cTribMun, xDescServ: s.descricao, cNBS: s.cNBS, xInfComp: [d.obs, d.pedidoB2B ? `Pedido: ${d.pedidoB2B}` : ''].filter(Boolean).join(' · ') },
@@ -271,7 +278,7 @@ async function emitir(sb, empresa, itemId) {
   let { r, j, txt, id } = await enviar('sha1');
   if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt, id } = await enviar('sha256'));
   // leiaute: se a Sefin recusar a versão (E1235 · versao), tenta a versão anterior do esquema
-  if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /E1235/.test(txt) && /versao/i.test(txt)) { x.versao = '1.01'; ({ r, j, txt, id } = await enviar('sha1')); }
+  if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && recusaDeLeiaute(txt)) { x.versao = outraVersao(x.versao); ({ r, j, txt, id } = await enviar('sha1')); }
   const nz = j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64;
   if (!r.ok || !nz) {
     const erros = errosSefin(j);
@@ -289,15 +296,17 @@ async function emitir(sb, empresa, itemId) {
 }
 
 async function cancelar(sb, empresa, itemId) {
-  const { info, emp, it, amb, ctx } = await carregar(sb, empresa, itemId);
+  const { info, emp, it, amb, ctx, itens: ctxItens } = await carregar(sb, empresa, itemId);
   const d = it.dados || {};
   const chave = d.ref?.chave;
   if (d.acao !== 'cancelar' || !/^[0-9A-Za-z]{50}$/.test(String(chave || ''))) throw new Error('Pedido de cancelamento sem a chave da nota.');
   const motivo = String(d.motivo || '').trim();
   const xMotivo = (`${d.motivoTxt ? d.motivoTxt + ': ' : ''}${motivo}`).slice(0, 255);
   if (xMotivo.length < 15) throw new Error('O motivo do cancelamento precisa ter pelo menos 15 letras.');
-  const ambNota = Number(d.ref?.amb) || amb;
-  let vEv; // versão do leiaute do evento: a atual; se a Sefin recusar a versão (E1235 · versao), tenta as anteriores
+  // o cancelamento vai ao mesmo ambiente em que a nota foi emitida (não ao ambiente atual do modelo)
+  const orig = (ctxItens || []).find((x) => x.id === d.ref?.id);
+  const ambNota = Number(d.ref?.amb) || Number(orig?.dados?.nf?.amb) || amb;
+  let vEv = versaoDoAmbiente(ambNota); // versão do leiaute do evento pelo ambiente da nota; se a Sefin recusar o leiaute, troca uma vez
   const enviar = async (alg) => {
     const ev = await cancelamentoAssinado({ tpAmb: String(ambNota), chave, cnpj: emp.cnpj, cMotivo: d.cMotivo === '2' ? 2 : d.cMotivo === '9' ? 9 : 1, xMotivo, versao: vEv }, opcoesAssinatura(info, alg));
     const r = await chamar(ctx, `${HOST[ambNota].sefin}/SefinNacional/nfse/${chave}/eventos`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ pedidoRegistroEventoXmlGZipB64: await gzipB64(ev.xml) }) });
@@ -306,7 +315,7 @@ async function cancelar(sb, empresa, itemId) {
   };
   let { r, j, txt } = await enviar('sha1');
   if (!r.ok && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt } = await enviar('sha256'));
-  for (const v of ['1.01', '1.00']) { if (r.ok || !(/E1235/.test(txt) && /versao/i.test(txt))) break; vEv = v; ({ r, j, txt } = await enviar('sha1')); }
+  if (!r.ok && recusaDeLeiaute(txt)) { vEv = outraVersao(vEv); ({ r, j, txt } = await enviar('sha1')); }
   if (!r.ok) { const erros = errosSefin(j); return { ok: false, motivo: erros.length ? erros.join(' | ') : `A Sefin Nacional respondeu ${r.status}: ${txt.slice(0, 400)}` }; }
   const ez = j?.eventoXmlGZipB64 || j?.EventoXmlGZipB64;
   return { ok: true, amb: ambNota, eventoXml: ez ? await gunzipB64(ez) : '' };

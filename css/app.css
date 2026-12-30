@@ -3273,3 +3273,6 @@ body:not(.menu-mini) #app .side .esc:not(.emp) > .ch { display: none; }
 /* pedir cancelamento: vermelho leve, texto no meio */
 .ca-bt.ca-bt-canc { width: 100%; justify-content: center; text-align: center; background: #FEF3F2; color: #B42318; border: 1px solid #FECDCA; font-weight: 600; padding: 12px; }
 .ca-bt.ca-bt-canc:hover { background: #FEE4E2; }
+/* dica de ambiente na recusa da Sefin */
+.nf-dica-amb { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #FFFAEB; border: 1px solid #FEC84B; color: #93370D; font-weight: 400; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.nf-dica-amb .btn { margin-left: auto; }

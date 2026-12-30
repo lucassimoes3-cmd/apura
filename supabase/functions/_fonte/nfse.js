@@ -5,6 +5,12 @@
 export const NS_NFSE = 'http://www.sped.fazenda.gov.br/nfse';
 // leiaute atual da DPS (o Emissor Nacional emite em 1.02 desde dez/2026; a Sefin recusa 1.00 com E1235)
 export const VERSAO_DPS = '1.02';
+// a produção da Sefin ainda valida no leiaute 1.01 (sem finNFSe/indDest, cNBS depois da descrição) e a produção
+// restrita já exige o 1.02 (NT 009). A versão vai pelo ambiente; se a Sefin recusar o leiaute (E1235), troca e tenta de novo.
+export const versaoDoAmbiente = (amb) => (Number(amb) === 1 ? '1.01' : '1.02');
+export const outraVersao = (v) => (v === '1.02' ? '1.01' : '1.02');
+// recusa por leiaute (E1235 citando versão ou elementos que só existem num dos leiautes)
+export const recusaDeLeiaute = (txt) => /E1235/.test(txt) && /versao|TVerNFSe|finNFSe|indDest|cNBS|xDescServ|TSIdPedRegEvt|TSChaveNFSe|nPedRegEvento/i.test(txt);
 const NS_DS = 'http://www.w3.org/2000/09/xmldsig#';
 const C14N = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315';
 export const ALG = {
@@ -41,6 +47,7 @@ export function agoraBR(d = new Date()) {
  *     totTrib: { sn } | { fed, est, mun } } }
  */
 export function montarInfDps(x) {
+  const novo = !/^1\.0[01]$/.test(x.versao || VERSAO_DPS); // leiaute 1.02 (NT 009)
   const p = x.prest || {}; const t = x.toma || {}; const s = x.serv || {}; const v = x.valores || {};
   const id = idDps({ cMun: x.cLocEmi, doc: p.cnpj, serie: x.serie, nDPS: x.nDPS });
   const td = dig(t.doc);
@@ -50,7 +57,7 @@ export function montarInfDps(x) {
     + (t.cMun ? grupo('end', grupo('endNac', el('cMun', dig(t.cMun)) + el('CEP', dig(t.cep))) + el('xLgr', limpa(t.xLgr, 255)) + el('nro', limpa(t.nro || 'S/N', 60)) + el('xCpl', limpa(t.xCpl, 156)) + el('xBairro', limpa(t.xBairro, 60))) : '')
     + el('fone', dig(t.fone).slice(0, 20) || '') + el('email', limpa(t.email, 80));
   const serv = grupo('locPrest', el('cLocPrestacao', dig(s.cLocPrestacao)))
-    + grupo('cServ', el('cTribNac', dig(s.cTribNac)) + el('cTribMun', s.cTribMun) + el('cNBS', dig(s.cNBS)) + el('xDescServ', limpa(s.xDescServ, 2000)))
+    + grupo('cServ', el('cTribNac', dig(s.cTribNac)) + el('cTribMun', s.cTribMun) + (novo ? el('cNBS', dig(s.cNBS)) + el('xDescServ', limpa(s.xDescServ, 2000)) : el('xDescServ', limpa(s.xDescServ, 2000)) + el('cNBS', dig(s.cNBS))))
     + (s.xInfComp ? grupo('infoCompl', el('xInfComp', limpa(s.xInfComp, 2000))) : '');
   const desc = (Number(v.vDescIncond) > 0 || Number(v.vDescCond) > 0) ? grupo('vDescCondIncond', (Number(v.vDescIncond) > 0 ? el('vDescIncond', v2(v.vDescIncond)) : '') + (Number(v.vDescCond) > 0 ? el('vDescCond', v2(v.vDescCond)) : '')) : '';
   const pc = v.piscofins;
@@ -63,8 +70,8 @@ export function montarInfDps(x) {
   const trib = grupo('tribMun', el('tribISSQN', v.tribISSQN || '1') + el('tpRetISSQN', v.tpRetISSQN || '1') + (Number(v.pAliq) > 0 ? el('pAliq', v2(v.pAliq)) : ''))
     + grupo('tribFed', fed) + grupo('totTrib', totTrib);
   const corpo = el('tpAmb', x.tpAmb) + el('dhEmi', x.dhEmi) + el('verAplic', x.verAplic || 'apura_1.30') + el('serie', String(x.serie)) + el('nDPS', String(Number(x.nDPS)))
-    + el('dCompet', x.dCompet) + el('tpEmit', '1') + el('finNFSe', '0') + el('cLocEmi', dig(x.cLocEmi))
-    + grupo('prest', prest) + grupo('toma', toma) + (td ? el('indDest', '0') : '') + grupo('serv', serv)
+    + el('dCompet', x.dCompet) + el('tpEmit', '1') + (novo ? el('finNFSe', '0') : '') + el('cLocEmi', dig(x.cLocEmi))
+    + grupo('prest', prest) + grupo('toma', toma) + (novo && td ? el('indDest', '0') : '') + grupo('serv', serv)
     + grupo('valores', grupo('vServPrest', el('vServ', v2(v.vServ))) + desc + grupo('trib', trib));
   // forma canônica do elemento assinado: a declaração do namespace do pai entra nele (C14N inclusivo)
   return { id, canon: `<infDPS xmlns="${NS_NFSE}" Id="${id}">${corpo}</infDPS>`, xml: `<infDPS Id="${id}">${corpo}</infDPS>` };

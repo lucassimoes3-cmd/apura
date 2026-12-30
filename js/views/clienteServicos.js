@@ -229,7 +229,7 @@ export function formCancelamento(ctx, x) {
       const motivoTxt = (MOTIVOS_CANC.find((m) => m[0] === st.motivo) || [])[1];
       try {
         await api.pedir({ tipo: 'nota', titulo: `Cancelar NFS-e${nfd.num ? ' nº ' + nfd.num : ''}`.slice(0, 160), texto: st.texto.trim(),
-          dados: { tipo: 'nfse', acao: 'cancelar', cMotivo: st.motivo, motivoTxt, motivo: st.texto.trim(), ref: { id: x.id, num: nfd.num || '', chave: nfd.chave || '', quem: x.dados?.tomador?.nome || '', total: x.dados?.total ?? null } } }, []);
+          dados: { tipo: 'nfse', acao: 'cancelar', cMotivo: st.motivo, motivoTxt, motivo: st.texto.trim(), ref: { id: x.id, num: nfd.num || '', chave: nfd.chave || '', amb: nfd.amb || null, quem: x.dados?.tomador?.nome || '', total: x.dados?.total ?? null } } }, []);
         toast('Pedido de cancelamento enviado ao escritório.'); fechar?.(); recarregar?.();
       } catch (er) { err.textContent = er.message; b.disabled = false; }
     } }, 'Pedir o cancelamento'));
