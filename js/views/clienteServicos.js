@@ -7,11 +7,22 @@ import { linhaNota } from '../fiscal/notaXml.js';
 import { calcular, TRIB_ISS, RET_ISS, RETENCOES, MOTIVOS_CANC } from '../fiscal/nfseModelo.js';
 import { formNfseApp } from './clienteNfseForm.js';
 import { danfse } from '../fiscal/danfe.js';
-import { imprimir } from './fronteira.js';
 // PDF da NFS-e (DANFSe) montado a partir do XML, quando a Sefin não devolveu o PDF: abre para imprimir ou salvar em PDF
 async function pdfDoXml(api, xmlA, titulo) {
   if (!api?.textoArq) { toast('Na prévia o PDF não é gerado.'); return; }
-  try { const xml = await api.textoArq(xmlA); imprimir(danfse(xml), titulo || 'NFS-e', { semMarca: true }); } catch (e) { toast(e.message || 'Não foi possível montar o PDF.'); }
+  try { const xml = await api.textoArq(xmlA); imprimirSozinho(danfse(xml), titulo || 'NFS-e'); } catch (e) { toast(e.message || 'Não foi possível montar o PDF.'); }
+}
+// imprime o documento numa página à parte (moldura invisível): no PDF sai só a nota, sem nada do app por trás
+export function imprimirSozinho(doc, titulo) {
+  document.getElementById('ca-print')?.remove();
+  const f = h('iframe', { id: 'ca-print', title: titulo, 'aria-hidden': 'true', tabindex: '-1', style: { position: 'fixed', left: '-10000px', top: '0', width: '800px', height: '1100px', border: '0' } });
+  document.body.appendChild(f);
+  const d = f.contentDocument;
+  d.open(); d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title></title><link rel="stylesheet" href="/css/app.css"><style>html,body{background:#fff;margin:0}.danfe{width:auto}@page{size:A4 portrait;margin:8mm}</style></head><body></body></html>'); d.close();
+  d.title = titulo; d.body.appendChild(d.adoptNode(doc));
+  const antes = document.title; document.title = titulo;
+  const vai = () => { setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } finally { document.title = antes; } }, 60); };
+  const css = d.querySelector('link'); if (css.sheet) vai(); else { css.onload = vai; css.onerror = vai; }
 }
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -167,7 +178,7 @@ export function listaNotas(ctx) {
       const xml = x.status === 'concluido' && d.xml?.a ? { a: d.xml.a, n: d.xml.n || 'nota.xml' } : null;
       return h('div', { class: 'ca-card ca-nota', id: 'ca-nota-' + x.id },
         h('button', { type: 'button', class: 'ca-notab', onclick: () => ctx.abrirPedido(x) },
-          h('span', { class: 'ca-notat' }, h('b', null, L.numero || L.tipo), L.numero ? h('small', { class: 'ca-mut' }, L.tipo) : null, !x.visto && !d.enviada ? h('span', { class: 'ca-novo' }, 'novo') : null),
+          h('span', { class: 'ca-notat' }, h('b', null, L.numero || L.tipo), L.numero ? h('small', { class: 'ca-mut' }, L.tipo) : null, !x.visto && !d.enviada ? h('span', { class: 'ca-novo' }, 'novo') : null, d.nf?.amb === 2 ? h('span', { class: 'ca-teste' }, 'TESTE') : null),
           h('span', { class: 'ca-notaq' }, L.quem || x.titulo),
           h('span', { class: 'ca-notav' }, h('b', null, L.valor), h('small', { class: 'ca-mut' }, L.data))),
         x.status !== 'concluido' || d.cancelada || d.acao ? h('div', { class: 'ca-notas-st' }, pill(sitTxt(x))) : (pdf || xml) ? h('div', { class: 'ca-bts' },
@@ -196,7 +207,7 @@ export function detalhePedido(ctx, x) {
     d.senhaCert && x.status === 'concluido' ? (() => { const v = h('b', { class: 'ca-senha' }, '••••••••'); return h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Senha do certificado'), h('div', { class: 'ca-gl' }, v, h('span', { class: 'ca-bts' }, h('button', { type: 'button', class: 'ca-bt', onclick: (e) => { const ab = v.textContent.startsWith('•'); v.textContent = ab ? d.senhaCert : '••••••••'; e.currentTarget.textContent = ab ? 'Ocultar' : 'Mostrar'; } }, 'Mostrar'), h('button', { type: 'button', class: 'ca-bt', onclick: async () => { try { await navigator.clipboard.writeText(d.senhaCert); toast('Senha copiada.'); } catch { toast('Não consegui copiar.'); } } }, 'Copiar'))), h('small', { class: 'ca-mut' }, 'Guarde a senha em lugar seguro. Não mande por mensagem.')); })() : null,
     x.tipo === 'nota' && d.devolvido && !d.acao ? h('div', { class: 'ca-card ca-dev', id: 'ca-dev' }, h('b', null, 'O escritório devolveu este pedido'), h('p', { class: 'ca-pre' }, d.devolvido.motivo || ''),
       ctx.reenviarNota ? h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-reenviar', onclick: () => ctx.reenviarNota(d) }, 'Corrigir e enviar de novo') : null) : null,
-    x.tipo === 'nota' && d.tipo === 'nfse' && x.status === 'concluido' && !d.acao && !d.cancelada && ctx.pedirCancelamento ? h('button', { type: 'button', class: 'ca-bt', id: 'ca-cancelar', onclick: () => ctx.pedirCancelamento(x) }, 'Pedir cancelamento desta nota') : null,
+    x.tipo === 'nota' && d.tipo === 'nfse' && x.status === 'concluido' && !d.acao && !d.cancelada && ctx.pedirCancelamento ? h('button', { type: 'button', class: 'ca-bt ca-bt-canc', id: 'ca-cancelar', onclick: () => ctx.pedirCancelamento(x) }, 'Pedir cancelamento desta nota') : null,
     x.tipo === 'nota' ? (d.dest?.nome || d.dest?.doc || d.v === 2 || d.acao ? resumoNota(d) : null) : x.texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'O que você pediu'), h('p', { class: 'ca-pre' }, x.texto)) : null,
     (d.anexos || []).length ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Seus anexos'), ...d.anexos.map((f) => h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, '📎 ', f.n))) : null);
 }

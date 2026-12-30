@@ -195,13 +195,15 @@ async function cancelar(empresa, itemId, auth) {
   const xMotivo = (`${d.motivoTxt ? d.motivoTxt + ': ' : ''}${motivo}`).slice(0, 255);
   if (xMotivo.length < 15) throw new Error('O motivo do cancelamento precisa ter pelo menos 15 letras.');
   const ambNota = Number(d.ref?.amb) || amb;
+  let vEv; // versão do leiaute do evento: a atual; se a Sefin recusar a versão (E1235 · versao), tenta as anteriores
   const enviar = async (alg) => {
-    const ev = await cancelamentoAssinado({ tpAmb: String(ambNota), chave, cnpj: emp.cnpj, cMotivo: d.cMotivo === '2' ? 2 : d.cMotivo === '9' ? 9 : 1, xMotivo }, opcoesAssinatura(cert, alg));
+    const ev = await cancelamentoAssinado({ tpAmb: String(ambNota), chave, cnpj: emp.cnpj, cMotivo: d.cMotivo === '2' ? 2 : d.cMotivo === '9' ? 9 : 1, xMotivo, versao: vEv }, opcoesAssinatura(cert, alg));
     const r = await pedir(`${HOST[ambNota].sefin}/SefinNacional/nfse/${chave}/eventos`, { metodo: 'POST', corpo: JSON.stringify({ pedidoRegistroEventoXmlGZipB64: gzipB64(ev.xml) }), cert });
     return { r, ...json(r) };
   };
   let { r, j, txt } = await enviar('sha1');
   if (!r.ok && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt } = await enviar('sha256'));
+  for (const v of ['1.01', '1.00']) { if (r.ok || !(/E1235/.test(txt) && /versao/i.test(txt))) break; vEv = v; ({ r, j, txt } = await enviar('sha1')); }
   if (!r.ok) { const erros = errosSefin(j); return { ok: false, motivo: erros.length ? erros.join(' | ') : `A Sefin Nacional respondeu ${r.status}: ${txt.slice(0, 400)}` }; }
   const ez = j?.eventoXmlGZipB64 || j?.EventoXmlGZipB64;
   return { ok: true, via: 'netlify', amb: ambNota, eventoXml: ez ? gunzipB64(ez) : '' };

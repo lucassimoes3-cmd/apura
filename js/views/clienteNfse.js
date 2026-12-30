@@ -2,7 +2,7 @@
 // autoriza; o pedido volta ao cliente com a nota (ou devolvido, com o motivo). Também o modelo de cada empresa e o
 // pedido de cancelamento. Etapa 1: a emissão é feita no Emissor Nacional com os dados prontos para copiar; a
 // emissão direta (assinada com o certificado no servidor) entra na etapa 2 sem mudar este fluxo.
-import { h, toast, fmtCNPJ } from '../ui.js';
+import { h, toast, fmtCNPJ, confirmar } from '../ui.js';
 import { abrirModal } from './fronteira.js';
 import { resumoNota, sitTxt } from './clienteServicos.js';
 import { pushParaCliente } from '../push.js';
@@ -232,6 +232,11 @@ export function editarModelo({ S, e, depois }) {
     if (ruins.length) { toast('Cada serviço precisa de nome e do código de tributação nacional (6 dígitos).'); return; }
     if (m.ibge && !/^\d{7}$/.test(dig(m.ibge))) { toast('O código IBGE do município tem 7 dígitos.'); return; }
     m.servicos.forEach((x) => { x.cTribNac = dig(x.cTribNac); x.cNBS = dig(x.cNBS); });
+    // ir para Produção pede duas confirmações: daqui em diante as notas valem de verdade
+    if (m.ambiente === 'producao' && pf.nfse?.ambiente !== 'producao') {
+      if (!(await confirmar({ titulo: 'Mudar para Produção?', texto: `As notas de ${nomeEmp(e)} passam a ser reais, com valor fiscal, e o tomador pode ser avisado pelo ambiente nacional.`, ok: 'Sim, mudar' }))) return;
+      if (!(await confirmar({ titulo: 'Confirme de novo', texto: 'A próxima nota autorizada será emitida de verdade. Para corrigir, só cancelando a nota. Confirma a mudança para Produção?', ok: 'Confirmo: Produção', perigo: true }))) return;
+    }
     const nfse = { ...(pf.nfse || {}), servicos: m.servicos, tomadores: m.tomadores, obs: m.obs || '', ambiente: m.ambiente, serie: dig(m.serie) || '900', im: (m.im || '').trim(), ibge: dig(m.ibge), cstPisCofins: dig(m.cstPisCofins), totTrib: m.totTrib };
     try {
       const salvo = await S.store.salvarEmpresa({ ...e, perfil_fiscal: { ...pf, nfse } });

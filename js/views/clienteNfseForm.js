@@ -147,6 +147,7 @@ export function formNfseApp(ctx) {
     const procurar = async () => { msg.textContent = 'Procurando…'; try { const r = await buscarCnpj(t.doc); Object.assign(t, { ...r, doc: t.doc }); desenha(); toast('Dados do CNPJ preenchidos. Confira.'); } catch (e) { msg.textContent = e.message; } };
     const cep = async () => { try { Object.assign(t, await buscarCep(t.cep)); desenha(); } catch (e) { toast(e.message); } };
     return [
+      modelo.ambiente !== 'producao' ? h('div', { class: 'ca-nf-teste', id: 'ca-nf-teste', role: 'alert' }, h('b', null, 'Esta empresa está em ambiente de TESTE'), h('span', null, 'A nota sai sem valor fiscal. Solicite a seu contador para retirar do ambiente de TESTE.')) : null,
       blocoCopia(),
       h('div', { class: 'ca-sec' }, 'Informações gerais'),
       campo('Data de competência', AJN.compet, h('input', { class: 'ca-in', type: 'date', id: 'ca-nf-data', value: st.data, max: hojeISO(), oninput: (e) => { st.data = e.target.value; } }), true),

@@ -133,13 +133,14 @@ async function dpsAssinada(x, opts) {
   return { id: r.id, xml: `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="${NS_NFSE}" versao="${x.versao || VERSAO_DPS}">${r.xml}${sig}</DPS>` };
 }
 // pedido de cancelamento (evento 101101): 1 erro na emissão, 2 serviço não prestado, 9 outros
-async function cancelamentoAssinado({ tpAmb, chave, cnpj, cMotivo, xMotivo, nPed = 1, verAplic = 'apura_1.30', dhEvento }, opts) {
-  const id = 'PRE' + chave + '101101' + String(nPed).padStart(3, '0');
-  const corpo = el('tpAmb', tpAmb) + el('verAplic', verAplic) + el('dhEvento', dhEvento || agoraBR()) + el('CNPJAutor', dig(cnpj)) + el('chNFSe', chave) + el('nPedRegEvento', String(nPed).padStart(3, '0'))
+// leiaute novo (esquemas de 2026): o Id é "PRE" + chave (50, com letras) + código do evento (6); o nPedRegEvento saiu do Id e do corpo
+async function cancelamentoAssinado({ tpAmb, chave, cnpj, cMotivo, xMotivo, verAplic = 'apura_1.30', dhEvento, versao }, opts) {
+  const id = 'PRE' + chave + '101101';
+  const corpo = el('tpAmb', tpAmb) + el('verAplic', verAplic) + el('dhEvento', dhEvento || agoraBR()) + el('CNPJAutor', dig(cnpj)) + el('chNFSe', chave)
     + grupo('e101101', el('xDesc', 'Cancelamento de NFS-e') + el('cMotivo', String(cMotivo || 1)) + el('xMotivo', limpa(xMotivo, 255)));
   const canon = `<infPedReg xmlns="${NS_NFSE}" Id="${id}">${corpo}</infPedReg>`;
   const sig = await assinar(id, canon, opts);
-  return { id, xml: `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NS_NFSE}" versao="1.00"><infPedReg Id="${id}">${corpo}</infPedReg>${sig}</pedRegEvento>` };
+  return { id, xml: `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NS_NFSE}" versao="${versao || VERSAO_DPS}"><infPedReg Id="${id}">${corpo}</infPedReg>${sig}</pedRegEvento>` };
 }
 // leitura da NFS-e autorizada (o que interessa ao apura.)
 function lerNfse(xml) {
@@ -296,14 +297,16 @@ async function cancelar(sb, empresa, itemId) {
   const xMotivo = (`${d.motivoTxt ? d.motivoTxt + ': ' : ''}${motivo}`).slice(0, 255);
   if (xMotivo.length < 15) throw new Error('O motivo do cancelamento precisa ter pelo menos 15 letras.');
   const ambNota = Number(d.ref?.amb) || amb;
+  let vEv; // versão do leiaute do evento: a atual; se a Sefin recusar a versão (E1235 · versao), tenta as anteriores
   const enviar = async (alg) => {
-    const ev = await cancelamentoAssinado({ tpAmb: String(ambNota), chave, cnpj: emp.cnpj, cMotivo: d.cMotivo === '2' ? 2 : d.cMotivo === '9' ? 9 : 1, xMotivo }, opcoesAssinatura(info, alg));
+    const ev = await cancelamentoAssinado({ tpAmb: String(ambNota), chave, cnpj: emp.cnpj, cMotivo: d.cMotivo === '2' ? 2 : d.cMotivo === '9' ? 9 : 1, xMotivo, versao: vEv }, opcoesAssinatura(info, alg));
     const r = await chamar(ctx, `${HOST[ambNota].sefin}/SefinNacional/nfse/${chave}/eventos`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ pedidoRegistroEventoXmlGZipB64: await gzipB64(ev.xml) }) });
     const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch { /* sem JSON */ }
     return { r, j, txt };
   };
   let { r, j, txt } = await enviar('sha1');
   if (!r.ok && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt } = await enviar('sha256'));
+  for (const v of ['1.01', '1.00']) { if (r.ok || !(/E1235/.test(txt) && /versao/i.test(txt))) break; vEv = v; ({ r, j, txt } = await enviar('sha1')); }
   if (!r.ok) { const erros = errosSefin(j); return { ok: false, motivo: erros.length ? erros.join(' | ') : `A Sefin Nacional respondeu ${r.status}: ${txt.slice(0, 400)}` }; }
   const ez = j?.eventoXmlGZipB64 || j?.EventoXmlGZipB64;
   return { ok: true, amb: ambNota, eventoXml: ez ? await gunzipB64(ez) : '' };

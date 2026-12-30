@@ -84,13 +84,14 @@ export async function dpsAssinada(x, opts) {
   return { id: r.id, xml: `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="${NS_NFSE}" versao="${x.versao || VERSAO_DPS}">${r.xml}${sig}</DPS>` };
 }
 // pedido de cancelamento (evento 101101): 1 erro na emissão, 2 serviço não prestado, 9 outros
-export async function cancelamentoAssinado({ tpAmb, chave, cnpj, cMotivo, xMotivo, nPed = 1, verAplic = 'apura_1.30', dhEvento }, opts) {
-  const id = 'PRE' + chave + '101101' + String(nPed).padStart(3, '0');
-  const corpo = el('tpAmb', tpAmb) + el('verAplic', verAplic) + el('dhEvento', dhEvento || agoraBR()) + el('CNPJAutor', dig(cnpj)) + el('chNFSe', chave) + el('nPedRegEvento', String(nPed).padStart(3, '0'))
+// leiaute novo (esquemas de 2026): o Id é "PRE" + chave (50, com letras) + código do evento (6); o nPedRegEvento saiu do Id e do corpo
+export async function cancelamentoAssinado({ tpAmb, chave, cnpj, cMotivo, xMotivo, verAplic = 'apura_1.30', dhEvento, versao }, opts) {
+  const id = 'PRE' + chave + '101101';
+  const corpo = el('tpAmb', tpAmb) + el('verAplic', verAplic) + el('dhEvento', dhEvento || agoraBR()) + el('CNPJAutor', dig(cnpj)) + el('chNFSe', chave)
     + grupo('e101101', el('xDesc', 'Cancelamento de NFS-e') + el('cMotivo', String(cMotivo || 1)) + el('xMotivo', limpa(xMotivo, 255)));
   const canon = `<infPedReg xmlns="${NS_NFSE}" Id="${id}">${corpo}</infPedReg>`;
   const sig = await assinar(id, canon, opts);
-  return { id, xml: `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NS_NFSE}" versao="1.00"><infPedReg Id="${id}">${corpo}</infPedReg>${sig}</pedRegEvento>` };
+  return { id, xml: `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NS_NFSE}" versao="${versao || VERSAO_DPS}"><infPedReg Id="${id}">${corpo}</infPedReg>${sig}</pedRegEvento>` };
 }
 // leitura da NFS-e autorizada (o que interessa ao apura.)
 export function lerNfse(xml) {

@@ -105,7 +105,9 @@ export function danfse(xml) {
   const dps = el(inf, 'infDPS'), emit = el(inf, 'emit'), toma = el(dps, 'toma'), serv = el(dps, 'serv'), val = el(inf, 'valores'), vdps = el(dps, 'valores');
   const chave = (inf.getAttribute('Id') || '').replace(/^NFS/, '');
   const trib = el(vdps, 'trib');
-  return h('div', { class: 'danfe' },
+  const teste = t(dps, 'tpAmb') === '2';
+  return h('div', { class: 'danfe' + (teste ? ' df-teste' : '') },
+    teste ? h('div', { class: 'df-faixa-teste' }, 'NOTA DE TESTE · SEM VALOR FISCAL') : null,
     h('div', { class: 'df-cab' }, h('div', { class: 'df-emit' }, h('b', { class: 'df-rz' }, 'DANFSe v1.0'), h('small', null, 'Documento Auxiliar da NFS-e'), h('span', null, `Município: ${t(inf, 'xLocEmi')}`)),
       h('div', { class: 'df-tit' }, h('b', null, 'NFS-e Nº ' + t(inf, 'nNFSe')), h('small', null, 'Competência ' + dt(t(dps, 'dCompet'))), h('small', null, 'Emissão ' + dt(t(dps, 'dhEmi')) + ' ' + hr(t(dps, 'dhEmi')))),
       h('div', { class: 'df-ch' }, cx('CHAVE DE ACESSO DA NFS-e', fchave(chave)), cx('Nº DA DPS / SÉRIE', `${t(dps, 'nDPS')} / ${t(dps, 'serie')}`))),
