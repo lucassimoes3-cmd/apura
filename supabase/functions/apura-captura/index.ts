@@ -133,7 +133,7 @@ function lerNfse(x, cnpjEmpresa) {
   const prest = txt(tag(tag(dps, 'prest'), 'CNPJ')) || txt(tag(tag(inf, 'emit'), 'CNPJ'));
   const toma = txt(tag(tag(dps, 'toma'), 'CNPJ')) || txt(tag(tag(dps, 'toma'), 'CPF'));
   const dh = txt(tag(dps, 'dhEmi')) || txt(tag(inf, 'dhProc'));
-  const chave = (String(x).match(/Id="NFS(\d{50})"/) || [])[1] || '';
+  const chave = (String(x).match(/Id="NFS([0-9A-Za-z]{50})"/) || [])[1] || '';
   const ehPrest = prest === cnpjEmpresa;
   return { tipo: ehPrest ? 'nfse_prest' : 'nfse_tom', chave, numero: txt(tag(inf, 'nNFSe')), emit_cnpj: prest, emit_nome: desesc(txt(tag(tag(inf, 'emit'), 'xNome')) || txt(tag(tag(dps, 'prest'), 'xNome'))),
     emit_uf: txt(tag(tag(inf, 'emit'), 'UF')), dest_cnpj: toma, emissao: dh.slice(0, 10), competencia: comp(dh), valor: num(txt(tag(tag(dps, 'vServPrest'), 'vServ')) || txt(tag(inf, 'vLiq'))), situacao: 'completa', origem: 'adn',

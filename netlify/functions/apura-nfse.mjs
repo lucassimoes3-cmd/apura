@@ -190,7 +190,7 @@ async function cancelar(empresa, itemId, auth) {
   const { cert, emp, it, amb } = await carregar(empresa, itemId, auth);
   const d = it.dados || {};
   const chave = d.ref?.chave;
-  if (d.acao !== 'cancelar' || !/^\d{50}$/.test(String(chave || ''))) throw new Error('Pedido de cancelamento sem a chave da nota.');
+  if (d.acao !== 'cancelar' || !/^[0-9A-Za-z]{50}$/.test(String(chave || ''))) throw new Error('Pedido de cancelamento sem a chave da nota.');
   const motivo = String(d.motivo || '').trim();
   const xMotivo = (`${d.motivoTxt ? d.motivoTxt + ': ' : ''}${motivo}`).slice(0, 255);
   if (xMotivo.length < 15) throw new Error('O motivo do cancelamento precisa ter pelo menos 15 letras.');

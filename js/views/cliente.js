@@ -128,7 +128,8 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
   const atalho = (k, ic, t, n, abrir) => h('button', { class: 'ca-at', type: 'button', id: 'ca-' + k, onclick: abrir }, h('span', { class: 'ca-ati' }, icon(ic, 20)), n ? h('span', { class: 'ca-n' }, String(n)) : null, h('span', null, t));
   const servico = (k, ic, t, sub, abrir, n = 0) => h('button', { class: 'ca-sv', type: 'button', id: 'ca-sv-' + k, onclick: abrir }, h('span', { class: 'ca-ati' }, icon(ic, 19)), h('span', null, h('b', null, t), h('small', null, sub)), n ? h('span', { class: 'ca-n' }, String(n)) : null);
   const linha = (k, ic, t, n, abrir) => h('button', { class: 'ca-li', type: 'button', id: 'ca-' + k, onclick: abrir }, icon(ic, 20), h('span', null, t), n ? h('span', { class: 'ca-n' }, String(n)) : null, h('span', { class: 'ca-seta' }, '›'));
-  const abrirPagar = () => { folha('A pagar', 'pagar', comFiltro([['aberto', 'Em aberto', (g) => g.status !== 'pago'], ['vencidos', 'Vencidos', (g) => g.status !== 'pago' && g.venc && g.venc < hoje], ['pagos', 'Pagos', (g) => g.status === 'pago'], ['todos', 'Todos', () => true]], D.pagar, listaGuias)); ver(D.pagar); };
+  const subs = (...l) => h('div', { class: 'ca-subs' }, ...l.filter(Boolean).map(([k, ic, t, f, n]) => h('button', { type: 'button', class: 'ca-sub', id: 'ca-sub-' + k, onclick: f }, icon(ic, 16), h('span', null, t), n ? h('span', { class: 'ca-n' }, String(n)) : null)));
+  const abrirPagar = () => { folha('A pagar', 'pagar', h('div', null, subs(['hon', 'tag', 'Honorários', () => abrirHon()], ['parc', 'parcela', 'Parcelamentos', () => abrirParc()], ['agenda', 'pend', 'Agenda', () => abrirAgenda()]), comFiltro([['aberto', 'Em aberto', (g) => g.status !== 'pago'], ['vencidos', 'Vencidos', (g) => g.status !== 'pago' && g.venc && g.venc < hoje], ['pagos', 'Pagos', (g) => g.status === 'pago'], ['todos', 'Todos', () => true]], D.pagar, listaGuias))); ver(D.pagar); };
   const abrirEnviar = () => folha('A enviar', 'enviar', D.enviar.length ? h('div', null, ...D.enviar.map((x) => h('div', { class: 'ca-card' },
     h('div', { class: 'ca-gl' }, h('b', null, x.titulo, novo(x)), h('span', { class: 'ca-pill ' + (x.status === 'aberto' ? 'ab' : 'ok') }, x.status === 'aberto' ? 'Pendente' : x.status === 'respondido' ? 'Enviado' : 'Concluído')),
     x.venc ? h('div', { class: 'ca-mut' }, `Prazo ${dmy(x.venc)}`) : null, x.texto ? h('div', { class: 'ca-mut' }, x.texto) : null,
@@ -152,13 +153,14 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
   // NFS-e devolvida pelo escritório: abre o formulário já preenchido; nota pronta: pedido de cancelamento
   ctx.reenviarNota = (d) => { const ov = folha('Corrigir e enviar de novo', 'nfse', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formNota({ ...ctx, reenviar: d, fechar: () => ov.remove() }) : vazio('Na prévia a solicitação não é enviada.')); };
   ctx.pedirCancelamento = (x) => { const ov = folha('Cancelar nota', 'nfse', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formCancelamento({ ...ctx, fechar: () => ov.remove() }, x) : vazio('Na prévia o pedido não é enviado.')); };
-  const abrirPedidos = () => folha('Meus pedidos', 'enviar', listaPedidos(ctx, ['pedido', 'certidao'], 'Você ainda não fez nenhum pedido.'), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-ped-novo', onclick: abrirNovoPedido }, '+ Novo'));
+  const abrirPedidos = () => folha('Pedidos', 'enviar', listaPedidos(ctx, ['pedido', 'certidao', 'nota'], 'Você ainda não fez nenhum pedido.'), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-ped-novo', onclick: abrirNovoPedido }, '+ Novo'));
   const abrirNotas = () => folha('Notas fiscais', 'nfse', listaNotas(ctx), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-nota-nova', onclick: abrirNovaNota }, '+ Solicitar'));
   const abrirComs = () => { const ov = folha('Comunicados', 'msg', h('div')); const pinta = () => ov.querySelector('.ca-fcorpo').replaceChildren(telaComunicados({ ...ctx, redesenhar: pinta })); pinta(); };
   const abrirHon = () => { folha('Honorários', 'tag', telaHonorarios(ctx)); };
   const abrirDados = () => folha('Meus dados', 'users', api ? telaMeusDados(ctx) : vazio('Na prévia os dados não mudam.'));
   const abrirMsg = async () => {
-    if (!api) { folha('Mensagens', 'msg', vazio('As conversas com o escritório aparecem aqui.')); return; }
+    const bComs = () => h('button', { type: 'button', class: 'ca-lnk ca-fcoms', id: 'ca-msg-coms', onclick: () => abrirComs() }, comNovosF() ? `Comunicados (${comNovosF()})` : 'Comunicados');
+    if (!api) { folha('Mensagens', 'msg', vazio('As conversas com o escritório aparecem aqui.'), bComs()); return; }
     const lista = h('div', { class: 'ca-chat', id: 'ca-chat' }, h('small', { class: 'ca-mut' }, 'Carregando…'));
     let arq = null;
     const txt = h('input', { class: 'ca-in', id: 'ca-msg-txt', placeholder: 'Escreva uma mensagem', onkeydown: (e) => { if (e.key === 'Enter') enviar(); } });
@@ -168,7 +170,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     const enviar = async () => { const t = txt.value.trim(); if (!t && !arq) return; bEnv.disabled = true; try { await api.enviarMsg(t, arq); txt.value = ''; arq = null; bAnexo.textContent = '📎'; bFoto.textContent = '📷'; await carregar(); } catch (e) { toast(e.message); } finally { bEnv.disabled = false; } };
     const bEnv = h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-msg-env', onclick: enviar }, 'Enviar');
     const fora = foraDoHorario(marca?.horario);
-    folha('Mensagens', 'msg', h('div', { class: 'ca-chatbox' }, fora ? h('div', { class: 'ca-aviso ca-fora' }, icon('clock', 16), h('span', null, `Estamos fora do horário de atendimento (${fora}). Sua mensagem fica registrada e respondemos no próximo horário.`)) : null, lista, h('div', { class: 'ca-envia' }, bAnexo, bFoto, txt, bEnv)));
+    folha('Mensagens', 'msg', h('div', { class: 'ca-chatbox' }, fora ? h('div', { class: 'ca-aviso ca-fora' }, icon('clock', 16), h('span', null, `Estamos fora do horário de atendimento (${fora}). Sua mensagem fica registrada e respondemos no próximo horário.`)) : null, lista, h('div', { class: 'ca-envia' }, bAnexo, bFoto, txt, bEnv)), bComs());
     carregar();
   };
   // Holerites e DP: holerites enviados pelo escritório e os pedidos do DP (ponto, férias, admissão, rescisão)
@@ -238,44 +240,55 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
   const em3 = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
   const honAviso = montarAgenda(D).flatMap((M) => M.itens).find((x) => (x.honor || x.guia?.tipo === 'honorario') && x.sit[1] !== 'ok' && x.data >= hoje && x.data <= em3);
   // PC: tudo numa tela só, compacto (valores em linha, guias à esquerda, comunicados e documentos à direita)
-  const inicioPc = () => {
-    const kp = (t, v, cls = '') => h('div', { class: 'ca-kpc ' + cls }, h('small', null, t), h('b', null, brl(v)));
-    const linhaG = (g) => h('div', { class: 'ca-pcl' }, h('span', null, h('b', null, g.titulo, novo(g)), h('small', { class: 'ca-mut' }, [g.venc ? `vence ${dmy(g.venc)}` : '', g.comp ? `comp. ${compTxt(g.comp)}` : ''].filter(Boolean).join(' · '))),
-      h('b', { class: 'ca-val' }, g.valor != null ? brl(g.valor) : ''), h('span', { class: 'ca-pill ' + sitG(g)[1] }, sitG(g)[0]),
-      h('span', { class: 'ca-pcb' }, g.arquivo ? bVer(g) : null, g.arquivo || preview ? bBaixar(g) : null, g.status !== 'pago' && g.dados?.linha ? h('button', { type: 'button', class: 'ca-bt', title: 'Copiar o código de barras', onclick: () => copiar(g.dados.linha.replace(/\D/g, ''), 'Código de barras copiado.') }, '▥') : null, g.status !== 'pago' ? h('button', { type: 'button', class: 'ca-bt pri', onclick: () => pagar(g) }, '✓ Paga') : null));
-    const caixa = (t, abrir, corpo) => h('div', { class: 'ca-card ca-pcx' }, h('div', { class: 'ca-gl' }, h('b', null, t), abrir ? h('button', { type: 'button', class: 'ca-lnk', onclick: abrir }, 'Ver tudo ›') : null), corpo);
-    const pend = D.enviar.filter((x) => x.status === 'aberto');
-    return h('div', { class: 'ca-pag ca-pcpag' },
-      h('div', { class: 'ca-kpis' }, kp('Em aberto', soma(aberto), 'dest'), kp('Próximos 7 dias', soma(aberto.filter((g) => g.venc > hoje && g.venc <= em7))), kp('Hoje', soma(aberto.filter((g) => g.venc === hoje))), kp('Vencido', soma(aberto.filter((g) => g.venc && g.venc < hoje)), 'venc')),
-      h('div', { class: 'ca-svs pc' }, servico('nota', 'nfse', 'Solicitar NFS-e', 'nota fiscal de serviço', abrirNovaNota), servico('cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert), servico('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), servico('agenda', 'pend', 'Agenda', 'guias e feriados', abrirAgenda, prox2), servico('certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig)),
-      h('div', { class: 'ca-pcg' },
-        caixa('A pagar', abrirPagar, D.pagar.length ? h('div', null, ...[...aberto, ...D.pagar.filter((g) => g.status === 'pago')].slice(0, 8).map(linhaG)) : vazio('Nenhuma guia por aqui ainda.')),
-        h('div', { class: 'ca-pccol' },
-          caixa('Comunicados', abrirComs, D.comunicados.length ? h('div', { class: 'ca-com' }, ...D.comunicados.slice(0, 4).map((c) => h('button', { type: 'button', class: 'ca-card' + (c.visto ? '' : ' nv'), onclick: () => abrirCom(c) }, icon('msg', 16), h('b', null, c.titulo), h('small', { class: 'ca-mut' }, dmy(c.criado_em))))) : h('small', { class: 'ca-mut' }, 'Nenhum comunicado do escritório.')),
-          caixa('A enviar', abrirEnviar, pend.length ? h('div', null, ...pend.slice(0, 4).map((x) => h('div', { class: 'ca-pcl s' }, h('span', null, h('b', null, x.titulo), h('small', { class: 'ca-mut' }, x.venc ? `prazo ${dmy(x.venc)}` : '')), h('button', { type: 'button', class: 'ca-bt pri', onclick: () => (api ? responder(x) : null) }, 'Responder')))) : h('small', { class: 'ca-mut' }, 'Nada pendente.')),
-          caixa('Meus pedidos', abrirPedidos, D.pedidosTodos.length ? h('div', null, ...D.pedidosTodos.slice(0, 4).map((x) => h('button', { type: 'button', class: 'ca-pcl s ca-pclb', onclick: () => ctx.abrirPedido(x) }, h('span', null, h('b', null, x.titulo, novo(x)), h('small', { class: 'ca-mut' }, dmy(x.criado_em))), h('span', { class: 'ca-pill ' + sitTxt(x)[1] }, sitTxt(x)[0])))) : h('small', { class: 'ca-mut' }, 'Nenhum pedido ainda.')),
-          caixa('Recebidos', abrirReceb, D.recebidos.length ? h('div', null, ...D.recebidos.slice(0, 4).map((x) => h('div', { class: 'ca-pcl s' }, h('span', null, h('b', null, x.titulo, novo(x)), h('small', { class: 'ca-mut' }, dmy(x.criado_em))), x.arquivo ? bBaixar(x) : null))) : h('small', { class: 'ca-mut' }, 'Nenhum documento ainda.')))));
+  const comNovosF = () => D.comunicados.filter((c) => !c.visto).length;
+  // Documentos: tudo o que é arquivo num lugar só
+  const abrirDocs = () => folha('Documentos', 'doc', h('div', { class: 'ca-svs' },
+    servico('doc-receb', 'caixa', 'Recebidos', 'declarações e recibos', abrirReceb, D.recebidos.filter((x) => !x.visto).length),
+    servico('doc-enviar', 'enviar', 'A enviar', 'o escritório pediu', abrirEnviar, D.enviar.filter((x) => x.status === 'aberto').length),
+    servico('doc-cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert, D.certidoes.filter((x) => !x.visto).length),
+    servico('doc-holer', 'doc', 'Holerites e DP', 'folha e pedidos', abrirHolerites, D.holerites.filter((x) => !x.visto).length),
+    servico('doc-proc', 'tarefa', 'Processos', 'acompanhe aqui', abrirProcessos, D.processos.filter((x) => !x.visto).length),
+    servico('doc-arq', 'arquivo', 'Arquivo', 'contrato, alvará…', abrirArq, D.arquivo.filter((x) => !x.visto).length),
+    servico('doc-certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig)));
+  // resumo do topo, em português: tudo em dia ou quanto há em aberto
+  const resumo = (cls) => {
+    const venc = aberto.filter((g) => g.venc && g.venc < hoje);
+    return h('button', { type: 'button', class: 'ca-resumo ' + cls, id: 'ca-resumo', onclick: () => (proxG ? ctx.abrirGuia(proxG) : abrirPagar()) },
+      h('span', { class: 'ca-rs-t' }, h('small', null, aberto.length ? `${aberto.length} guia${aberto.length > 1 ? 's' : ''} em aberto` : 'Tudo em dia'),
+        h('strong', { id: 'ca-aberto' }, aberto.length ? brl(soma(aberto)) : 'Nenhuma guia em aberto'),
+        venc.length ? h('span', { class: 'ca-rs-venc' }, `${brl(soma(venc))} vencido`) : null),
+      proxG ? h('span', { class: 'ca-rs-prox', id: 'ca-prox' }, h('small', null, 'Próximo vencimento'), h('b', null, `${proxG.titulo} · ${proxG.venc === hoje ? 'hoje' : dmy(proxG.venc).slice(0, 5)}`)) : null);
   };
+  const avisos = () => [
+    honAviso ? h('button', { type: 'button', class: 'ca-card ca-agav ca-honav', id: 'ca-honav', onclick: () => (honAviso.guia ? ctx.abrirGuia(honAviso.guia) : abrirHon()) }, icon('tag', 16), h('span', null, `Seu honorário vence ${honAviso.data === hoje ? 'hoje' : 'em ' + dmy(honAviso.data)}${honAviso.guia?.valor != null ? ' · ' + brl(honAviso.guia.valor) : ''}. `, h('u', null, D.pix ? 'Pagar com Pix' : 'Ver'))) : null,
+    aguard ? h('button', { type: 'button', class: 'ca-card ca-agav', id: 'ca-agav', onclick: abrirAgenda }, icon('clock', 16), h('span', null, `${aguard} guia${aguard > 1 ? 's' : ''} vence${aguard > 1 ? 'm' : ''} nos próximos dias e ainda não chegou. `, h('u', null, 'Ver agenda'))) : null];
+  // as três ações principais
+  const acao3 = (k, ic, t, sub, f, n = 0) => h('button', { type: 'button', class: 'ca-acao', id: 'ca-sv-' + k, onclick: f }, h('span', { class: 'ca-acao-ic' }, icon(ic, 20)), h('span', null, h('b', null, t), h('small', null, sub)), n ? h('span', { class: 'ca-n' }, String(n)) : null);
+  const acoes = () => h('div', { class: 'ca-acoes' }, acao3('nota', 'nfse', 'Solicitar NFS-e', 'nota fiscal de serviço', abrirNovaNota), acao3('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), acao3('msg', 'msg', 'Falar com o escritório', 'mensagens', abrirMsg, D.mensagens));
+  // atividade: o que aconteceu por último, numa lista só (o que pede ação vem primeiro)
+  const atividade = () => {
+    const L = [];
+    for (const x of D.enviar.filter((y) => y.status === 'aberto')) L.push({ p: 0, d: x.criado_em, ic: 'enviar', t: x.titulo, sub: `O escritório pediu${x.venc ? ' · prazo ' + dmy(x.venc) : ''}`, pill: ['Pendente', 'ab'], nv: !x.visto, f: () => (api ? responder(x) : abrirEnviar()) });
+    for (const g of D.pagar.slice(0, 12)) L.push({ p: 1, d: g.criado_em || g.venc, ic: g.tipo === 'honorario' ? 'tag' : 'pagar', t: g.titulo, sub: [g.venc ? 'vence ' + dmy(g.venc) : '', g.valor != null ? brl(g.valor) : ''].filter(Boolean).join(' · '), pill: sitG(g), nv: !g.visto, f: () => ctx.abrirGuia(g) });
+    for (const x of D.pedidosTodos.slice(0, 12)) L.push({ p: 1, d: x.respondido_em || x.criado_em, ic: x.tipo === 'nota' ? 'nfse' : x.tipo === 'certidao' ? 'cert' : 'enviar', t: x.titulo, sub: (x.tipo === 'nota' ? 'Nota fiscal' : x.tipo === 'certidao' ? 'Certidão' : 'Pedido') + ' · ' + dmy(x.criado_em), pill: sitTxt(x), nv: !x.visto, f: () => ctx.abrirPedido(x) });
+    for (const x of D.notas.filter((y) => !y.do_cliente).slice(0, 6)) L.push({ p: 1, d: x.criado_em, ic: 'nfse', t: x.titulo, sub: 'Nota fiscal · ' + dmy(x.criado_em), nv: !x.visto, f: () => abrirNotas() });
+    for (const x of D.recebidos.slice(0, 6)) L.push({ p: 1, d: x.criado_em, ic: 'caixa', t: x.titulo, sub: 'Documento recebido · ' + dmy(x.criado_em), nv: !x.visto, f: () => abrirReceb() });
+    for (const c of D.comunicados.slice(0, 6)) L.push({ p: 1, d: c.criado_em, ic: 'sino', t: c.titulo, sub: 'Comunicado · ' + dmy(c.criado_em), nv: !c.visto, f: () => abrirCom(c) });
+    L.sort((a, b) => a.p - b.p || String(b.d || '').localeCompare(String(a.d || '')));
+    const linhas = L.slice(0, 8);
+    return h('div', { class: 'ca-card ca-ativ', id: 'ca-ativ' }, h('div', { class: 'ca-ativ-cab' }, h('b', null, 'Atividade')),
+      linhas.length ? h('div', null, ...linhas.map((x) => h('button', { type: 'button', class: 'ca-ativ-l' + (x.nv && !preview ? ' nv' : ''), onclick: x.f },
+        h('span', { class: 'ca-ativ-ic' }, icon(x.ic, 16)), h('span', { class: 'ca-ativ-tx' }, h('b', null, x.t), h('small', null, x.sub)),
+        x.pill ? h('span', { class: 'ca-pill ' + x.pill[1] }, x.pill[0]) : null)))
+        : h('p', { class: 'ca-mut ca-ativ-vz' }, 'Nada por aqui ainda. Quando o escritório enviar guias, notas ou avisos, eles aparecem aqui.'));
+  };
+  const inicioPc = () => h('div', { class: 'ca-pag ca-pcpag ca-novo-ini' }, resumo('pc'), ...avisos(), acoes(), atividade());
   let topoRef = null;
   const corpoApp = h('div', { class: 'ca-corpo' });
   const navInf = h('div', { class: 'ca-nav' });
   const desenha = () => {
     const naoVistos = (l) => l.filter((x) => !x.visto).length;
-    const ini = h('div', { class: 'ca-pag' },
-      h('div', { class: 'ca-card ca-total ca-sobe' }, h('small', { class: 'ca-mut' }, 'Pagamentos em aberto'), h('strong', { id: 'ca-aberto' }, brl(soma(aberto))),
-        proxG ? h('button', { type: 'button', class: 'ca-prox', id: 'ca-prox', onclick: () => ctx.abrirGuia(proxG) }, h('i'), h('span', null, `Próximo vencimento: `, h('b', null, `${proxG.titulo} · ${proxG.venc === hoje ? 'hoje' : dmy(proxG.venc).slice(0, 5)}`), proxG.valor != null ? h('span', { class: 'ca-nw' }, ` · ${brl(proxG.valor)}`) : '')) : null,
-        h('div', { class: 'ca-tres' },
-          h('div', null, h('small', { class: 'ca-mut' }, 'Próximos 7 dias'), h('b', null, brl(soma(aberto.filter((g) => g.venc > hoje && g.venc <= em7))).replace('R$ ', ''))),
-          h('div', null, h('small', { class: 'ca-mut' }, 'Hoje'), h('b', null, brl(soma(aberto.filter((g) => g.venc === hoje))).replace('R$ ', ''))),
-          h('div', null, h('small', { class: 'ca-mut' }, 'Vencido'), h('b', { class: 'ca-venc' }, brl(soma(aberto.filter((g) => g.venc && g.venc < hoje))).replace('R$ ', ''))))),
-      honAviso ? h('button', { type: 'button', class: 'ca-card ca-agav ca-honav', id: 'ca-honav', onclick: () => (honAviso.guia ? ctx.abrirGuia(honAviso.guia) : abrirHon()) }, icon('tag', 16), h('span', null, `Seu honorário vence ${honAviso.data === hoje ? 'hoje' : 'em ' + dmy(honAviso.data)}${honAviso.guia?.valor != null ? ' · ' + brl(honAviso.guia.valor) : ''}. `, h('u', null, D.pix ? 'Pagar com Pix' : 'Ver'))) : null,
-      aguard ? h('button', { type: 'button', class: 'ca-card ca-agav', id: 'ca-agav', onclick: abrirAgenda }, icon('clock', 16), h('span', null, `${aguard} guia${aguard > 1 ? 's' : ''} vence${aguard > 1 ? 'm' : ''} nos próximos dias e ainda não chegou. `, h('u', null, 'Ver agenda'))) : null,
-      h('div', { class: 'ca-ats' }, atalho('pagar', 'pagar', 'A pagar', aberto.length, abrirPagar), atalho('enviar', 'enviar', 'A enviar', D.enviar.filter((x) => x.status === 'aberto').length, abrirEnviar), atalho('recebidos', 'caixa', 'Recebidos', naoVistos(D.recebidos), abrirReceb)),
-      h('div', { class: 'ca-sec' }, 'Serviços'),
-      h('div', { class: 'ca-svs' }, servico('nota', 'nfse', 'Solicitar NFS-e', 'nota fiscal de serviço', abrirNovaNota), servico('cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert), servico('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), servico('agenda', 'pend', 'Agenda', 'guias e feriados', abrirAgenda, prox2), servico('certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig), servico('msg', 'msg', 'Falar com o escritório', 'mensagens', abrirMsg)),
-      h('div', { class: 'ca-gl ca-sec' }, h('span', null, 'Comunicados'), D.comunicados.length ? h('button', { type: 'button', class: 'ca-lnk', id: 'ca-com-ver', onclick: abrirComs }, comNovos ? `${comNovos} novo${comNovos > 1 ? 's' : ''} · ver todos ›` : 'Ver todos ›') : null),
-      D.comunicados.length ? h('div', { class: 'ca-com' }, ...D.comunicados.slice(0, 3).map((c) => h('button', { type: 'button', class: 'ca-card' + (c.visto ? '' : ' nv'), onclick: () => abrirCom(c) }, icon('msg', 16), h('b', null, c.titulo), h('small', { class: 'ca-mut' }, dmy(c.criado_em))))) : h('div', { class: 'ca-card ca-mut ca-semcom' }, 'Nenhum comunicado do escritório.'),
-      null);
+    const ini = h('div', { class: 'ca-pag ca-novo-ini' }, resumo('cel ca-sobe'), ...avisos(), acoes(), atividade());
     // aba Documentos: pagamentos e arquivos, no mesmo desenho dos serviços (ícone, título e subtítulo)
     const n = (x) => x || 0;
     const docs = h('div', { class: 'ca-pag' },
@@ -331,9 +344,9 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     const item = (k, ic, t, n, abrir) => h('button', { type: 'button', class: 'ca-sn' + (k === 'inicio' ? ' on' : ''), id: 'ca-pc-' + k, onclick: abrir }, icon(ic, 18), h('span', null, t), n ? h('span', { class: 'ca-n' }, String(n)) : null);
     const side = h('aside', { class: 'ca-side' },
       h('div', { class: 'ca-marca' }, marca?.logo ? h('img', { class: 'ca-logo', src: marca.logo, alt: escritorio || 'Logo do escritório' }) : h('span', { class: 'ca-mono' }, iniciais(escritorio)), h('b', null, escritorio || 'Seu escritório')),
-      h('nav', null, item('inicio', 'grid', 'Início', 0, () => desenha()), item('pagar', 'pagar', 'A pagar', aberto.length, abrirPagar), item('agenda', 'pend', 'Agenda', prox2, abrirAgenda), item('enviar', 'enviar', 'A enviar', D.enviar.filter((x) => x.status === 'aberto').length, abrirEnviar), item('recebidos', 'caixa', 'Recebidos', D.recebidos.filter((x) => !x.visto).length, abrirReceb),
-        item('comunicados', 'msg', 'Comunicados', comNovos, abrirComs), item('mensagens', 'msg', 'Mensagens', D.mensagens, abrirMsg), item('pedidos', 'enviar', 'Meus pedidos', pedNovos, abrirPedidos), item('notas', 'nfse', 'Notas fiscais', 0, abrirNotas), item('certidoes', 'cert', 'Certidões', 0, abrirCert),
-        item('honorarios', 'tag', 'Honorários', 0, abrirHon), item('arquivo', 'arquivo', 'Arquivo permanente', 0, abrirArq), item('parcelamentos', 'parcela', 'Parcelamentos', 0, abrirParc)),
+      h('nav', null, item('inicio', 'grid', 'Início', 0, () => desenha()), item('pagar', 'pagar', 'A pagar', aberto.length, abrirPagar), item('notas', 'nfse', 'Notas fiscais', D.notas.filter((x) => !x.visto).length, abrirNotas),
+        item('pedidos', 'enviar', 'Pedidos', pedNovos, abrirPedidos), item('documentos', 'doc', 'Documentos', D.recebidos.filter((x) => !x.visto).length + D.enviar.filter((x) => x.status === 'aberto').length, abrirDocs),
+        item('mensagens', 'msg', 'Mensagens', (D.mensagens || 0) + comNovos, abrirMsg)),
       h('div', { class: 'ca-sfim' }, h('button', { type: 'button', class: 'ca-eu2', id: 'ca-pc-dados', onclick: abrirDados, title: 'Meus dados' }, h('span', { class: 'ca-av' }, iniciais(nome)), h('span', null, h('b', null, nome || ''), h('small', null, 'Meus dados'))),
         aoSair ? h('button', { type: 'button', class: 'ca-sn', id: 'ca-sair', onclick: aoSair }, icon('sair', 18), h('span', null, 'Sair')) : null, h('div', { class: 'ca-by' }, 'by ', h('b', null, h('span', { class: 'ca-by-a' }, 'a'), 'puraweb'))));
     const topoPc = h('header', { class: 'ca-ptopo' }, h('h2', null, `Olá, ${String(nome || '').split(' ')[0]}`, preview ? null : bAtu()),
@@ -411,6 +424,7 @@ export function telaClienteApp({ root, S, acessos, sair }) {
       abrir: (it) => abrirArquivoCli(st, it.arquivo, it.arquivo_nome, true),
       verArq: (c, n) => abrirArquivoCli(st, c, n, true),
       baixarArq: (c, n) => abrirArquivoCli(st, c, n),
+      textoArq: async (c) => { const u = await st.cliLink(c); const r = await fetch(u); if (!r.ok) throw new Error('Não foi possível abrir o arquivo.'); return r.text(); },
       ver: (ids) => st.cliVer(ids),
       pagar: async (it, f) => { const c = await up(f); await st.cliPagar(it.id, c, f?.name || ''); avE(`Guia paga: ${it.titulo}${f ? ' · com comprovante' : ''}`, 'guias'); },
       responder: async (it, t, fs = []) => {

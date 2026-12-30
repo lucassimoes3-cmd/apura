@@ -95,7 +95,7 @@ export async function cancelamentoAssinado({ tpAmb, chave, cnpj, cMotivo, xMotiv
 // leitura da NFS-e autorizada (o que interessa ao apura.)
 export function lerNfse(xml) {
   const g = (t) => (String(xml).match(new RegExp(`<${t}>([^<]*)</${t}>`)) || [])[1] || '';
-  const chave = (String(xml).match(/<infNFSe[^>]*Id="NFS(\d{50})"/) || [])[1] || '';
+  const chave = (String(xml).match(/<infNFSe[^>]*Id="NFS([0-9A-Za-z]{50})"/) || [])[1] || '';
   return { num: g('nNFSe'), chave, emissao: (g('dhProc') || g('dhEmi')).slice(0, 10), total: Number(g('vServ') || 0), liquido: Number(g('vLiq') || 0), cStat: g('cStat') };
 }
 // mensagens de erro da Sefin, em qualquer das formas que a API devolve

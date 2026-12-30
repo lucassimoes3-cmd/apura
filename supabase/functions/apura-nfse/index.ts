@@ -144,7 +144,7 @@ async function cancelamentoAssinado({ tpAmb, chave, cnpj, cMotivo, xMotivo, nPed
 // leitura da NFS-e autorizada (o que interessa ao apura.)
 function lerNfse(xml) {
   const g = (t) => (String(xml).match(new RegExp(`<${t}>([^<]*)</${t}>`)) || [])[1] || '';
-  const chave = (String(xml).match(/<infNFSe[^>]*Id="NFS(\d{50})"/) || [])[1] || '';
+  const chave = (String(xml).match(/<infNFSe[^>]*Id="NFS([0-9A-Za-z]{50})"/) || [])[1] || '';
   return { num: g('nNFSe'), chave, emissao: (g('dhProc') || g('dhEmi')).slice(0, 10), total: Number(g('vServ') || 0), liquido: Number(g('vLiq') || 0), cStat: g('cStat') };
 }
 // mensagens de erro da Sefin, em qualquer das formas que a API devolve
@@ -291,7 +291,7 @@ async function cancelar(sb, empresa, itemId) {
   const { info, emp, it, amb, ctx } = await carregar(sb, empresa, itemId);
   const d = it.dados || {};
   const chave = d.ref?.chave;
-  if (d.acao !== 'cancelar' || !/^\d{50}$/.test(String(chave || ''))) throw new Error('Pedido de cancelamento sem a chave da nota.');
+  if (d.acao !== 'cancelar' || !/^[0-9A-Za-z]{50}$/.test(String(chave || ''))) throw new Error('Pedido de cancelamento sem a chave da nota.');
   const motivo = String(d.motivo || '').trim();
   const xMotivo = (`${d.motivoTxt ? d.motivoTxt + ': ' : ''}${motivo}`).slice(0, 255);
   if (xMotivo.length < 15) throw new Error('O motivo do cancelamento precisa ter pelo menos 15 letras.');
