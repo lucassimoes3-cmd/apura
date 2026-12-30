@@ -68,12 +68,29 @@ $('#bt-video').addEventListener('click', () => { abre('#j-video'); const v = $('
 const telas = $$('#pc-telas img'); let tAtual = 0;
 if (!calmo && telas.length > 1) setInterval(() => { if (document.hidden) return; telas[tAtual].classList.remove('on'); tAtual = (tAtual + 1) % telas.length; telas[tAtual].classList.add('on'); }, 4200);
 const cena = $('#cena');
-if (mouse && !calmo) {
-  const camadas = $$('.camada', cena);
-  let alvo = { x: 0, y: 0 }, raf = 0;
-  const aplica = () => { raf = 0; camadas.forEach((c) => { const p = Number(c.dataset.prof) || 10; c.style.transform = `translate3d(${alvo.x * p}px, ${alvo.y * p}px, 0) rotateY(${alvo.x * 3}deg) rotateX(${-alvo.y * 3}deg)`; }); };
-  $('#abertura').addEventListener('mousemove', (e) => { const r = cena.getBoundingClientRect(); alvo = { x: ((e.clientX - r.left) / r.width - .5) * 0.9, y: ((e.clientY - r.top) / r.height - .5) * 0.9 }; if (!raf) raf = requestAnimationFrame(aplica); });
-  $('#abertura').addEventListener('mouseleave', () => { alvo = { x: 0, y: 0 }; if (!raf) raf = requestAnimationFrame(aplica); });
+// 3D da abertura: a cena entra inclinada e se endireita ao rolar. No PC o mouse dá a profundidade; no celular e no tablet
+// (sem mouse) a cena balança devagar sozinha. Quem pediu menos movimento no aparelho vê tudo parado e reto.
+if (!calmo && cena) {
+  const ab = $('#abertura');
+  cena.classList.add('mov3d');
+  $$('.camada', cena).forEach((c, i) => { c.style.setProperty('--p', c.dataset.prof || 10); c.style.setProperty('--i', i); });
+  let mx = 0, my = 0, tx = 0, ty = 0, raf = 0, visivel = true;
+  const quadro = (t) => {
+    raf = 0;
+    if (!mouse) { tx = Math.sin(t / 2600) * 0.32; ty = Math.cos(t / 3400) * 0.22; }
+    mx += (tx - mx) * (mouse ? 0.09 : 1); my += (ty - my) * (mouse ? 0.09 : 1);
+    const k = Math.max(0, Math.min(1, scrollY / (innerHeight * 0.75)));
+    cena.style.setProperty('--mx', mx.toFixed(4)); cena.style.setProperty('--my', my.toFixed(4)); cena.style.setProperty('--k', k.toFixed(3));
+    if (visivel && (!mouse || Math.abs(tx - mx) + Math.abs(ty - my) > 0.002)) raf = requestAnimationFrame(quadro);
+  };
+  const pede = () => { if (!raf && visivel) raf = requestAnimationFrame(quadro); };
+  if (mouse) {
+    ab.addEventListener('mousemove', (e) => { const r = cena.getBoundingClientRect(); tx = Math.max(-0.6, Math.min(0.6, (e.clientX - r.left) / r.width - 0.5)); ty = Math.max(-0.6, Math.min(0.6, (e.clientY - r.top) / r.height - 0.5)); pede(); });
+    ab.addEventListener('mouseleave', () => { tx = 0; ty = 0; pede(); });
+  }
+  addEventListener('scroll', pede, { passive: true });
+  if ('IntersectionObserver' in window) new IntersectionObserver(([e]) => { visivel = e.isIntersecting; pede(); }).observe(ab);
+  pede();
 }
 
 // ---------------------------------------------------------------- app do cliente: marca ao vivo e celular girando ao entrar
@@ -86,11 +103,15 @@ $$('#pv-cores button').forEach((b) => b.addEventListener('click', () => {
 }));
 const iniciais = (s) => (s.trim().split(/\s+/).filter((w) => w.length > 2 || /^[A-Z]/.test(w)).slice(0, 2).map((w) => w[0]).join('') || 'a.').toUpperCase();
 $('#pv-nome').addEventListener('input', (e) => { const v = e.target.value.trim() || 'Contabilidade Modelo'; $('#ms-nome').textContent = v; $('#ms-ic').textContent = iniciais(v); });
-const giro = () => {
-  const r = $('#emp-vis').getBoundingClientRect(); const meio = r.top + r.height / 2; const k = Math.max(0, Math.min(1, 1 - (meio - innerHeight * 0.5) / (innerHeight * 0.6)));
-  cel.style.setProperty('--giro', `${(-28 * (1 - k)).toFixed(2)}deg`);
-};
-if (!calmo) { addEventListener('scroll', giro, { passive: true }); giro(); }
+if (!calmo && mouse) {
+  // no PC o celular do app chega virado e fica de frente no meio da tela; o mouse inclina um pouco
+  cel.classList.add('mov3d');
+  const vis = $('#emp-vis');
+  const gira = () => { const r = vis.getBoundingClientRect(); const d = (r.top + r.height / 2 - innerHeight / 2) / innerHeight; cel.style.setProperty('--gy', `${Math.max(-18, Math.min(18, -d * 30)).toFixed(2)}deg`); };
+  addEventListener('scroll', gira, { passive: true }); gira();
+  $('#app').addEventListener('mousemove', (e) => { const r = vis.getBoundingClientRect(); cel.style.setProperty('--ry', `${(((e.clientX - r.left) / r.width) - 0.5) * 10}deg`); cel.style.setProperty('--rx', `${-(((e.clientY - r.top) / r.height) - 0.5) * 6}deg`); });
+  $('#app').addEventListener('mouseleave', () => { cel.style.setProperty('--ry', '0deg'); cel.style.setProperty('--rx', '0deg'); });
+}
 
 // ---------------------------------------------------------------- departamentos
 const pc = (img, alt, tit = 'apuraweb.com.br/app') => `<div class="pc"><div class="pc-barra"><i></i><i></i><i></i><span>${tit}</span></div><img src="/assets/site/img/${img}" alt="${alt}" width="1800" height="1125" loading="lazy"></div>`;
@@ -142,6 +163,12 @@ function mostraAba(k, anima = true) {
   painel.classList.add('trocando'); setTimeout(poe, 220);
 }
 $$('#abas button').forEach((b) => b.addEventListener('click', () => mostraAba(b.dataset.aba)));
+if (mouse && !calmo) {
+  const pv = $('#p-vis'); pv.classList.add('tilt3d');
+  pv.addEventListener('mousemove', (e) => { const r = pv.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    pv.style.setProperty('--ry', `${((x - 0.5) * 9).toFixed(2)}deg`); pv.style.setProperty('--rx', `${(-(y - 0.5) * 7).toFixed(2)}deg`); pv.style.setProperty('--gx', `${(x * 100).toFixed(1)}%`); pv.style.setProperty('--gy', `${(y * 100).toFixed(1)}%`); pv.style.setProperty('--go', '1'); });
+  pv.addEventListener('mouseleave', () => { pv.style.setProperty('--ry', '0deg'); pv.style.setProperty('--rx', '0deg'); pv.style.setProperty('--go', '0'); });
+}
 $('#abas').addEventListener('keydown', (e) => {
   if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
   const bs = $$('#abas button'); const i = bs.findIndex((b) => b.getAttribute('aria-selected') === 'true');
@@ -170,12 +197,28 @@ const ioE = new IntersectionObserver((es) => {
 }, { rootMargin: '-38% 0px -38% 0px', threshold: [0, .25, .5, 1] });
 etapas.forEach((li) => ioE.observe(li));
 marcaEtapa(0);
+// a linha entre os números se desenha conforme a rolagem; as etapas que já passaram ficam acesas
+const olE = $('#lista-etapas');
+const mede = () => {
+  const ns = $$('.et-n', olE); if (ns.length < 2) return; const o = olE.getBoundingClientRect();
+  const c = (n) => { const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2 - o.left, y: r.top + r.height / 2 - o.top }; };
+  const a = c(ns[0]), b = c(ns[ns.length - 1]);
+  olE.style.setProperty('--lx', `${a.x - 1}px`); olE.style.setProperty('--lt', `${a.y}px`); olE.style.setProperty('--lh', `${b.y - a.y}px`);
+  const p = calmo ? 1 : Math.max(0, Math.min(1, (innerHeight * 0.5 - (o.top + a.y)) / (b.y - a.y)));
+  olE.style.setProperty('--prog', p.toFixed(4));
+  ns.forEach((n, k) => n.closest('li').classList.toggle('feito', calmo || c(n).y <= a.y + p * (b.y - a.y) + 1));
+};
+olE.classList.add('com-linha');
+addEventListener('scroll', mede, { passive: true }); addEventListener('resize', mede); addEventListener('load', mede); mede();
 
 // ---------------------------------------------------------------- revela ao rolar e cards com inclinação
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('visto'); io.unobserve(e.target); } }), { threshold: .12 });
-$$('.sec-cab, .painel, .calc, .emp-txt, .card, .faq details, .final-in, .exp-txt').forEach((el) => { el.classList.add('revela'); io.observe(el); });
+$$('.sec-cab, .painel, .calc, .emp-txt, .card, .faq details, .final-in, .exp-txt, .dep-fig, .abas, .emp-vis').forEach((el) => {
+  el.classList.add('revela'); io.observe(el);
+  if (el.matches('.card, .faq details')) el.style.setProperty('--d', [...el.parentElement.children].indexOf(el));
+});
 if (mouse && !calmo) $$('.card').forEach((c) => {
-  c.addEventListener('mousemove', (e) => { const r = c.getBoundingClientRect(); c.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - .5) * 8}deg`); c.style.setProperty('--rx', `${-((e.clientY - r.top) / r.height - .5) * 8}deg`); });
+  c.addEventListener('mousemove', (e) => { const r = c.getBoundingClientRect(); c.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - .5) * 8}deg`); c.style.setProperty('--rx', `${-((e.clientY - r.top) / r.height - .5) * 8}deg`); c.style.setProperty('--gx', `${((e.clientX - r.left) / r.width) * 100}%`); c.style.setProperty('--gy', `${((e.clientY - r.top) / r.height) * 100}%`); });
   c.addEventListener('mouseleave', () => { c.style.setProperty('--rx', '0deg'); c.style.setProperty('--ry', '0deg'); });
 });
 

@@ -1,7 +1,7 @@
 // apura. — DP · Horas: banco de horas por funcionário (mês a mês) e horas extras, domingos e feriados por loja.
 // Tudo sai dos cartões de ponto já importados na Auditoria de ponto (nada é digitado de novo).
 import { h, icon, toast, compLonga } from '../ui.js';
-import { paraMin, fmtHora } from '../fiscal/ponto.js';
+import { paraMin, fmtHora, trabalhou, chaveFunc } from '../fiscal/ponto.js';
 import { gerarXlsx, baixar } from '../fiscal/xlsx.js';
 
 const mins = (s) => paraMin(s) ?? 0;
@@ -12,7 +12,7 @@ export function resumoCartao(c) {
   const ex50 = mins(t.ex50), ex100 = mins(t.ex100), faltas = mins(t.faltas), noturno = mins(t.not);
   // saldo do mês: o do Secullum quando vem; senão extras menos faltas
   const saldo = paraMin(t.saldo) ?? (ex50 + ex100 - faltas);
-  const trab = (d) => (d.marcas || []).length >= 2;
+  const trab = trabalhou; // mesmo critério da Auditoria de ponto e do arquivo da folha
   const domingos = (c.dias || []).filter((d) => d.domingo && trab(d)).length;
   const feriados = (c.dias || []).filter((d) => d.fer && trab(d)).length;
   return { ex50, ex100, faltas, noturno, saldo, domingos, feriados };
@@ -25,7 +25,7 @@ export function montarHoras(regs, comp) {
   for (const M of porMes) {
     if (M.comp > comp) continue;
     for (const c of M.cartoes) {
-      const k = c.cpf || c.folha || c.nome; const r = resumoCartao(c);
+      const k = chaveFunc(c); const r = resumoCartao(c);
       const b = banco.get(k) || { nome: c.nome, loja: nomeLoja(c), funcao: c.funcao || '', meses: {}, acumulado: 0 };
       b.meses[M.comp] = (b.meses[M.comp] || 0) + r.saldo; b.acumulado += r.saldo; b.loja = nomeLoja(c); b.funcao = c.funcao || b.funcao; banco.set(k, b);
     }

@@ -11,7 +11,7 @@ import { imprimir } from './fronteira.js';
 export const DIAS_GUARDA = 40;
 const TIPOS = { nfe: 'NF-e de entrada', cte: 'CT-e tomados', nfse_prest: 'NFS-e prestadas', nfse_tom: 'NFS-e tomadas', saida: 'Saídas anexadas' };
 const CURTO = { nfe: 'NF-e', cte: 'CT-e', nfse_prest: 'NFS-e prest.', nfse_tom: 'NFS-e tom.', saida: 'Saídas' };
-const ST = { modo: 'todas', sel: new Set(), busca: '', nfe: true, cte: true, nfsePrest: true, nfseTom: true, rodando: false, log: [], aberta: null, aba: {} };
+const ST = { modo: 'todas', sel: new Set(), busca: '', nfe: true, cte: true, nfsePrest: true, nfseTom: true, rodando: false, log: [], aberta: null, aba: {}, abertos: new Set() };
 const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const diasPara = (d) => Math.round((new Date(String(d).slice(0, 10) + 'T12:00:00') - new Date(hojeIso() + 'T12:00:00')) / 864e5);
 const dDoc = (s) => (s ? s.split('-').reverse().join('/') : '');
@@ -105,7 +105,19 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
     return h('div', { class: 'card capemp' },
       h('div', { class: 'caph' }, h('h3', null, 'Empresas'), seg, h('small', { class: 'muted' }, `${comCert} de ${emps.length} com certificado válido`)),
       h('input', { class: 'input', id: 'cap-busca', placeholder: 'Buscar empresa ou CNPJ', value: ST.busca, oninput: (ev) => { ST.busca = ev.target.value; const pos = ev.target.selectionStart; desenha(); const n = document.getElementById('cap-busca'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } }),
-      h('div', { class: 'caplist' }, ...agrupado(lista).flatMap((g) => (g.membros.length > 1 ? [h('div', { class: 'capgrp' }, h('b', null, g.razao), ST.modo === 'escolher' ? h('a', { class: 'small', onclick: () => { const todos = g.membros.every((x) => ST.sel.has(x.id)); for (const x of g.membros) { if (todos) ST.sel.delete(x.id); else ST.sel.add(x.id); } desenha(); } }, g.membros.every((x) => ST.sel.has(x.id)) ? 'Desmarcar todos' : 'Marcar todos') : null), ...g.membros.map(linha)] : g.membros.map(linha))), !lista.length ? h('div', { class: 'small muted', style: { padding: '10px' } }, 'Nenhuma empresa encontrada.') : null),
+      h('div', { class: 'caplist' }, ...agrupado(lista).flatMap((g) => {
+        if (g.membros.length === 1) return g.membros.map(linha);
+        // grupo (matriz e filiais): fecha e abre como na lista de Empresas; com busca, fica aberto
+        const k = base8(g.membros[0]); const aberto = ST.abertos.has(k) || !!q;
+        const vencidos = g.membros.filter((e) => { const c = certDe(e.id); return c && diasPara(c.validade) < 0; }).length; const semC = g.membros.filter((e) => !certDe(e.id)).length;
+        const marcados = g.membros.filter((x) => ST.sel.has(x.id)).length;
+        const alterna = () => { if (ST.abertos.has(k)) ST.abertos.delete(k); else ST.abertos.add(k); desenha(); };
+        return [h('div', { class: 'capgrp', role: 'button', tabindex: '0', 'aria-expanded': String(aberto), onclick: (ev) => { if (!ev.target.closest('a')) alterna(); }, onkeydown: (ev) => { if (ev.key === 'Enter') alterna(); } },
+          h('b', null, h('span', { class: 'gseta' + (aberto ? ' on' : '') }, '▸'), ' ', g.razao, h('span', { class: 'muted', style: { fontWeight: 400 } }, ` · ${g.membros.length} estabelecimentos${ST.modo === 'escolher' && marcados ? ` · ${marcados} marcado(s)` : ''}`)),
+          h('span', { class: 'capgrp-d' }, vencidos ? h('span', { class: 'pill red' }, `${vencidos} certificado(s) vencido(s)`) : null, semC ? h('span', { class: 'pill gray' }, `${semC} sem certificado`) : null,
+            ST.modo === 'escolher' ? h('a', { class: 'small', onclick: () => { const todos = g.membros.every((x) => ST.sel.has(x.id)); for (const x of g.membros) { if (todos) ST.sel.delete(x.id); else ST.sel.add(x.id); } desenha(); } }, g.membros.every((x) => ST.sel.has(x.id)) ? 'Desmarcar todos' : 'Marcar todos') : null)),
+          ...(aberto ? g.membros.map(linha) : [])];
+      }), !lista.length ? h('div', { class: 'small muted', style: { padding: '10px' } }, 'Nenhuma empresa encontrada.') : null),
       h('small', { class: 'muted' }, 'Automática: a captura roda sozinha toda madrugada (entre 2h e 5h) para as empresas marcadas. De manhã, o painel mostra o que chegou.'));
   }
 
@@ -296,7 +308,7 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
   async function baixarXml(n) { const x = await store.xmlCapturado(n.id); if (!x) return toast('XML não disponível (modo demonstração ou nota só com resumo).'); baixar(new Blob([x], { type: 'text/xml' }), `${n.chave}.xml`); }
   async function pdf(n) {
     const x = await store.xmlCapturado(n.id); if (!x) return toast('XML não disponível (modo demonstração ou nota só com resumo).');
-    try { imprimir(documentoDe(x), `${CURTO[n.tipo] || 'Nota'} ${n.numero} - ${n.emit_nome}`); } catch (err) { toast(err.message); }
+    try { imprimir(documentoDe(x), `${CURTO[n.tipo] || 'Nota'} ${n.numero} - ${n.emit_nome}`, { semMarca: true }); } catch (err) { toast(err.message); }
   }
   async function baixarZip(e, ns) {
     const l = ns.filter((n) => n.situacao === 'completa' || n.tipo === 'saida'); const arqs = [];

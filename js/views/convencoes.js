@@ -88,7 +88,7 @@ export async function viewConvencoes({ S, cabecalho }) {
             return h('tr', null,
               h('td', null, h('b', null, c.tipo || 'Convenção coletiva'), h('div', { class: 'small muted' }, [c.registro || 'sem registro', c.origem === 'mediador' ? 'pela consulta no Mediador' : 'PDF guardado'].join(' · '))),
               h('td', { class: 'num' }, c.vigencia_ini ? `${dd(c.vigencia_ini)} a ${dd(c.vigencia_fim)}` : '—'),
-              h('td', null, pill(VIG[v.status]), v.status === 'vence' ? h('div', { class: 'small muted' }, v.texto) : null),
+              h('td', null, pill(VIG[v.status]), v.status === 'vence' ? h('div', { class: 'small', style: { color: v.faixa === 30 ? 'var(--red)' : 'var(--amber, #B7791F)' } }, v.texto) : null),
               h('td', { class: 'num' }, (c.clausulas || []).length ? String(c.clausulas.length) : '—'),
               h('td', null, h('button', { class: 'btn ghost sm', id: 'cv-pisos-' + c.id, onclick: () => editarPisos(c) }, (c.resumo?.pisos || []).length ? `${c.resumo.pisos.length} piso(s)` : 'Informar pisos')),
               h('td', { class: 'r', style: { whiteSpace: 'nowrap' } },

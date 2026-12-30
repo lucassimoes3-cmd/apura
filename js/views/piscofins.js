@@ -520,14 +520,142 @@ export async function viewPisCofins({ S, cabecalho }) {
         if (temEst && estoque === 'f150' && !contas.estoque?.cod) { st.textContent = 'Informe a conta contábil do estoque de abertura (o PVA exige a conta no F150).'; return; }
         bar.style.display = 'block'; F.arqSped = arq; F.contasF = contas; F.estoqueModo = estoque; F.escrit = { tipo: esc.tipo, recibo: esc.tipo === '1' ? esc.recibo : '' };
         try { localStorage.setItem(chave, JSON.stringify({ contas, estoque })); } catch { /* */ }
+        const nomeTxt = `SPED Contribuicoes consertado ${compBarra(F.comp).replace('/', '-')} - ${emp.razao.slice(0, 30)}.txt`;
+        const opts = { estoque, contas, tipo: esc.tipo, recibo: esc.recibo, servicos: (F.servPJ || []).filter((x) => x.on), ufPorCnpj: Object.fromEntries((S.todasEmpresas || []).filter((x) => x.uf).map((x) => [String(x.cnpj), x.uf])) };
+        const rodar = (pares, onP) => consertarContrib(arq, F.P, K(), onP, { ...opts, pares });
+        const chaveC = 'apura.pc.concil.' + emp.id; let gC = {}; try { gC = JSON.parse(localStorage.getItem(chaveC) || '{}'); } catch { /* */ }
         try {
-          const { blob, resumo } = await consertarContrib(arq, F.P, K(), (p) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = p < 0.3 ? `Lendo o arquivo… ${Math.round(p * 100)}%` : `Consertando o SPED Contribuições… ${Math.round(p * 100)}%`; }, { estoque, contas, tipo: esc.tipo, recibo: esc.recibo , servicos: (F.servPJ || []).filter((x) => x.on), ufPorCnpj: Object.fromEntries((S.todasEmpresas || []).filter((x) => x.uf).map((x) => [String(x.cnpj), x.uf]))});
-          const nomeTxt = `SPED Contribuicoes consertado ${compBarra(F.comp).replace('/', '-')} - ${emp.razao.slice(0, 30)}.txt`;
-          F.consertado = { em: new Date().toISOString(), pis: resumo.alvo.pis.rec, cof: resumo.alvo.cof.rec, ajustes: resumo.ajustes, docs: resumo.docs, seguir: F.seguir };
-          F.eventos.push(evento(`SPED Contribuições consertado gerado (${resumo.docs.toLocaleString('pt-BR')} notas) · PIS ${brl(resumo.alvo.pis.rec)} · COFINS ${brl(resumo.alvo.cof.rec)}`, S.perfil?.nome));
-          await salvar(F).catch(() => {});
-          fecha?.(); mostraConsertado(resumo, () => baixar(blob, nomeTxt));
+          const ret = await rodar(gC.pares || {}, (p) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; st.textContent = p < 0.3 ? `Lendo o arquivo… ${Math.round(p * 100)}%` : `Consertando o SPED Contribuições… ${Math.round(p * 100)}%`; });
+          fecha?.(); conciliacao(ret, { rodar, nomeTxt, chaveC });
         } catch (e) { st.textContent = 'Não foi possível: ' + e.message; }
+      }
+      // depois da conciliação: grava o que foi feito e mostra o resultado com o botão de baixar
+      async function finalizar(resumo, blob, nomeTxt) {
+        F.consertado = { em: new Date().toISOString(), pis: resumo.alvo.pis.rec, cof: resumo.alvo.cof.rec, ajustes: resumo.ajustes, docs: resumo.docs, seguir: F.seguir, concil: resumo.concil };
+        F.eventos.push(evento(`SPED Contribuições consertado gerado (${resumo.docs.toLocaleString('pt-BR')} notas) · PIS ${brl(resumo.alvo.pis.rec)} · COFINS ${brl(resumo.alvo.cof.rec)}${resumo.concil?.n ? ` · conciliação: ${resumo.concil.n} diferenças por estabelecimento, ${resumo.concil.notas} pelas notas` : ''}`, S.perfil?.nome));
+        await salvar(F).catch(() => {});
+        mostraConsertado(resumo, () => baixar(blob, nomeTxt));
+      }
+      // conciliação por estabelecimento: notas do arquivo × planilha, antes de gerar. Nada vai em bolo: cada diferença sai com o estabelecimento e o motivo.
+      function conciliacao(ret, { rodar, nomeTxt, chaveC }) {
+        let gC = {}; try { gC = JSON.parse(localStorage.getItem(chaveC) || '{}'); } catch { /* */ }
+        const R0 = ret.resumo; const pares = { ...(R0.pares || {}) };
+        let naMatriz = Array.isArray(gC.naMatriz) ? gC.naMatriz.slice() : null;
+        let C = ret.conciliar({ naMatriz: naMatriz || [] });
+        if (naMatriz === null) { naMatriz = C.indSug.slice(); C = ret.conciliar({ naMatriz }); }
+        const dec = { ...(F.concil?.comp === F.comp ? F.concil.decisoes || {} : {}) };
+        const guarda = () => { try { localStorage.setItem(chaveC, JSON.stringify({ pares, naMatriz })); } catch { /* */ } };
+        const fmtC = (c) => String(c).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+        const sinal = (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + brl(Math.abs(x));
+        const numLoja = (rot) => parseInt(String(rot).split('-')[0], 10);
+        // sugestão de par: mesmo número de loja; senão, vendas quase iguais
+        const sugPar = (s0) => C.soArq.find((a) => numLoja(a.rot) === numLoja(s0.rot)) || C.soArq.find((a) => s0.vendas > 0 && Math.abs(a.vendas - s0.vendas) / s0.vendas < 0.03) || null;
+        const escPar = {}; for (const s0 of C.semArq) escPar[s0.suf] = sugPar(s0)?.cnpj || '';
+        const resumoEl = h('div', { class: 'pccon-res', id: 'pccon-res' });
+        const corpoT = h('tbody');
+        let filtro = ''; const abertos = new Set();
+        const efeitos = () => {
+          const d = { pis: { deb: 0, cred: 0 }, cof: { deb: 0, cred: 0 } };
+          for (const x of C.linhas) if (dec[x.id] === 'notas') for (const t of ['pis', 'cof']) d[t][x.tipo === 'vendas' ? 'deb' : 'cred'] += x.efeito[t];
+          return d;
+        };
+        const pintaRes = () => {
+          const d = efeitos(); const plan = { pis: c2(F.K?.cons?.rec?.pis ?? K().cons.rec.pis), cof: c2(F.K?.cons?.rec?.cof ?? K().cons.rec.cof) };
+          const novo = { pis: Math.max(0, c2(plan.pis + d.pis.deb - d.pis.cred)), cof: Math.max(0, c2(plan.cof + d.cof.deb - d.cof.cred)) };
+          const muda = Math.abs(novo.pis - plan.pis) > 0.004 || Math.abs(novo.cof - plan.cof) > 0.004;
+          const nNotas = C.linhas.filter((x) => dec[x.id] === 'notas').length;
+          resumoEl.replaceChildren(
+            h('div', { class: 'pccon-k' }, h('small', null, 'Diferenças'), h('b', null, String(C.linhas.length)), h('span', null, `${C.linhas.length - nNotas} pela planilha · ${nNotas} pelas notas`)),
+            h('div', { class: 'pccon-k' }, h('small', null, 'PIS a recolher'), h('b', null, brl(novo.pis)), h('span', null, muda ? `planilha ${brl(plan.pis)}` : 'igual à planilha')),
+            h('div', { class: 'pccon-k' }, h('small', null, 'COFINS a recolher'), h('b', null, brl(novo.cof)), h('span', null, muda ? `planilha ${brl(plan.cof)}` : 'igual à planilha')),
+            muda ? h('div', { class: 'msg warn slim pccon-av' }, h('b', null, 'O valor do mês muda. '), 'Se este mês já foi declarado ou pago, retifique também a DCTFWeb e ajuste a guia.') : null);
+        };
+        const detalhe = (x) => {
+          const ests = x.grupo || [x.cnpj]; const k0 = x.tipo === 'vendas' ? 'v' : 'c'; const por = {}; let canc = { n: 0, v: 0 };
+          for (const e of ests) { const d = R0.det?.[e]; if (!d) continue; for (const [cf, o] of Object.entries(d[k0])) { const y = (por[cf] ||= { n: 0, bc: 0 }); y.n += o.n; y.bc += o.bc; } canc = { n: canc.n + d.canc.n, v: canc.v + d.canc.v }; }
+          const itens = Object.entries(por).sort((a, b) => b[1].bc - a[1].bc);
+          return h('div', { class: 'pccon-det' },
+            x.grupo?.length > 1 ? h('div', null, `Matriz junto com: ${x.grupo.filter((e) => e !== F.P.cnpj).map((e) => e.slice(8, 12) + '-' + e.slice(12)).join(', ')}${x.tipo === 'compras' && R0.fretes ? ` · inclui fretes (CT-e) de ${brl(R0.fretes)}` : ''}`) : null,
+            x.foraPlan ? h('div', null, 'Este estabelecimento está no arquivo, mas não tem linha na planilha.') : null,
+            x.noArq === false ? h('div', null, 'Não há notas deste CNPJ no arquivo. Se a planilha usa outro número para a loja, ligue os dois em "Lojas com número diferente".') : null,
+            itens.length ? h('table', { class: 'tbl pctab' }, h('thead', null, h('tr', null, h('th', null, 'CFOP'), h('th', { class: 'r' }, x.tipo === 'vendas' ? 'Itens de venda' : 'Itens com crédito'), h('th', { class: 'r' }, 'Base nas notas'))),
+              h('tbody', null, ...itens.map(([cf, o]) => h('tr', null, h('td', null, cf), h('td', { class: 'r num' }, o.n.toLocaleString('pt-BR')), h('td', { class: 'r num' }, brl(o.bc)))))) : null,
+            x.tipo === 'vendas' && canc.n ? h('div', null, `${canc.n.toLocaleString('pt-BR')} nota(s) cancelada(s) ou inutilizada(s) de ${brl(canc.v)}: não entram nas notas. Confira se a planilha somou alguma delas.`) : null,
+            h('div', { class: 'muted' }, x.dif > 0 ? 'As notas têm mais que a planilha.' : 'A planilha tem mais que as notas.'));
+        };
+        const pintaT = () => {
+          const q = filtro.trim().toLowerCase();
+          const ls = C.linhas.filter((x) => !q || x.rot.toLowerCase().includes(q) || x.cnpj.includes(q.replace(/\D/g, '') || '~'));
+          corpoT.replaceChildren(...ls.flatMap((x) => {
+            const segBtn = (v, t) => h('button', { type: 'button', class: (dec[x.id] || 'planilha') === v ? 'on' : '', onclick: () => { if (v === 'planilha') delete dec[x.id]; else dec[x.id] = v; pintaT(); pintaRes(); } }, t);
+            const aberto = abertos.has(x.id);
+            const det = h('tr', { class: 'pccon-dr', style: { display: aberto ? '' : 'none' } }, h('td', { colspan: 7 }, aberto ? detalhe(x) : null));
+            const tr = h('tr', { class: dec[x.id] === 'notas' ? 'notas' : '' },
+              h('td', null, h('div', { class: 'pccon-c1' }, h('button', { type: 'button', class: 'pccon-ab' + (aberto ? ' on' : ''), title: 'Ver as notas', onclick: (e) => { const ab = det.style.display === 'none'; det.style.display = ab ? '' : 'none'; e.currentTarget.classList.toggle('on', ab); if (ab) abertos.add(x.id); else abertos.delete(x.id); if (ab && !det.firstChild.childElementCount) det.firstChild.append(detalhe(x)); } }, '›'),
+                h('span', { class: 'pccon-nm' }, h('b', null, x.rot === 'Matriz' ? 'Matriz e indústrias' : x.rot), h('small', null, fmtC(x.cnpj))))),
+              h('td', { class: 'pccon-tp' }, x.tipo === 'vendas' ? 'Vendas' : 'Compras com crédito'),
+              h('td', { class: 'r num' }, brl(x.docs)), h('td', { class: 'r num' }, brl(x.plan)), h('td', { class: 'r num' }, sinal(x.dif)),
+              h('td', { class: 'r num' }, sinal(c2((x.tipo === 'vendas' ? 1 : -1) * (x.efeito.pis + x.efeito.cof)))),
+              h('td', null, h('div', { class: 'seg pccon-seg' }, segBtn('planilha', 'Planilha'), segBtn('notas', 'Notas'))));
+            return [tr, det];
+          }));
+        };
+        // lojas com número diferente (planilha × arquivo)
+        const aplicados = Object.entries(pares);
+        const secPares = C.semArq.length || aplicados.length ? h('div', { class: 'pccon-sec' },
+          h('b', null, 'Lojas com número diferente'),
+          h('div', { class: 'small muted' }, 'Estas lojas estão na planilha, mas o CNPJ delas não aparece no arquivo. Quase sempre é o dígito do CNPJ digitado errado na planilha. Ligue cada uma à loja certa do arquivo.'),
+          ...C.semArq.map((s0) => h('div', { class: 'pccon-par' },
+            h('span', null, h('b', null, s0.rot), h('small', null, `planilha · vendas ${brl(s0.vendas)}`)), h('span', { class: 'muted' }, '→'),
+            h('select', { class: 'input', onchange: (e) => { escPar[s0.suf] = e.target.value; } },
+              h('option', { value: '' }, 'Não está no arquivo'),
+              ...C.soArq.map((a) => h('option', { value: a.cnpj, selected: escPar[s0.suf] === a.cnpj }, `${a.rot} · vendas ${brl(a.vendas)}${sugPar(s0)?.cnpj === a.cnpj ? ' (sugerida)' : ''}`))))),
+          ...aplicados.map(([suf, cnpj]) => h('div', { class: 'pccon-par ok' }, h('span', null, h('b', null, F.P.filiais.find((f) => f.suf === suf)?.rot || suf), h('small', null, 'planilha')), h('span', { class: 'muted' }, '='), h('span', null, h('b', null, cnpj.slice(8, 12) + '-' + cnpj.slice(12)), h('small', null, 'arquivo')),
+            h('button', { type: 'button', class: 'btn ghost sm', onclick: () => refazer({ ...pares, [suf]: undefined }) }, 'Desfazer'))),
+          C.semArq.length ? h('button', { type: 'button', class: 'btn sm', id: 'pccon-aplicar', onclick: () => { const novo = { ...pares }; for (const [suf, c] of Object.entries(escPar)) if (c) novo[suf] = c; refazer(novo); } }, 'Ligar as lojas e refazer') : null) : null;
+        // indústrias que a planilha soma na matriz
+        const candInd = [...new Set([...naMatriz, ...C.indSug])];
+        const secInd = candInd.length ? h('div', { class: 'pccon-sec' },
+          h('b', null, 'Somados na matriz'),
+          h('div', { class: 'small muted' }, 'A planilha põe a matriz e as indústrias juntas, no bloco da matriz. Marque os estabelecimentos que entram nele.'),
+          ...candInd.map((e) => h('label', { class: 'pccon-ind' }, h('input', { type: 'checkbox', checked: naMatriz.includes(e), onchange: (ev) => { naMatriz = ev.target.checked ? [...naMatriz, e] : naMatriz.filter((y) => y !== e); C = ret.conciliar({ naMatriz }); guarda(); pintaT(); pintaRes(); } }),
+            h('span', null, h('b', null, e.slice(8, 12) + '-' + e.slice(12)), h('small', null, `${fmtC(e)} · compras com crédito ${brl(R0.credEst?.[e] || 0)} · vendas ${brl(R0.debEst?.[e] || 0)}`))))) : null;
+        const todos = (v) => { for (const x of C.linhas) { if (v === 'notas') dec[x.id] = 'notas'; else delete dec[x.id]; } pintaT(); pintaRes(); };
+        const barra = h('div', { class: 'pccon-bar' },
+          h('input', { class: 'input', id: 'pccon-busca', placeholder: 'Buscar loja ou CNPJ', oninput: (e) => { filtro = e.target.value; pintaT(); } }),
+          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => todos('planilha') }, 'Tudo pela planilha'),
+          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => todos('notas') }, 'Tudo pelas notas'));
+        const tabela = h('div', { class: 'pccon-tw' }, h('table', { class: 'tbl pctab pccon-t' },
+          h('thead', null, h('tr', null, h('th', null, 'Estabelecimento'), h('th', null, ''), h('th', { class: 'r' }, 'Notas do arquivo'), h('th', { class: 'r' }, 'Planilha'), h('th', { class: 'r' }, 'Diferença'), h('th', { class: 'r' }, 'Efeito PIS+COFINS'), h('th', null, 'Seguir'))), corpoT));
+        let fechaC = null;
+        async function refazer(novo) {
+          for (const k0 of Object.keys(novo)) if (!novo[k0]) delete novo[k0];
+          const bar2 = h('div', { class: 'nfprog' }, h('i', { style: { width: '0%' } })); const st2 = h('div', { class: 'small muted' }, 'Refazendo com as lojas ligadas…');
+          fechaC?.(); const fechaP = abrirModal('Conciliação por estabelecimento', [st2, bar2]);
+          try {
+            const r2 = await rodar(novo, (p) => { bar2.firstChild.style.width = Math.round(p * 100) + '%'; });
+            try { localStorage.setItem(chaveC, JSON.stringify({ pares: novo, naMatriz })); } catch { /* */ }
+            fechaP(); conciliacao(r2, { rodar, nomeTxt, chaveC });
+          } catch (e) { st2.textContent = 'Não foi possível: ' + e.message; }
+        }
+        const excelC = () => {
+          const linhas = C.linhas.map((x) => [x.rot, fmtC(x.cnpj), x.tipo === 'vendas' ? 'Vendas' : 'Compras com crédito', x.docs, x.plan, x.dif, c2((x.tipo === 'vendas' ? 1 : -1) * x.efeito.pis), c2((x.tipo === 'vendas' ? 1 : -1) * x.efeito.cof), dec[x.id] === 'notas' ? 'Notas do arquivo' : 'Planilha']);
+          baixar(gerarXlsx([{ nome: 'Conciliação', titulo: `${emp.razao} · Conciliação do SPED Contribuições × planilha · ${compBarra(F.comp)}`,
+            colunas: [{ titulo: 'Estabelecimento', w: 14 }, { titulo: 'CNPJ', w: 20 }, { titulo: 'Tipo', w: 20 }, { titulo: 'Notas do arquivo', tipo: 'moeda' }, { titulo: 'Planilha', tipo: 'moeda' }, { titulo: 'Diferença', tipo: 'moeda' }, { titulo: 'Efeito PIS', tipo: 'moeda' }, { titulo: 'Efeito COFINS', tipo: 'moeda' }, { titulo: 'Seguir', w: 18 }],
+            linhas: [...linhas, [''], ...Object.entries(pares).map(([suf, c]) => ['Loja ligada', `${F.P.filiais.find((f) => f.suf === suf)?.rot || suf} (planilha) = ${c.slice(8, 12)}-${c.slice(12)} (arquivo)`]), ...(naMatriz.length ? [['Somados na matriz', naMatriz.map((e) => e.slice(8, 12) + '-' + e.slice(12)).join(', ')]] : [])] }]),
+          `Conciliacao PIS-COFINS ${compBarra(F.comp).replace('/', '-')} - ${emp.razao.slice(0, 30)}.xlsx`);
+        };
+        const gerar = async () => {
+          guarda(); F.concil = { comp: F.comp, decisoes: { ...dec }, naMatriz: naMatriz.slice(), pares: { ...pares } };
+          const { blob, resumo } = ret.montar({ naMatriz, decisoes: dec });
+          fechaC?.(); await finalizar(resumo, blob, nomeTxt);
+        };
+        pintaT(); pintaRes();
+        fechaC = abrirModal('Conciliação por estabelecimento', [
+          h('p', { class: 'small', style: { marginTop: 0 } }, C.linhas.length ? 'Onde as notas do arquivo diferem da planilha. Para cada diferença, escolha o que vale: a planilha (o arquivo leva um ajuste com o estabelecimento e o motivo) ou as notas (sem ajuste, e o valor do mês muda). Nada vai num ajuste único.' : '✓ As notas do arquivo batem com a planilha em todos os estabelecimentos.'),
+          secPares, secInd, resumoEl, C.linhas.length ? barra : null, C.linhas.length ? tabela : null,
+        ], [['Excel da conciliação', excelC], ['Gerar o arquivo', gerar, 'primary']], true);
+        const bG = [...document.querySelectorAll('.overlay .acts .btn.primary')].pop(); if (bG) { bG.id = 'pccon-gerar'; bG.closest('.modal')?.classList.add('pccon-m'); }
       }
       marcaT(); detecta(arqEsc);
       if (!arqEsc) lerLocal(chaveSped).then((g) => { if (!g || arqEsc) return; arqEsc = g.arquivo; F.arqSped = g.arquivo; nomeArq.textContent = '✓ ' + g.arquivo.name; drop.classList.add('ok'); const o = drop.querySelector('#pc-sped-onde'); if (o) o.textContent = `guardado neste computador em ${new Date(g.em).toLocaleDateString('pt-BR')}`; detecta(arqEsc); });
@@ -559,17 +687,20 @@ export async function viewPisCofins({ S, cabecalho }) {
         h('ul', { class: 'small pcfix' }, ...fix.map((t) => h('li', null, t))),
         h('table', { class: 'tbl pctab' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', { class: 'r' }, 'PIS'), h('th', { class: 'r' }, 'COFINS'))),
           h('tbody', null, l('Contribuição (M210 / M610)', brl(R.alvo.pis.deb), brl(R.alvo.cof.deb)), l('Créditos descontados', brl(R.alvo.pis.cred), brl(R.alvo.cof.cred)), l('A recolher (6912 / 5856)', brl(R.alvo.pis.rec), brl(R.alvo.cof.rec), 'tot'),
-            l('Ajuste da contribuição (M220 / M620)', aj(R.ajustes.pis.contribuicao), aj(R.ajustes.cof.contribuicao)),
+            R.ajustes.pis.porEstContrib !== undefined ? l('Contribuição · ajuste por estabelecimento (M220 / M620)', aj(R.ajustes.pis.porEstContrib), aj(R.ajustes.cof.porEstContrib)) : l('Ajuste da contribuição (M220 / M620)', aj(R.ajustes.pis.contribuicao), aj(R.ajustes.cof.contribuicao)),
+            R.ajustes.pis.restoContrib ? l('Contribuição · demais diferenças (M220 / M620)', aj(R.ajustes.pis.restoContrib), aj(R.ajustes.cof.restoContrib)) : null,
             R.ajustes.pis.estoque ? l('Estoque de abertura (M110 / M510)', aj(R.ajustes.pis.estoque), aj(R.ajustes.cof.estoque)) : null,
             R.ajustes.pis.semDoc ? l('Créditos sem documento (M110 / M510)', aj(R.ajustes.pis.semDoc), aj(R.ajustes.cof.semDoc)) : null,
             R.ajustes.pis.devolucoes ? l('Devoluções de compras · estorno (M110 / M510)', aj(R.ajustes.pis.devolucoes), aj(R.ajustes.cof.devolucoes)) : null,
-            l('Diferença de conferência (M110 / M510)', aj(R.ajustes.pis.conferencia ?? R.ajustes.pis.credito), aj(R.ajustes.cof.conferencia ?? R.ajustes.cof.credito)))),
-        R.difEst?.length ? h('div', { class: 'pcdifs' + (R.acimaLimite ? ' alerta' : ''), id: 'pc-difest' },
+            R.ajustes.pis.porEstCred !== undefined ? l('Créditos · ajuste por estabelecimento (M110 / M510)', aj(R.ajustes.pis.porEstCred), aj(R.ajustes.cof.porEstCred)) : l('Diferença de conferência (M110 / M510)', aj(R.ajustes.pis.conferencia ?? R.ajustes.pis.credito), aj(R.ajustes.cof.conferencia ?? R.ajustes.cof.credito)),
+            R.ajustes.pis.restoCred ? l('Créditos · demais diferenças: fretes, energia, arredondamentos (M110 / M510)', aj(R.ajustes.pis.restoCred), aj(R.ajustes.cof.restoCred)) : null)),
+        R.concil ? h('div', { class: 'small', id: 'pc-concil-res', style: { marginTop: '10px' } }, R.concil.n ? `Conciliação: ${R.concil.n} diferença(s) por estabelecimento · ${R.concil.n - R.concil.notas} pela planilha, cada uma num ajuste com a loja e o motivo · ${R.concil.notas} pelas notas, sem ajuste.` : '✓ Conciliação: as notas batem com a planilha em todos os estabelecimentos.') : null,
+        !R.concil && R.difEst?.length ? h('div', { class: 'pcdifs' + (R.acimaLimite ? ' alerta' : ''), id: 'pc-difest' },
           h('b', null, R.acimaLimite ? 'Diferença acima de 1%: confira estas lojas antes de transmitir' : 'Onde os documentos diferem da planilha'),
           h('table', { class: 'tbl pctab' }, h('thead', null, h('tr', null, h('th', null, 'Loja'), h('th', null, ''), h('th', { class: 'r' }, 'No arquivo'), h('th', { class: 'r' }, 'Na planilha'), h('th', { class: 'r' }, 'Diferença'))),
             h('tbody', null, ...R.difEst.slice(0, 12).map((d) => h('tr', null, h('td', null, d.rot), h('td', null, d.tipo === 'vendas' ? 'base das vendas' : 'base das compras'), h('td', { class: 'r num' }, brl(d.docs)), h('td', { class: 'r num' }, brl(d.plan)), h('td', { class: 'r num' }, aj(d.dif))))))) : null,
         R.semConta?.length ? h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Sem conta contábil: '), R.semConta.join(', '), '. O PVA vai apontar erro nessas linhas: informe a conta e gere de novo.') : null,
-        h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Antes de transmitir: '), 'valide no PVA. Cada ajuste está separado pelo motivo (estoque, créditos sem documento, devoluções e a diferença de conferência).'),
+        h('div', { class: 'msg warn slim', style: { marginTop: '12px' } }, h('b', null, 'Antes de transmitir: '), 'valide no PVA. Cada ajuste está separado pelo motivo' + (R.concil ? ' e pelo estabelecimento.' : ' (estoque, créditos sem documento, devoluções e a diferença de conferência).')),
         baixarArq && R.acimaLimite ? h('label', { class: 'cli-at', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', id: 'pc-conferi', onchange: (e) => { const b = document.getElementById('pc-baixar-sped'); if (b) b.disabled = !e.target.checked; } }), h('span', null, 'Conferi as diferenças acima e quero baixar o arquivo assim mesmo')) : null,
       ], baixarArq ? [['Baixar o SPED consertado', () => baixarArq(), 'primary']] : [], true);
       const bb = [...document.querySelectorAll('.overlay .acts .btn.primary')].pop(); if (bb && baixarArq) { bb.id = 'pc-baixar-sped'; bb.disabled = !!R.acimaLimite; }

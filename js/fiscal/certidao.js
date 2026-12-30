@@ -3,11 +3,11 @@
 // a data de emissão e a validade. O que não achar, o usuário completa na tela.
 
 export const TIPOS_CERTIDAO = {
-  federal: { nome: 'Federal', orgao: 'Receita Federal / PGFN', curto: 'Federal' },
+  federal: { nome: 'Federal', orgao: 'Receita Federal / PGFN', curto: 'Federal', raiz: true },
   estadual: { nome: 'Estadual', orgao: 'SEFAZ', curto: 'Estadual' },
   municipal: { nome: 'Municipal', orgao: 'Prefeitura', curto: 'Municipal' },
   fgts: { nome: 'FGTS (CRF)', orgao: 'Caixa', curto: 'FGTS' },
-  trabalhista: { nome: 'Trabalhista (CNDT)', orgao: 'TST', curto: 'Trabalhista' },
+  trabalhista: { nome: 'Trabalhista (CNDT)', orgao: 'TST', curto: 'Trabalhista', raiz: true },
   outra: { nome: 'Outra', orgao: '', curto: 'Outra' },
 };
 export const ORDEM_CERTIDOES = ['federal', 'estadual', 'municipal', 'fgts', 'trabalhista'];
@@ -75,9 +75,25 @@ export function statusCertidao(c, hoje = new Date().toISOString().slice(0, 10)) 
   if (dias <= 15) return { k: 'vence', cor: 'amber', txt: dias === 0 ? 'Vence hoje' : `Vence em ${dias} dia${dias === 1 ? '' : 's'}`, dias };
   return { k: 'ok', cor: 'green', txt: 'Válida', dias };
 }
-/** a certidão mais nova de cada tipo, por empresa */
-export function ultimasPorTipo(lista) {
+/**
+ * a certidão mais nova de cada tipo, por empresa.
+ * Com emps (todas as empresas conhecidas): a Federal e a Trabalhista valem para o CNPJ inteiro (matriz e filiais),
+ * então a filial sem a própria usa a do grupo, marcada com herdada: true.
+ */
+export function ultimasPorTipo(lista, emps = null) {
   const m = new Map();
-  for (const c of lista) { const k = c.empresa_id + '|' + c.tipo; const a = m.get(k); if (!a || String(c.validade || '') > String(a.validade || '')) m.set(k, c); }
+  const novo = (a, c) => !a || String(c.validade || '') > String(a.validade || '');
+  for (const c of lista) { const k = c.empresa_id + '|' + c.tipo; if (novo(m.get(k), c)) m.set(k, c); }
+  if (!emps) return m;
+  const raizDe = new Map(emps.map((e) => [e.id, String(e.cnpj || '').slice(0, 8)]));
+  const doGrupo = new Map();
+  for (const c of lista) { if (!TIPOS_CERTIDAO[c.tipo]?.raiz) continue; const r = raizDe.get(c.empresa_id); if (!r) continue; const k = r + '|' + c.tipo; if (novo(doGrupo.get(k), c)) doGrupo.set(k, c); }
+  for (const e of emps) for (const t of Object.keys(TIPOS_CERTIDAO).filter((x) => TIPOS_CERTIDAO[x].raiz)) {
+    const g = doGrupo.get(String(e.cnpj || '').slice(0, 8) + '|' + t); if (!g) continue;
+    const k = e.id + '|' + t; const own = m.get(k);
+    if (!own || String(g.validade || '') > String(own.validade || '')) m.set(k, g.empresa_id === e.id ? g : { ...g, herdada: true });
+  }
   return m;
 }
+/** ids de todas as empresas do mesmo CNPJ (matriz e filiais), para buscar as certidões do grupo */
+export const idsDoGrupo = (emps, todas) => { const rs = new Set(emps.map((e) => String(e.cnpj || '').slice(0, 8))); return [...new Set([...emps.map((e) => e.id), ...todas.filter((e) => rs.has(String(e.cnpj || '').slice(0, 8))).map((e) => e.id)])]; };

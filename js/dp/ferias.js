@@ -39,11 +39,17 @@ export function periodosFerias(f, ref = hojeIso()) {
     p.diasLimite = d;
     p.status = p.concFim < ref ? 'vencida' : d < 0 ? 'vencida' : d <= 30 ? 'vence30' : d <= 60 ? 'vence60' : 'aberta';
   }
+  // histórico não informado: período antigo sem nenhum gozo registrado antes do primeiro lançamento no apura.
+  // não é "vencida" (o DP pode ter pago fora do apura.); vira vencida só quando o histórico é marcado como completo
+  if (!f.dados?.feriasHistoricoCompleto) {
+    const primeiro = gozos[0]?.ini || null;
+    for (const p of per) if (p.status === 'vencida' && !p.gozos.length && (!primeiro || p.concFim < primeiro)) p.status = 'semhist';
+  }
   return per;
 }
 export const STATUS_FERIAS = {
   vencida: ['Vencida · pagar em dobro', 'red', 1], vence30: ['Iniciar em até 30 dias', 'red', 2], vence60: ['Iniciar em até 60 dias', 'amber', 3],
-  aberta: ['No prazo', 'blue', 4], aquisicao: ['Em aquisição', 'gray', 5], gozadas: ['Gozadas', 'green', 6],
+  aberta: ['No prazo', 'blue', 4], semhist: ['Histórico não informado', 'gray', 4.5], aquisicao: ['Em aquisição', 'gray', 5], gozadas: ['Gozadas', 'green', 6],
 };
 // a situação mais urgente do funcionário
 export function situacaoFerias(f, ref) {

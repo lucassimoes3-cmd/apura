@@ -8,7 +8,7 @@ const modDe = (a) => (ehFronteira(a) ? 'fronteira' : a.dados?.modulo || a.modulo
 function ultimoDe(aps, m) { const l = aps.filter((a) => modDe(a) === m && !a.resultado?.semMovimento); return l.find((a) => a.status === 'concluida') || l[0] || null; }
 
 /** Confere se os números dos módulos batem entre si na competência. */
-export function cruzar(aps) {
+export function cruzar(aps, { filial = false } = {}) {
   const sped = ultimoDe(aps, 'sped')?.resultado?.sped, contrib = ultimoDe(aps, 'contrib')?.resultado?.contrib, nfse = ultimoDe(aps, 'nfse')?.resultado;
   const fr = aps.filter((a) => ehFronteira(a) && a.status === 'concluida');
   const out = [];
@@ -23,12 +23,15 @@ export function cruzar(aps) {
   else if (fr.length) out.push({ id: 'garantido', titulo: 'Crédito do garantido: Fronteira × E111', falta: 'sped', mods: ['fronteira', 'sped'] });
   // 4) serviços: NFS-e prestadas × receita de serviços
   if (nfse && contrib && (nfse.valorPrestadas || 0) > 0) out.push({ id: 'servicos', titulo: 'Serviços: NFS-e × SPED Contribuições', a: ['NFS-e prestadas', Math.round((nfse.valorPrestadas || 0) * 100)], b: ['Receita de serviços (bloco A)', contrib.servicos || 0], ok: dif(Math.round((nfse.valorPrestadas || 0) * 100), contrib.servicos || 0), mods: ['nfse', 'contrib'] });
-  return out;
+  // filial: o EFD-Contribuições é da matriz (vale para o CNPJ inteiro); aqui não se cruza com ele
+  return filial ? out.filter((x) => !(x.mods || []).includes('contrib') && !['receita', 'icms', 'servicos'].includes(x.id)) : out;
 }
 
 export async function cardCruzamentos({ S, emp, comp, abrir }) {
   const aps = await S.store.apuracoes(emp.id, comp + '-01').catch(() => []);
-  const l = cruzar(aps);
+  const filial = emp.perfil_fiscal?.estab ? emp.perfil_fiscal.estab === 'filial' : String(emp.cnpj || '').slice(8, 12) !== '0001';
+  const l = cruzar(aps, { filial });
+  if (!l.length) return h('div', { class: 'hide' });
   const NM = { sped: 'SPED Fiscal', contrib: 'SPED Contribuições', fronteira: 'Fronteira', nfse: 'NFS-e' };
   const feitos = l.filter((x) => !x.falta); const ok = feitos.filter((x) => x.ok).length;
   return h('div', { class: 'card cruz' },

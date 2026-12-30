@@ -104,7 +104,8 @@ export function situacaoVigencia(c, hoje = new Date().toISOString().slice(0, 10)
   if (!c?.vigencia_fim) return { status: 'sem', texto: 'Vigência não informada' };
   const dias = Math.round((new Date(c.vigencia_fim) - new Date(hoje)) / 864e5);
   if (dias < 0) return { status: 'vencida', dias, texto: `Vencida há ${-dias} dia(s)` };
-  if (dias <= 60) return { status: 'vence', dias, texto: `Vence em ${dias} dia(s)` };
+  // avisos em três faixas: 90, 60 e 30 dias antes do fim da vigência
+  if (dias <= 90) { const faixa = dias <= 30 ? 30 : dias <= 60 ? 60 : 90; return { status: 'vence', dias, faixa, texto: `Vence em ${dias} dia(s)${faixa === 30 ? ' · prepare o reajuste: a nova pode sair a qualquer momento' : faixa === 60 ? ' · acompanhe a negociação do sindicato' : ''}` }; }
   return { status: 'ok', dias, texto: 'Vigente' };
 }
 

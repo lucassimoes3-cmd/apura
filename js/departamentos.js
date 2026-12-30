@@ -3,10 +3,11 @@
 import { h } from './ui.js';
 
 export const DEPTOS = {
+  // ordem por importância: Fiscal, Pessoal, Monitoramento, Controladoria, Financeiro; a Área do Cliente fica por último, em destaque
   fiscal: { nome: 'Fiscal', curto: 'Fiscal', sub: 'Fronteira, SPED, NFS-e e Auditoria' },
+  dp: { nome: 'Departamento Pessoal', curto: 'Dep. Pessoal', sub: 'Ponto, funcionários e integração com a folha' },
   monit: { nome: 'Monitoramento', curto: 'Monitoramento', sub: 'Notas capturadas, entradas e certidões' },
   compras: { nome: 'Controladoria', curto: 'Controladoria', sub: 'Compras, custos e resultado' },
-  dp: { nome: 'Departamento Pessoal', curto: 'Dep. Pessoal', sub: 'Ponto, funcionários e integração com a folha' },
   financeiro: { nome: 'Financeiro', curto: 'Financeiro', sub: 'Contas a pagar e receber, fluxo de caixa e bancos' },
   cliente: { nome: 'Área do Cliente', curto: 'Área do Cliente', sub: 'Guias, comunicados e acesso dos clientes' },
 };
@@ -75,7 +76,8 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
     const badge = h('span', { class: 'dbadge', 'aria-hidden': 'true' });
     badges[k] = badge;
     const b = h('button', { class: 'deptab', id: 'dep-' + k, type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-controls': 'dpainel', onclick: () => alterna(k) },
-      h('span', { class: 'iw', html: ILU[k] }), h('span', { class: 'dnome' }, k === 'dp' ? 'Pessoal' : DEPTOS[k].nome), badge, h('kbd', null, String(i + 1)));
+      h('span', { class: 'iw', html: ILU[k] }), k === 'cliente' ? h('span', { class: 'dnome' }, h('b', null, 'Área do Cliente'), h('small', null, 'o app do seu cliente')) : h('span', { class: 'dnome' }, k === 'dp' ? 'Pessoal' : DEPTOS[k].nome), badge, h('kbd', null, String(i + 1)));
+    if (k === 'cliente') b.classList.add('cli-dest');
     b.style.setProperty('--i', i);
     return b;
   });
@@ -100,6 +102,8 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
         r.grupos?.length ? h('ul', { class: 'dp-lista' }, ...r.grupos.slice(0, 6).map((g) => h('li', null, h('span', { class: 'dp-qt' }, String(g.n)), h('span', null, g.nome))),
           r.grupos.length > 6 ? h('li', { class: 'mais' }, `e mais ${r.grupos.length - 6} tipo(s)`) : null) : null,
         h('button', { class: 'dp-ver', onclick: () => sair(k, k === 'cliente' ? 'cli_inicio' : 'pendencias') }, k === 'cliente' ? 'Ver novidades →' : 'Ver pendências →'));
+    } else if (r.acao) {
+      dir = h('div', { class: 'dp-caixa passo' }, h('div', null, h('b', null, r.texto), h('small', null, r.sub || '')), h('button', { class: 'btn primary', id: 'dp-passo', onclick: r.acao[1] }, r.acao[0]));
     } else dir = h('div', { class: 'dp-caixa ok' }, h('span', { class: 'dp-ok' }, '✓'), h('div', null, h('b', null, r.texto || 'Em dia'), h('small', null, k === 'financeiro' ? 'Contas, fluxo de caixa e bancos' : 'Nenhuma pendência urgente agora.')));
     painel.replaceChildren(h('div', { class: 'dp-in' }, esq, h('div', { class: 'dp-div' }), dir));
   }
@@ -119,6 +123,8 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
       resumo(k).then((r) => {
         dados[k] = r; const n = Number(r?.n || 0);
         badges[k].textContent = n ? (n > 99 ? '99+' : String(n)) : ''; badges[k].classList.toggle('tem', !!n); badges[k].title = n ? `${n} pendência(s) urgente(s)` : '';
+        if (k === 'cliente') { const dn = abas.find((b) => b.id === 'dep-cliente')?.querySelector('.dnome'); dn?.querySelector('.cli-chips')?.remove();
+          const gs = (r?.grupos || []).filter((g) => g.n); if (dn && gs.length) dn.append(h('span', { class: 'cli-chips' }, ...gs.map((g) => h('span', null, `${g.n} ${g.nome.toLowerCase()}`)))); }
         if (aberto === k) desenhaPainel(k);
       }).catch(() => { dados[k] = { texto: '', n: 0 }; if (aberto === k) desenhaPainel(k); });
     }
@@ -143,9 +149,9 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   const home = h('div', { id: 'home', class: (abertura ? 'intro' : animar ? 'direto' : '') + ' novo' },
     h('div', { class: 'htop' }, h('div', { class: 'hbrand' }, logo), menuConta),
     h('div', { class: 'hcorpo' },
-      titulo,
-      h('p', { class: 'hsub' }, dataLonga() + (compTexto ? ` · competência ${compTexto}` : '')),
-      h('div', { class: 'dtabs', role: 'tablist', 'aria-label': 'Departamentos' }, ...abas, ...breve),
+      // Área do Cliente em destaque na altura da saudação; os departamentos ficam sozinhos na linha de baixo
+      h('div', { class: 'hcab' }, h('div', { class: 'hsaud' }, titulo, h('p', { class: 'hsub' }, dataLonga() + (compTexto ? ` · competência ${compTexto}` : ''))), ...abas.filter((b) => b.id === 'dep-cliente')),
+      h('div', { class: 'dtabs', role: 'tablist', 'aria-label': 'Departamentos' }, ...abas.filter((b) => b.id !== 'dep-cliente'), ...breve),
       painel, dica));
   root.replaceChildren(home);
   if (!abertura) { pedirResumos(); return; }

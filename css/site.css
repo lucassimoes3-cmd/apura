@@ -40,8 +40,8 @@ h1, h2, h3 { font-family: 'Inter Display', 'Inter', system-ui, sans-serif; lette
 /* topo */
 .topo { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.82); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid transparent; transition: border-color .2s, box-shadow .2s; }
 .topo.rolou { border-bottom-color: var(--linha2); box-shadow: 0 6px 24px -18px rgba(16,24,40,.35); }
-.topo-in { display: flex; align-items: center; gap: 28px; height: 70px; }
-.marca img { height: 27px; width: auto; }
+.topo-in { display: flex; align-items: center; gap: 28px; height: 60px; padding: 0 24px; } /* logo no mesmo lugar do sistema: 24 px da borda, 18 px do topo */
+.marca img { height: 24px; width: auto; display: block; }
 .menu { display: flex; gap: 4px; margin-left: 8px; }
 .menu a { font-size: 14.5px; font-weight: 500; color: var(--tinta2); padding: 8px 12px; border-radius: 10px; transition: color .15s, background .15s; }
 .menu a:hover { color: var(--tinta); background: var(--suave); }
@@ -260,7 +260,7 @@ h1, h2, h3 { font-family: 'Inter Display', 'Inter', system-ui, sans-serif; lette
 /* ---------------- celular */
 @media (max-width: 640px) {
   .lim { padding: 0 20px; }
-  .topo-in { height: 62px; gap: 10px; }
+  .topo-in { height: 60px; gap: 10px; }
   .menu-aberto .menu { top: 62px; }
   .marca img { height: 24px; }
   .bt-demo { display: none; }
@@ -423,3 +423,60 @@ legend { font-size: 13px; font-weight: 600; color: var(--tinta2); margin-bottom:
 .et-mini { display: none; }
 .et-mini .pc { position: relative; width: 100%; transform: none; border-radius: 12px; }
 .et-mini .cel { position: relative; width: 52%; max-width: 230px; }
+
+/* celular: logo no mesmo ponto do app (16 px da borda, 16 px do topo) */
+@media (max-width: 760px) { .topo-in { height: 56px; padding: 0 16px; } }
+
+/* ================= 1.30 · movimento e 3D (moderado; quem pede menos movimento vê tudo parado) ================= */
+/* abertura: cena 3D que entra, se endireita ao rolar e segue o mouse (no celular, balança devagar) */
+#cena.mov3d { --mx: 0; --my: 0; --k: 0; --amp: 1; }
+#cena.mov3d .camada { transition: none; transform: translate3d(calc(var(--mx) * var(--p) * 1.3px * var(--amp)), calc(var(--my) * var(--p) * 1.3px * var(--amp)), 0); animation: entra3d 1.1s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(.15s + var(--i, 0) * .12s); }
+#cena.mov3d .c-pc { transform-origin: 45% 55%; transform: translate3d(calc(var(--mx) * var(--p) * 1.3px * var(--amp)), calc(var(--my) * var(--p) * 1.3px * var(--amp)), 0)
+  rotateY(calc((1 - var(--k)) * -9deg + var(--mx) * 8deg * var(--amp))) rotateX(calc((1 - var(--k)) * 5deg - var(--my) * 6deg * var(--amp))) scale(calc(1 - var(--k) * .03)); }
+#cena.mov3d .c-cel { transform: translate3d(calc(var(--mx) * var(--p) * 1.3px * var(--amp)), calc(var(--my) * var(--p) * 1.3px * var(--amp) - var(--k) * 18px), 0) rotateY(calc(var(--mx) * -10deg * var(--amp))) rotateZ(calc(var(--mx) * 2deg)); }
+@keyframes entra3d { from { opacity: 0; translate: 0 46px; rotate: x 16deg; } }
+#cena.mov3d .cel-abertura { animation: boia 7s ease-in-out 1.4s infinite; }
+@keyframes boia { 50% { translate: 0 -9px; } }
+.abertura-vis::before { content: ''; position: absolute; inset: 4% 2% -6% 6%; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, rgba(46,125,215,.20), rgba(46,125,215,.06) 60%, transparent); filter: blur(28px); animation: halo 11s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes halo { from { transform: translate(-3%, 2%) scale(.96); } to { transform: translate(4%, -3%) scale(1.06); } }
+/* brilho que passa devagar nas telas (vidro) */
+#cena.mov3d .pc-telas::after, .cel .iph-tela::after { content: ''; position: absolute; inset: 0; z-index: 6; pointer-events: none; background: linear-gradient(115deg, transparent 38%, rgba(255,255,255,.22) 48%, transparent 58%); background-size: 260% 100%; background-position: 130% 0; animation: vidro 9s ease-in-out 2s infinite; }
+@keyframes vidro { 0%, 70% { background-position: 130% 0; } 100% { background-position: -30% 0; } }
+
+/* app do cliente: no PC o celular chega virado e fica de frente; em todo aparelho ele boia devagar */
+.emp-vis .cel-marca { animation: boia 7s ease-in-out infinite; }
+#app .cel-marca.mov3d { transform: rotateY(calc(var(--gy, 0deg) + var(--ry, 0deg))) rotateX(calc(3deg + var(--rx, 0deg))); transition: transform .35s cubic-bezier(.2,.7,.2,1); }
+.emp-vis { position: relative; }
+.emp-vis::before { content: ''; position: absolute; left: 50%; top: 50%; width: 78%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(closest-side, rgba(46,125,215,.16), transparent); filter: blur(22px); z-index: 0; pointer-events: none; }
+.emp-vis > * { position: relative; z-index: 1; }
+
+/* departamentos: a imagem inclina e brilha onde o mouse passa (PC) */
+#p-vis.tilt3d { perspective: 1400px; position: relative; }
+#p-vis.tilt3d > * { transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .3s ease-out; transform-style: preserve-3d; }
+#p-vis.tilt3d::after { content: ''; position: absolute; inset: 0; border-radius: 14px; pointer-events: none; background: radial-gradient(420px circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,.28), transparent 60%); opacity: var(--go, 0); transition: opacity .3s; z-index: 3; }
+.card { position: relative; }
+.card::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(260px circle at var(--gx, 50%) var(--gy, 50%), rgba(46,125,215,.10), transparent 65%); opacity: 0; transition: opacity .3s; }
+.card:hover::after { opacity: 1; }
+
+/* etapas: a linha entre os números se desenha ao rolar */
+.etapas.com-linha { position: relative; }
+.etapas.com-linha::before, .etapas.com-linha::after { content: ''; position: absolute; left: var(--lx, 25px); top: var(--lt, 0); width: 2px; border-radius: 2px; pointer-events: none; }
+.etapas.com-linha::before { height: var(--lh, 0); background: rgba(255,255,255,.09); }
+.etapas.com-linha::after { height: calc(var(--lh, 0px) * var(--prog, 0)); background: linear-gradient(180deg, #2E7DD7, #7DB8FF); box-shadow: 0 0 14px rgba(46,125,215,.55); }
+.etapas li.feito .et-n { background: #1D3A66; color: #CFE2FF; }
+.etapas li.on .et-n { background: var(--azul); color: #fff; }
+
+/* revela: sobe com uma leve inclinação, em sequência nos cards e nas dúvidas */
+.revela:not(.visto) { opacity: 0; transform: perspective(900px) translateY(26px) rotateX(7deg); }
+.revela { transition: opacity .75s ease, transform .8s cubic-bezier(.2,.7,.2,1); transition-delay: calc(var(--d, 0) * 90ms); }
+.card.revela.visto { transition: opacity .75s ease, transform .2s ease-out, box-shadow .2s; transition-delay: calc(var(--d, 0) * 90ms), 0s, 0s; }
+
+/* celular e tablet: mesmo 3D, mais contido, sem nada sair da tela */
+@media (max-width: 1080px) { #cena.mov3d { --amp: .55; } }
+@media (max-width: 640px) { #cena.mov3d { --amp: .4; } .abertura-vis::before { inset: 8% 0 0 0; filter: blur(20px); } }
+@media (prefers-reduced-motion: reduce) {
+  #cena .camada, #app .cel-marca, #p-vis > * { transform: none !important; translate: none !important; rotate: none !important; }
+  .abertura-vis::before, .pc-telas::after, .iph-tela::after { animation: none !important; }
+  .etapas li .et-n { background: var(--azul); color: #fff; }
+  .revela:not(.visto) { opacity: 1; transform: none; }
+}

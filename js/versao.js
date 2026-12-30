@@ -1,6 +1,25 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.29.1';
+export const VERSAO = '1.29.2';
 export const NOVIDADES = [
+  { versao: '1.29.2', data: '2026-12-29', itens: [
+    'Certidões Federal e Trabalhista valem para o CNPJ inteiro: enviada na matriz, vale para as filiais (e conta uma vez só no Radar)',
+    'Monitoramento: Controle de entradas, Radar, Certidões e Captura com as empresas agrupadas (matriz e filiais abrem ao clicar), como na lista de Empresas',
+    'Fiscal: o Resumo da empresa mostra as notas do mês (capturadas, aguardando integração e entradas); a filial não pede mais o SPED Contribuições, que é da matriz',
+    'Atalho “Agenda” da tela inicial corrigido; Fornecedores com a escolha do escritório; busca da empresa ao conferir certidão; ajustes no celular',
+    'PIS e COFINS: conciliação por estabelecimento antes de gerar o SPED Contribuições consertado — lojas com CNPJ diferente na planilha, indústrias somadas na matriz e, em cada diferença, a escolha entre a planilha (ajuste com a loja e o motivo) e as notas',
+    'Relatórios: cabeçalho com a logo do escritório, o nome e o CNPJ à esquerda; ao emitir, escolha se a logo do apura. sai discreta à direita (a logo do escritório sai sem fundo nem contorno); o “by apura.” sai sempre no fim. CNPJ do escritório no cadastro do escritório (rode o schema_v30.sql)',
+    'Site: abertura em 3D que acompanha o mouse e se endireita ao rolar, celular do app que vira de frente, imagens dos departamentos com inclinação e brilho, linha das etapas que se desenha e entradas suaves (no celular mais contido; quem desliga animação vê tudo parado)',
+    'Tela inicial: Área do Cliente em destaque ao lado da saudação, com os pedidos e mensagens dos clientes; sem escritório, o painel pede “Criar escritório” (em vez de aparecer como tudo em dia)',
+    'DP · Regras de DP: regras por empresa, loja, cargo, setor ou funcionário, com vigência, base (convenção, acordo, política), histórico e simulação antes de ativar; copiar de outra empresa',
+    'DP · Ponto: pendências em três filas (muda o pagamento, risco trabalhista, informativo), motivo obrigatório, faltas em dias e DSR, monitoramento e intermitentes pela função e setor, domingos que passam de um mês para o outro, fechamento validado congelado (reabrir só com motivo e versão guardada)',
+    'DP · Integração com a folha: um código para cada funcionário, quem fica fora precisa de motivo, totais do arquivo conferidos com a auditoria antes de gerar, horas em hh:mm e tipo de cálculo',
+    'DP · Ponto: dicionário de ocorrências da empresa (responde uma vez, vale para todos), um alerta por período, turno que passa da meia-noite, dias depois da demissão fora da análise, reimportação mostrando o que mudou em cada cartão e mantendo as decisões',
+    'DP · Ponto: calendário de feriados (nacional, estadual e da cidade) — “Fer” fora do calendário pede confirmação (empresa toda, só a loja ou não é feriado) e feriado sem “Fer” paga e avisa; cada indenização mostra a regra que a gerou',
+    'DP · Ponto: aba “Por funcionário”, um de cada vez pelo teclado (← → pessoa, ↑ ↓ dia, Enter trata)',
+    'DP · Integração com a folha: prévia por rubrica comparada com o mês anterior (variação de 30% ou mais em destaque) e “Relatório de conferência” separado do arquivo',
+    'DP · Férias: período antigo sem férias lançadas aparece como “Histórico não informado” (não como vencido) até o histórico ser marcado como completo; admissão exige CPF, cargo e data; CPF mascarado nas listas',
+    'DP · Convenção: aviso de vencimento em 90, 60 e 30 dias; Resumo do DP com o checklist do mês (ponto, fechamento, arquivo da folha, férias, rescisões e convenção)',
+  ] },
   { versao: '1.29.1', data: '2026-12-29', itens: [
     'Monitoramento: Controle de entradas direto no menu (busca a empresa, com as favoritas e as últimas usadas em cima) e no quadro da tela inicial',
     'Site: imagens do app do cliente refeitas, celular encaixado na abertura, simulador com “Nota sem crédito destacado” e ajustes no celular e no tablet',

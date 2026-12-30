@@ -12,6 +12,8 @@ import { sugerirSexo } from '../dp/nomes.js';
 
 const dig = (s) => String(s || '').replace(/\D/g, '');
 const fmtCPF = (c) => { const d = dig(c); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : c || '—'; };
+// LGPD: nas listas o CPF aparece mascarado; inteiro só na ficha do funcionário
+const cpfMasc = (c) => { const d = dig(c); return d.length === 11 ? `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**` : ''; };
 const cpfOk = (c) => { const d = dig(c); if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false; const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === Number(d[9]) && dv(10) === Number(d[10]); };
 const pill = (st) => { const [t, c] = STATUS_FERIAS[st] || ['—', 'gray']; return h('span', { class: 'pill ' + c }, t); };
 const SIT = { ativo: ['Ativo', 'green'], afastado: ['Afastado', 'amber'], demitido: ['Demitido', 'gray'] };
@@ -95,7 +97,7 @@ export async function viewFuncionarios({ S, cabecalho }) {
       h('tbody', null, ...l.map((f) => { const s = sit.get(f.id); const p = s.periodo; const sug = F.sug?.[f.id];
         return h('tr', { class: 'clic' + (sel.has(f.id) ? ' selr' : ''), onclick: () => ficha(f) },
           h('td', { onclick: (e) => e.stopPropagation() }, h('input', { type: 'checkbox', checked: sel.has(f.id), onchange: (e) => { if (e.target.checked) sel.add(f.id); else sel.delete(f.id); e.target.closest('tr').classList.toggle('selr', e.target.checked); conta(); } })),
-          h('td', null, h('b', null, f.nome), h('div', { class: 'small muted' }, [f.cargo, fmtCPF(f.cpf), sug ? `sugestão: ${sug === 'F' ? 'mulher' : 'homem'}` : ''].filter(Boolean).join(' · '))),
+          h('td', null, h('b', null, f.nome), h('div', { class: 'small muted' }, [f.cargo, cpfMasc(f.cpf), sug ? `sugestão: ${sug === 'F' ? 'mulher' : 'homem'}` : ''].filter(Boolean).join(' · '))),
           h('td', { class: 'num' }, f.admissao ? dataBr(f.admissao) : h('span', { class: 'pill amber' }, 'Informar')), h('td', { class: 'r num' }, f.salarioRestrito ? h('span', { class: 'small muted', title: 'O responsável pelo DP restringiu os salários' }, 'restrito') : f.salario ? fmtMoeda(f.salario) : '—', F.abaixo?.get(f.id) ? h('div', null, h('span', { class: 'pill red', title: `Piso ${F.abaixo.get(f.id).cargo ? 'de ' + F.abaixo.get(f.id).cargo : 'da categoria'}: ${fmtMoeda(F.abaixo.get(f.id).valor)}` }, `abaixo do piso (${fmtMoeda(F.abaixo.get(f.id).valor)})`)) : null), h('td', null, dom(f)),
           h('td', null, f.admissao ? pill(s.status) : '—'), h('td', { class: 'num' }, p?.limiteInicio ? dataBr(p.limiteInicio) : p?.status === 'aquisicao' ? `aquisição ${p.avos}/12` : '—'),
           h('td', null, h('span', { class: 'pill ' + SIT[f.situacao || 'ativo'][1] }, SIT[f.situacao || 'ativo'][0])), h('td', { class: 'r' }, h('span', { class: 'small', style: { color: 'var(--b-d)' } }, 'Abrir ›'))); })))));
@@ -132,6 +134,7 @@ export async function viewFuncionarios({ S, cabecalho }) {
         h('div', { class: 'nfb' }, h('h4', null, 'Identificação'), lin('CPF', fmtCPF(f.cpf)), lin('Nº folha', f.folha), lin('Cargo', f.cargo), lin('Departamento', f.depto), lin('Admissão', f.admissao ? dataBr(f.admissao) : ''), lin('Salário', f.salarioRestrito ? 'Restrito pelo responsável do DP' : f.salario ? fmtMoeda(f.salario) : ''), lin('Jornada', f.jornada),
           lin('Regra dos domingos (ponto)', f.funcionaria === true ? 'Recebe (funcionária)' : f.funcionaria === false ? 'Não recebe' : 'A marcar'), lin('Situação', SIT[f.situacao || 'ativo'][0] + (f.demissao ? ' em ' + dataBr(f.demissao) : ''))),
         h('div', { class: 'nfb' }, h('h4', null, 'Férias'), !f.admissao ? h('div', { class: 'small muted' }, 'Informe a admissão para calcular as férias.') : h('div', null,
+          per.some((p) => p.status === 'semhist') ? h('div', { class: 'msg info slim', id: 'fu-semhist' }, h('b', null, 'Histórico de férias não informado. '), 'Os períodos antigos sem férias lançadas não contam como vencidos (podem ter sido gozados antes do apura.). Lance as férias já gozadas ou ', h('a', { id: 'fu-histok', onclick: () => histCompleto(f, fechar) }, 'marque o histórico como completo'), '.') : null,
           ...per.slice().reverse().map((p) => h('div', { class: 'ptdec' }, h('div', null, h('b', null, `${dataBr(p.aqIni)} a ${dataBr(p.aqFim)}`), h('small', { class: 'muted' }, p.status === 'aquisicao' ? `Em aquisição · ${p.avos}/12` : `Saldo ${p.saldo} de ${p.direito} dias · concessivo até ${dataBr(p.concFim)}${p.limiteInicio ? ' · iniciar até ' + dataBr(p.limiteInicio) : ''}`),
             ...p.gozos.map((g) => h('small', null, `Gozou ${g.dias} dia(s) a partir de ${dataBr(g.ini)}${g.abono ? ` + ${g.abono} vendido(s)` : ''} `, h('a', { onclick: () => removerFerias(f, g, fechar) }, 'remover')))), pill(p.status)))))),
       f.rescisao?.resultado ? h('div', { class: 'nfb' }, h('h4', null, 'Rescisão'), lin('Tipo', f.rescisao.resultado.tipoNome), lin('Líquido a pagar', f.rescisao.protegida ? 'Restrito pelo responsável do DP' : fmtMoeda(f.rescisao.resultado.totais?.liquido)), lin('Pagar até', dataBr(f.rescisao.resultado.prazos[0].data)), lin('Calculada por', `${f.rescisao.quem || ''} · ${f.rescisao.em ? new Date(f.rescisao.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}`)) : null],
@@ -139,6 +142,10 @@ export async function viewFuncionarios({ S, cabecalho }) {
       ...(f.situacao !== 'demitido' ? [['Registrar férias', () => { fechar(); registrarFerias(f); }], ['Informar demissão', () => { fechar(); demitir(f); }, 'primary']] : [['Ver rescisão', () => { fechar(); verRescisao(f); }, 'primary']])], true);
   }
 
+  async function histCompleto(f, fechar) {
+    if (!(await confirmar({ titulo: 'Histórico de férias completo?', texto: `Confirma que todas as férias já gozadas por ${f.nome} estão lançadas? A partir daqui, período sem férias conta como vencido (pagamento em dobro).`, ok: 'Confirmar' }))) return;
+    try { await store.salvarFuncionario({ ...f, dados: { ...(f.dados || {}), feriasHistoricoCompleto: true } }); await store.registrar?.(emp.id, 'dp', 'Histórico de férias marcado como completo', { texto: f.nome }).catch(() => {}); fechar(); await carregar(); desenha(); toast('Histórico marcado como completo.'); } catch (e) { toast(e.message); }
+  }
   // ------------------------------------------------------------------ cadastro
   function campo(rot, el, dica) { return h('div', { class: 'field' }, h('label', { class: 'lbl' }, rot), el, dica ? h('small', { class: 'muted' }, dica) : null); }
   function editar(f) {
@@ -153,6 +160,9 @@ export async function viewFuncionarios({ S, cabecalho }) {
       campo('Regra dos domingos (ponto)', fem), ...(v.situacao !== 'demitido' ? [campo('Situação', sit)] : []))],
     [['Salvar', async () => {
       if (!nome.value.trim()) { toast('Informe o nome.'); return; }
+      // admissão: campos que a folha e o eSocial exigem
+      if (!f) { const falta = [!dig(cpf.value) && 'CPF', !cargo.value.trim() && 'cargo', !adm.value && 'admissão'].filter(Boolean);
+        if (falta.length) { toast(`Para admitir, informe: ${falta.join(', ')}.`); return; } }
       if (cpf.value.trim() && !cpfOk(cpf.value)) { toast('CPF inválido. Confira os números.'); return; }
       const novo = { ...(f || {}), empresa_id: emp.id, nome: nome.value.trim().toUpperCase(), cpf: dig(cpf.value), folha: folha.value.trim(), cargo: cargo.value.trim().toUpperCase(), depto: depto.value.trim().toUpperCase(),
         admissao: adm.value || null, salario: numPlanilha(sal.value), jornada: jor.value.trim(), funcionaria: fem.value === '' ? null : fem.value === 'true', situacao: v.situacao === 'demitido' ? 'demitido' : sit.value };

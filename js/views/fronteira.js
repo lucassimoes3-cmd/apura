@@ -1306,14 +1306,78 @@ export function abrirModal(titulo, corpo, botoes = [], largo = false) {
   document.addEventListener('keydown', esc); document.body.appendChild(ov);
   return fechar;
 }
-export function imprimir(doc, titulo) {
+// ---------------------------------------------------------------------- impressão dos relatórios
+// Todo relatório pergunta se sai com a logo do apura. (a última escolha fica guardada). Com "Não", sai a logo do
+// escritório (ou o nome, se não houver logo). O "by apura." no fim do relatório sai sempre.
+let marcaEscritorio = async () => null; // main.js informa { nome, logo } do escritório da tela atual
+export function definirMarcaEscritorio(fn) { marcaEscritorio = fn; }
+const LOGOS_APURA = 'img[src$="/assets/logo.svg"], .pk-logo, .rplogo';
+const cacheLogo = new Map();
+// corta a sobra branca/transparente em volta da logo (é ela que vira o "contorno branco" no papel)
+function logoAparada(src) {
+  if (!src) return Promise.resolve('');
+  if (cacheLogo.has(src)) return cacheLogo.get(src);
+  const pr = new Promise((ok) => {
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const W = im.naturalWidth, H = im.naturalHeight; if (!W || !H) return ok(src);
+        const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0);
+        const d = cx.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = -1, y1 = -1;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i + 3] > 24 && (d[i] < 236 || d[i + 1] < 236 || d[i + 2] < 236)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+        if (x1 < 0) return ok(src);
+        const m = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02); x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+        if (x0 === 0 && y0 === 0 && x1 === W - 1 && y1 === H - 1) return ok(src);
+        const c2 = document.createElement('canvas'); c2.width = x1 - x0 + 1; c2.height = y1 - y0 + 1; c2.getContext('2d').drawImage(cv, x0, y0, c2.width, c2.height, 0, 0, c2.width, c2.height);
+        ok(c2.toDataURL('image/png'));
+      } catch { ok(src); }
+    };
+    im.onerror = () => ok(''); im.src = src;
+  });
+  cacheLogo.set(src, pr); return pr;
+}
+// cabeçalho: à esquerda a logo do escritório com o nome e o CNPJ ao lado; à direita, discreta, a logo do apura. (se escolhida)
+async function cabecalhoRelatorio(comApura) {
+  const m = await marcaEscritorio().catch(() => null);
+  const logo = await logoAparada(m?.logo || '');
+  const cn = String(m?.cnpj || '').replace(/\D/g, '');
+  const esq = m?.nome || logo ? h('div', { class: 'rel-esc' }, logo ? h('img', { class: 'rel-logo esc', src: logo, alt: m?.nome || 'Logo do escritório' }) : null,
+    m?.nome ? h('div', { class: 'rel-esc-txt' }, h('b', null, m.nome), cn.length === 14 ? h('small', null, `CNPJ ${fmtCNPJ(cn)}`) : null) : null) : h('div');
+  if (!comApura && !m?.nome && !logo) return null;
+  return h('div', { class: 'rel-cab' }, esq, comApura ? h('img', { class: 'rel-logo apura', src: '/assets/logo.svg', alt: 'apura.' }) : null);
+}
+function lerEscolha() { try { return localStorage.getItem('apura.rel.logo') !== 'nao'; } catch { return true; } }
+function guardarEscolha(v) { try { localStorage.setItem('apura.rel.logo', v ? 'sim' : 'nao'); } catch { /* */ } }
+async function montarMarca(doc, comApura) {
+  doc.querySelectorAll('.rel-cab, .rel-by, p.by').forEach((x) => x.remove());
+  // sem a logo do apura.: as logos do apura. que o relatório já tinha (capa, rodapé das páginas) saem
+  if (!comApura) doc.querySelectorAll(LOGOS_APURA).forEach((el) => el.remove());
+  const cab = await cabecalhoRelatorio(comApura); if (cab) doc.prepend(cab);
+  doc.append(h('div', { class: 'rel-by' }, 'by ', h('b', null, 'apura'), h('i', null, '.')));
+}
+function mandarImprimir(doc, titulo) {
   document.querySelector('.printarea')?.remove();
   const tituloAntes = document.title; if (titulo) document.title = titulo;
   const area = h('div', { class: 'printarea' }, doc);
   document.body.appendChild(area); document.body.classList.add('imprimindo');
   const fim = () => { document.body.classList.remove('imprimindo'); area.remove(); document.title = tituloAntes; removeEventListener('afterprint', fim); };
   addEventListener('afterprint', fim);
-  setTimeout(() => window.print(), 50);
+  const imgs = [...area.querySelectorAll('img')].filter((i) => !i.complete);
+  Promise.race([Promise.all(imgs.map((i) => new Promise((r) => { i.onload = r; i.onerror = r; }))), new Promise((r) => setTimeout(r, 1500))]).then(() => setTimeout(() => window.print(), 50));
+}
+// opcoes.semMarca: documento que não é relatório do apura. (ex.: DANFE da nota)
+export function imprimir(doc, titulo, opcoes = {}) {
+  if (opcoes.semMarca) { mandarImprimir(doc, titulo); return; }
+  let sim = lerEscolha();
+  const op = (v, t, sub) => h('label', { class: 'rel-op' + (sim === v ? ' on' : ''), 'data-logo': v ? 'sim' : 'nao' },
+    h('input', { type: 'radio', name: 'rel-logo', checked: sim === v, onchange: () => { sim = v; caixa.querySelectorAll('.rel-op').forEach((x) => x.classList.toggle('on', x.dataset.logo === (sim ? 'sim' : 'nao'))); } }),
+    h('div', null, h('b', null, t), h('small', null, sub)));
+  const caixa = h('div', { class: 'rel-ops' },
+    op(true, 'Sim', 'A marca do escritório à esquerda e a logo do apura., discreta, à direita.'),
+    op(false, 'Não', 'Só a marca do escritório, à esquerda.'));
+  const fechar = abrirModal('Emitir relatório', [h('p', { class: 'small muted', style: { margin: '-4px 0 12px' } }, 'Emitir com a logo do apura.?'), caixa,
+    h('p', { class: 'small muted', style: { marginTop: '12px' } }, 'O “by apura.” discreto no fim do relatório sai sempre.')],
+  [['Emitir', async () => { guardarEscolha(sim); fechar(); await montarMarca(doc, sim); mandarImprimir(doc, titulo); }, 'primary']]);
 }
 
 // ---------------------------------------------------------------------- dados fictícios para a demonstração
