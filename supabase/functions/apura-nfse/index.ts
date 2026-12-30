@@ -52,6 +52,8 @@ function lerPfx(pfxB64, senha) {
 // crypto nos testes). Leiaute da DPS 1.00 (o mesmo que a Sefin Nacional autorizou para empresas de João Pessoa
 // emitindo pela API em dezembro de 2026).
 const NS_NFSE = 'http://www.sped.fazenda.gov.br/nfse';
+// leiaute atual da DPS (o Emissor Nacional emite em 1.02 desde dez/2026; a Sefin recusa 1.00 com E1235)
+const VERSAO_DPS = '1.02';
 const NS_DS = 'http://www.w3.org/2000/09/xmldsig#';
 const C14N = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315';
 const ALG = {
@@ -97,11 +99,11 @@ function montarInfDps(x) {
     + (t.cMun ? grupo('end', grupo('endNac', el('cMun', dig(t.cMun)) + el('CEP', dig(t.cep))) + el('xLgr', limpa(t.xLgr, 255)) + el('nro', limpa(t.nro || 'S/N', 60)) + el('xCpl', limpa(t.xCpl, 156)) + el('xBairro', limpa(t.xBairro, 60))) : '')
     + el('fone', dig(t.fone).slice(0, 20) || '') + el('email', limpa(t.email, 80));
   const serv = grupo('locPrest', el('cLocPrestacao', dig(s.cLocPrestacao)))
-    + grupo('cServ', el('cTribNac', dig(s.cTribNac)) + el('cTribMun', s.cTribMun) + el('xDescServ', limpa(s.xDescServ, 2000)) + el('cNBS', dig(s.cNBS)))
+    + grupo('cServ', el('cTribNac', dig(s.cTribNac)) + el('cTribMun', s.cTribMun) + el('cNBS', dig(s.cNBS)) + el('xDescServ', limpa(s.xDescServ, 2000)))
     + (s.xInfComp ? grupo('infoCompl', el('xInfComp', limpa(s.xInfComp, 2000))) : '');
   const desc = (Number(v.vDescIncond) > 0 || Number(v.vDescCond) > 0) ? grupo('vDescCondIncond', (Number(v.vDescIncond) > 0 ? el('vDescIncond', v2(v.vDescIncond)) : '') + (Number(v.vDescCond) > 0 ? el('vDescCond', v2(v.vDescCond)) : '')) : '';
   const pc = v.piscofins;
-  const piscofins = pc && pc.CST ? grupo('piscofins', el('CST', pc.CST) + (Number(pc.vBC) > 0 ? el('vBCPisCofins', v2(pc.vBC)) : '') + (Number(pc.pPis) > 0 ? el('pAliqPis', v2(pc.pPis)) : '') + (Number(pc.pCofins) > 0 ? el('pAliqCofins', v2(pc.pCofins)) : '')
+  const piscofins = pc && pc.CST && (String(pc.tpRet ?? '0') !== '0' || pc.CST !== '00') ? grupo('piscofins', el('CST', pc.CST) + (Number(pc.vBC) > 0 ? el('vBCPisCofins', v2(pc.vBC)) : '') + (Number(pc.pPis) > 0 ? el('pAliqPis', v2(pc.pPis)) : '') + (Number(pc.pCofins) > 0 ? el('pAliqCofins', v2(pc.pCofins)) : '')
     + (Number(pc.vPis) > 0 ? el('vPis', v2(pc.vPis)) : '') + (Number(pc.vCofins) > 0 ? el('vCofins', v2(pc.vCofins)) : '') + el('tpRetPisCofins', pc.tpRet ?? '0')) : '';
   const fed = piscofins + (Number(v.vRetCP) > 0 ? el('vRetCP', v2(v.vRetCP)) : '') + (Number(v.vRetIRRF) > 0 ? el('vRetIRRF', v2(v.vRetIRRF)) : '') + (Number(v.vRetCSLL) > 0 ? el('vRetCSLL', v2(v.vRetCSLL)) : '');
   const tt = v.totTrib || {};
@@ -110,8 +112,8 @@ function montarInfDps(x) {
   const trib = grupo('tribMun', el('tribISSQN', v.tribISSQN || '1') + el('tpRetISSQN', v.tpRetISSQN || '1') + (Number(v.pAliq) > 0 ? el('pAliq', v2(v.pAliq)) : ''))
     + grupo('tribFed', fed) + grupo('totTrib', totTrib);
   const corpo = el('tpAmb', x.tpAmb) + el('dhEmi', x.dhEmi) + el('verAplic', x.verAplic || 'apura_1.30') + el('serie', String(x.serie)) + el('nDPS', String(Number(x.nDPS)))
-    + el('dCompet', x.dCompet) + el('tpEmit', '1') + el('cLocEmi', dig(x.cLocEmi))
-    + grupo('prest', prest) + grupo('toma', toma) + grupo('serv', serv)
+    + el('dCompet', x.dCompet) + el('tpEmit', '1') + el('finNFSe', '0') + el('cLocEmi', dig(x.cLocEmi))
+    + grupo('prest', prest) + grupo('toma', toma) + (td ? el('indDest', '0') : '') + grupo('serv', serv)
     + grupo('valores', grupo('vServPrest', el('vServ', v2(v.vServ))) + desc + grupo('trib', trib));
   // forma canônica do elemento assinado: a declaração do namespace do pai entra nele (C14N inclusivo)
   return { id, canon: `<infDPS xmlns="${NS_NFSE}" Id="${id}">${corpo}</infDPS>`, xml: `<infDPS Id="${id}">${corpo}</infDPS>` };
@@ -128,7 +130,7 @@ async function assinar(id, canon, { hash, assinarTexto, certB64, alg = 'sha1' })
 async function dpsAssinada(x, opts) {
   const r = montarInfDps(x);
   const sig = await assinar(r.id, r.canon, opts);
-  return { id: r.id, xml: `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="${NS_NFSE}" versao="1.00">${r.xml}${sig}</DPS>` };
+  return { id: r.id, xml: `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="${NS_NFSE}" versao="${x.versao || VERSAO_DPS}">${r.xml}${sig}</DPS>` };
 }
 // pedido de cancelamento (evento 101101): 1 erro na emissão, 2 serviço não prestado, 9 outros
 async function cancelamentoAssinado({ tpAmb, chave, cnpj, cMotivo, xMotivo, nPed = 1, verAplic = 'apura_1.30', dhEvento }, opts) {
@@ -267,6 +269,8 @@ async function emitir(sb, empresa, itemId) {
   };
   let { r, j, txt, id } = await enviar('sha1');
   if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt, id } = await enviar('sha256'));
+  // leiaute: se a Sefin recusar a versão (E1235 · versao), tenta a versão anterior do esquema
+  if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /E1235/.test(txt) && /versao/i.test(txt)) { x.versao = '1.01'; ({ r, j, txt, id } = await enviar('sha1')); }
   const nz = j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64;
   if (!r.ok || !nz) {
     const erros = errosSefin(j);

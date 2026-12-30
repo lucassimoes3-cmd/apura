@@ -122,6 +122,8 @@ async function emitir(sb, empresa, itemId) {
   };
   let { r, j, txt, id } = await enviar('sha1');
   if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt, id } = await enviar('sha256'));
+  // leiaute: se a Sefin recusar a versão (E1235 · versao), tenta a versão anterior do esquema
+  if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /E1235/.test(txt) && /versao/i.test(txt)) { x.versao = '1.01'; ({ r, j, txt, id } = await enviar('sha1')); }
   const nz = j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64;
   if (!r.ok || !nz) {
     const erros = errosSefin(j);
