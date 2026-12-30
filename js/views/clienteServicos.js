@@ -183,7 +183,7 @@ export function listaNotas(ctx) {
           h('span', { class: 'ca-notav' }, h('b', null, L.valor), h('small', { class: 'ca-mut' }, L.data))),
         x.status !== 'concluido' || d.cancelada || d.acao ? h('div', { class: 'ca-notas-st' }, pill(sitTxt(x))) : (pdf || xml) ? h('div', { class: 'ca-bts' },
           pdf ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(pdf.a, pdf.n) }, icon('nfse', 14), ' PDF')
-            : xml && d.tipo === 'nfse' ? h('button', { type: 'button', class: 'ca-bt', id: 'ca-nota-pdf-' + x.id, onclick: () => pdfDoXml(api, xml.a, `NFS-e ${d.nf?.num || ''} ${L.quem || ''}`.trim()) }, icon('nfse', 14), ' PDF') : null,
+            : xml && d.tipo === 'nfse' && d.nf?.amb === 2 ? h('button', { type: 'button', class: 'ca-bt', id: 'ca-nota-pdf-' + x.id, onclick: () => pdfDoXml(api, xml.a, `NFS-e ${d.nf?.num || ''} ${L.quem || ''}`.trim()) }, icon('nfse', 14), ' PDF') : null,
           xml ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(xml.a, xml.n) }, icon('baixar', 14), ' XML') : null) : null);
     }) : [h('p', { class: 'ca-mut', style: { textAlign: 'center', padding: '18px 0' } }, 'Nenhuma nota com essa busca.')]));
   };
@@ -198,8 +198,9 @@ export function detalhePedido(ctx, x) {
     h('div', { class: 'ca-gl' }, h('b', null, x.titulo), pill(sitTxt(x))),
     d.enviada ? h('small', { class: 'ca-mut' }, `Enviada pelo escritório em ${dmy(x.criado_em)}`) : d.devolvido ? null : h('div', { class: 'ca-pass' }, ...['Solicitação enviada', x.tipo === 'nota' ? 'Em emissão' : 'Em andamento', x.tipo === 'nota' ? 'Nota pronta' : 'Concluído'].map((t, i) => h('span', { class: (['aberto', 'andamento', 'concluido'].indexOf(x.status === 'respondido' ? 'concluido' : x.status) >= i) ? 'ok' : '' }, h('i', null, String(i + 1)), t))),
     x.status === 'concluido' && arqs.length ? h('div', { class: 'ca-card ca-pronto' }, h('b', null, x.tipo === 'nota' ? 'Sua nota está pronta' : 'Arquivos do escritório'),
-      !x.arquivo && d.xml?.a && d.tipo === 'nfse' && !d.acao ? h('div', { class: 'ca-gl' }, h('span', null, '📄 ', 'DANFSe (PDF da nota)'), h('span', { class: 'ca-bts' },
-        h('button', { type: 'button', class: 'ca-bt', id: 'ca-det-pdf', onclick: () => pdfDoXml(api, d.xml.a, `NFS-e ${d.nf?.num || ''}`) }, 'Ver / salvar PDF'))) : null,
+      !x.arquivo && d.xml?.a && d.tipo === 'nfse' && !d.acao && d.nf?.amb === 2 ? h('div', { class: 'ca-gl' }, h('span', null, '📄 ', 'DANFSe (PDF da nota de teste)'), h('span', { class: 'ca-bts' },
+        h('button', { type: 'button', class: 'ca-bt', id: 'ca-det-pdf', onclick: () => pdfDoXml(api, d.xml.a, `NFS-e ${d.nf?.num || ''} TESTE`) }, 'Ver / salvar PDF'))) : null,
+      !x.arquivo && d.tipo === 'nfse' && !d.acao && d.nf?.num && d.nf?.amb !== 2 ? h('div', { class: 'ca-gl', id: 'ca-det-sempdf' }, h('span', null, '📄 ', 'PDF oficial da nota'), h('small', { class: 'ca-mut' }, 'ainda não disponível')) : null,
       ...arqs.map((f) => h('div', { class: 'ca-gl' }, h('span', null, '📄 ', f.n || 'arquivo'), h('span', { class: 'ca-bts' },
         /\.pdf$/i.test(f.n || '') ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(f.a, f.n) }, 'Ver / imprimir') : null,
         h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, icon('baixar', 14), ' Baixar'))))) : null,

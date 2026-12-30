@@ -450,7 +450,12 @@ export function telaClienteApp({ root, S, acessos, sair }) {
     const fechar = abrirModal('Escolher a empresa', [h('div', { class: 'ca-escolha' }, ...ops.map(([x, y, a, e]) => h('button', { type: 'button', class: 'ca-op' + (x === ai && y === ei ? ' on' : ''), onclick: () => { ai = x; ei = y; try { localStorage.setItem('apura.cli.sel', JSON.stringify({ a: ai, e: ei })); } catch { /* */ } fechar(); desenha(); } },
       h('b', null, nomeEmp(e)), h('small', null, `${fmtCNPJ(e.cnpj)}${acessos.length > 1 ? ' · ' + a.escritorio : ''}`))))]);
   };
-  mqPc.addEventListener?.('change', () => desenha());
+  // celular × computador: redesenha só fora da impressão e sem tela aberta por cima (o Chrome mede a página no tamanho
+  // do papel ao imprimir; antes isso redesenhava o app e fechava a nota aberta)
+  let imprimindo = false; let pc0 = mqPc.matches;
+  addEventListener('beforeprint', () => { imprimindo = true; });
+  addEventListener('afterprint', () => { imprimindo = false; setTimeout(() => { if (mqPc.matches !== pc0 && !root.querySelector('.ca-folha')) { pc0 = mqPc.matches; desenha(); } }, 300); });
+  mqPc.addEventListener?.('change', () => { if (imprimindo || matchMedia('print').matches || root.querySelector('.ca-folha') || mqPc.matches === pc0) return; pc0 = mqPc.matches; desenha(); });
   // volta ao app (celular): atualiza sozinho, se nenhuma tela estiver aberta por cima
   let ultimo = Date.now();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - ultimo > 30000 && !root.querySelector('.ca-folha')) desenha(); });

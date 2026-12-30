@@ -181,7 +181,7 @@ async function emitir(empresa, itemId, auth, t0) {
   let pdfB64 = null;
   for (const url of [`${HOST[amb].adn}/danfse/${nf.chave}`, `${HOST[amb].adn}/contribuintes/danfse/${nf.chave}`]) {
     if (Date.now() - t0 > ORCAMENTO_MS) break;
-    try { const p = await pedir(url, { cert, aceita: 'application/pdf', limite: 3000 }); if (p.ok && /pdf/i.test(p.tipo)) { pdfB64 = p.buf.toString('base64'); break; } } catch { /* tenta o próximo */ }
+    try { const p = await pedir(url, { cert, aceita: 'application/pdf, */*', limite: 3000 }); if (p.ok && ehPdf(p.buf)) { pdfB64 = p.buf.toString('base64'); break; } } catch { /* tenta o próximo */ }
   }
   return { ok: true, via: 'netlify', amb, idDps: id, nf: { ...nf, amb, serie, nDPS }, xml, pdfB64, alertas: (j?.alertas || j?.Alertas || []).map((a) => a.Descricao || a.descricao || '').filter(Boolean) };
 }
@@ -211,6 +211,24 @@ async function cancelar(empresa, itemId, auth) {
   return { ok: true, via: 'netlify', amb: ambNota, eventoXml: ez ? gunzipB64(ez) : '' };
 }
 
+// PDF oficial (DANFSe do ambiente nacional) de uma nota já emitida: o escritório pede de novo quando não veio na emissão
+const ehPdf = (buf) => Buffer.isBuffer(buf) && buf.subarray(0, 4).toString('latin1') === '%PDF';
+async function pdfOficial(empresa, itemId, auth) {
+  const { cert, it, amb } = await carregar(empresa, itemId, auth);
+  const nf = it.dados?.nf || {};
+  if (!/^[0-9A-Za-z]{50}$/.test(String(nf.chave || ''))) throw new Error('Esta nota ainda não tem a chave de acesso.');
+  const a = Number(nf.amb) || amb; const fim = Date.now() + 8500; const tent = [];
+  for (const url of [`${HOST[a].adn}/danfse/${nf.chave}`, `${HOST[a].adn}/contribuintes/danfse/${nf.chave}`]) {
+    const resta = fim - Date.now(); if (resta < 800) break;
+    try {
+      const p = await pedir(url, { cert, aceita: 'application/pdf, */*', limite: Math.min(7000, resta) });
+      if (p.ok && ehPdf(p.buf)) return { ok: true, pdfB64: p.buf.toString('base64'), amb: a };
+      tent.push(`${p.status}${p.buf?.length ? ': ' + p.buf.toString('utf8').slice(0, 160).replace(/\s+/g, ' ') : ''}`);
+    } catch (e) { tent.push(`${e?.code ? e.code + ' ' : ''}${e?.message || e}`); }
+  }
+  return { ok: false, amb: a, motivo: tent.join(' | ') || 'o ambiente nacional não respondeu' };
+}
+
 export default async (req) => {
   const t0 = Date.now();
   if (req.method !== 'POST') return resp({ erro: 'Use POST.' }, 405);
@@ -221,6 +239,7 @@ export default async (req) => {
   try {
     if (b.acao === 'emitir') return resp(await emitir(b.empresa, b.item, auth, t0));
     if (b.acao === 'cancelar') return resp(await cancelar(b.empresa, b.item, auth));
+    if (b.acao === 'pdf') return resp(await pdfOficial(b.empresa, b.item, auth));
     return resp({ erro: 'Ação desconhecida.' }, 400);
   } catch (e) { return resp({ erro: String(e?.code ? e.code + ': ' : '') + String(e?.message || e) }, 400); }
 };

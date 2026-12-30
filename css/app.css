@@ -3280,3 +3280,6 @@ body:not(.menu-mini) #app .side .esc:not(.emp) > .ch { display: none; }
 .cli-certcad { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--green-50, #ECFDF3); border: 1px solid #ABEFC6; margin-bottom: 12px; font-size: 13px; }
 .cli-certcad.vazio { background: #F7F8FA; border-color: var(--line, #E3E5EA); }
 .cert-cofre { display: flex; align-items: center; gap: 8px; margin-top: 10px; cursor: pointer; }
+/* arquivos da nota emitida (escritório) */
+.nf-arqs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line, #E3E5EA); border-radius: 12px; }
+.nf-arqs-bts { display: flex; flex-wrap: wrap; gap: 8px; }

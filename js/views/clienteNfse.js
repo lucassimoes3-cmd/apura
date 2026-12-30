@@ -4,9 +4,10 @@
 // emissão direta (assinada com o certificado no servidor) entra na etapa 2 sem mudar este fluxo.
 import { h, toast, fmtCNPJ, confirmar } from '../ui.js';
 import { abrirModal } from './fronteira.js';
-import { resumoNota, sitTxt } from './clienteServicos.js';
+import { resumoNota, sitTxt, imprimirSozinho } from './clienteServicos.js';
+import { danfse } from '../fiscal/danfe.js';
 import { pushParaCliente } from '../push.js';
-import { caminhoCli } from './cliente.js';
+import { caminhoCli, abrirArquivoCli } from './cliente.js';
 import { buscarCnpj } from '../fiscal/nfseModelo.js';
 import { conferir, calcular, montarPedido, modeloDe, servicoPadrao, TRIB_ISS, RET_ISS, RETENCOES, dig } from '../fiscal/nfseModelo.js';
 
@@ -83,6 +84,7 @@ export function atenderNfse({ S, it, depois, atenderPadrao }) {
       if (cancel) await marcarCancelada(S, it);
       pushParaCliente(S, { ...it, dados, status: 'concluido' }, S.escritorio, true);
       await S.store.registrar?.(it.empresa_id, 'cliente', cancel ? 'NFS-e cancelada pela Sefin Nacional' : `NFS-e ${r.nf.num} emitida pela Sefin Nacional${r.amb === 2 ? ' (ambiente de teste)' : ''}`, { texto: it.titulo }).catch(() => {});
+      if (!cancel && !arquivo) buscarPdfDepois(S, { ...it, dados, status: 'concluido' }, depois);
       fechar(); depois?.(); toast(cancel ? 'Nota cancelada na Sefin Nacional.' : `NFS-e nº ${r.nf.num} emitida${r.amb === 2 ? ' (teste)' : ''} e enviada ao cliente.`);
     } catch (er) {
       // reserva: sem a função no servidor, sem certificado ou com a Sefin fora do ar, dá para seguir pelo Emissor Nacional
@@ -98,6 +100,7 @@ export function atenderNfse({ S, it, depois, atenderPadrao }) {
     !cancel && !fim ? h('div', { class: 'nf-calc' }, ...(() => { const c = calcular(d); return [h('span', null, 'Base ', h('b', null, brl(c.base))), c.iss ? h('span', null, `ISS ${brl(c.iss)}${c.issRet ? ' (retido)' : ''}`) : null, c.totRet ? h('span', null, 'Retenções ', h('b', null, brl(c.totRet))) : null, h('span', null, 'Líquido ', h('b', null, brl(c.liquido)))]; })()) : null,
     d.autorizado ? h('div', { class: 'small muted' }, `Autorizado por ${d.autorizado.quem} em ${dmy(d.autorizado.quando)}`) : null,
     d.nf?.chave ? h('div', { class: 'small' }, `NFS-e nº ${d.nf.num}${d.nf.amb === 2 ? ' (ambiente de teste)' : ''} · chave ${d.nf.chave}`) : null,
+    fim && !cancel && d.nf?.chave ? arquivosDaNota(S, it, depois) : null,
     !fim && d.ultimaRecusa ? h('div', { class: 'msg erro slim', id: 'nf-recusa' }, h('b', null, `Última tentativa recusada (${dmy(d.ultimaRecusa.quando)}): `), d.ultimaRecusa.motivo, dicaAmbiente(S, it, d.ultimaRecusa.motivo)) : null,
     !fim && !cancel ? h('div', { class: 'small muted' }, `Emissão automática pela Sefin Nacional · ${modeloDe(empresaDe(S, it.empresa_id)).ambiente === 'producao' ? 'produção' : 'ambiente de TESTE (nota sem valor fiscal)'}`) : null,
     err)], acoes, true);
@@ -180,6 +183,54 @@ function corrigir({ S, it, depois, atenderPadrao }) {
 }
 
 // ------------------------------------------------------------------ modelo da NFS-e da empresa (feito uma vez)
+// PDF oficial (DANFSe do ambiente nacional): busca pelo servidor, com o certificado da empresa, e guarda na nota
+export async function buscarPdfOficial(S, it) {
+  if (!S.store.nfsePdf) return { ok: false, motivo: 'indisponível nesta demonstração' };
+  const r = await S.store.nfsePdf(it.empresa_id, it.id);
+  if (!r?.ok || !r.pdfB64) return r || { ok: false };
+  const d = it.dados || {};
+  const nome = `NFSe ${d.nf?.num || ''} ${String(d.tomador?.nome || '').slice(0, 30)}`.replace(/[^\p{L}\p{N} _-]/gu, '').trim() + '.pdf';
+  const bin = Uint8Array.from(atob(r.pdfB64), (c) => c.charCodeAt(0));
+  const arquivo = await S.store.cliUpload(caminhoCli(S.escritorio, it.empresa_id, nome), new File([bin], nome, { type: 'application/pdf' }));
+  await salvarItem(S, { ...it, arquivo, arquivo_nome: nome }, d, it.status || 'concluido');
+  return { ok: true, arquivo, nome };
+}
+// logo depois de emitir o ambiente nacional pode ainda não ter o PDF: tenta de novo algumas vezes (enquanto o apura. estiver aberto)
+function buscarPdfDepois(S, it, depois) {
+  const esperas = [5000, 20000, 60000, 180000];
+  const tenta = (i) => setTimeout(async () => {
+    let r = null; try { r = await buscarPdfOficial(S, it); } catch { /* tenta de novo */ }
+    if (r?.ok) { toast(`PDF oficial da NFS-e nº ${it.dados?.nf?.num || ''} recebido.`); depois?.(); return; }
+    if (i + 1 < esperas.length) tenta(i + 1);
+  }, esperas[i]);
+  tenta(0);
+}
+// PDF e XML da nota emitida, na janela do escritório (o PDF montado pelo apura. só para nota de teste)
+function arquivosDaNota(S, it, depois) {
+  const d = it.dados || {};
+  const caixa = h('div', { class: 'nf-arqs', id: 'nf-arqs' });
+  const msg = h('small', { class: 'muted', id: 'nf-pdf-msg' });
+  const pinta = (arq, nome) => {
+    const bts = [];
+    if (arq) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-ver-pdf', onclick: () => abrirArquivoCli(S.store, arq, nome, true) }, 'Ver PDF'));
+    else if (d.nf?.amb === 2 && d.xml?.a) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-ver-pdf', onclick: async () => { try { const u = await S.store.cliLink(d.xml.a); imprimirSozinho(danfse(await (await fetch(u)).text()), `NFS-e ${d.nf.num} TESTE`); } catch (e) { toast(e.message); } } }, 'Ver PDF (teste)'));
+    else bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-buscar-pdf', onclick: (ev) => buscar(ev.currentTarget) }, 'Buscar o PDF oficial'));
+    if (d.xml?.a) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-baixar-xml', onclick: () => abrirArquivoCli(S.store, d.xml.a, d.xml.n || 'nota.xml') }, 'Baixar XML'));
+    caixa.replaceChildren(h('b', null, 'Arquivos da nota'), h('div', { class: 'nf-arqs-bts' }, ...bts), arq || d.nf?.amb === 2 ? null : msg);
+  };
+  const buscar = async (b) => {
+    if (b) b.disabled = true; msg.textContent = 'Buscando o PDF oficial no ambiente nacional…';
+    try {
+      const r = await buscarPdfOficial(S, it);
+      if (r?.ok) { it.arquivo = r.arquivo; it.arquivo_nome = r.nome; toast('PDF oficial recebido.'); pinta(r.arquivo, r.nome); depois?.(); return; }
+      msg.textContent = `PDF oficial ainda não disponível (${r?.motivo || 'sem resposta'}). Tente de novo em alguns minutos.`;
+    } catch (e) { msg.textContent = `PDF oficial ainda não disponível (${e.message}).`; }
+    if (b) b.disabled = false;
+  };
+  pinta(it.arquivo, it.arquivo_nome);
+  if (!it.arquivo && d.nf?.amb !== 2) buscar(caixa.querySelector('#nf-buscar-pdf'));
+  return caixa;
+}
 // recusa por formato (E1235): quase sempre é o ambiente da empresa (teste × produção); mostra o caminho e abre o modelo
 function dicaAmbiente(S, it, motivo) {
   if (!/E1235/.test(String(motivo || ''))) return null;

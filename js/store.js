@@ -358,6 +358,7 @@ export class SupabaseStore {
   }
   async nfseEmitir(empresa, item) { return this._nfse({ acao: 'emitir', empresa, item }); }
   async nfseCancelar(empresa, item) { return this._nfse({ acao: 'cancelar', empresa, item }); }
+  async nfsePdf(empresa, item) { return this._nfse({ acao: 'pdf', empresa, item }); }
   // busca pela chave, em partes; as que vierem só com o resumo recebem a Ciência e são buscadas de novo uma vez
   async buscarPorChave(empresaId, chaves, aoAndar) {
     const fila = [...chaves]; const tot = { completas: [], resumos: [], fora: [], naoAchou: [], parou: '' }; const rebusca = new Set(); let feitas = 0;

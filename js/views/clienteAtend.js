@@ -56,7 +56,10 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
           h('td', null, i.razao ? nomeEmp(i) : '—', h('div', { class: 'small muted' }, i.cnpj ? fmtCNPJ(i.cnpj) : '')),
           h('td', { class: 'nowrap' }, dmy(i.criado_em), idade(i)),
           h('td', null, chipSit(i)),
-          h('td', { class: 'r' }, h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: i, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender')))))))
+          h('td', { class: 'r nowrap' },
+            i.status === 'concluido' && i.tipo === 'nota' && !i.dados?.acao && i.arquivo ? h('button', { class: 'btn ghost sm', title: 'Ver o PDF da nota', onclick: () => abrirArquivoCli(S.store, i.arquivo, i.arquivo_nome, true) }, 'PDF') : null,
+            i.status === 'concluido' && i.tipo === 'nota' && !i.dados?.acao && i.dados?.xml?.a ? h('button', { class: 'btn ghost sm', title: 'Baixar o XML da nota', onclick: () => abrirArquivoCli(S.store, i.dados.xml.a, i.dados.xml.n || 'nota.xml') }, 'XML') : null,
+            h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: i, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender')))))))
         : h('div', { class: 'vazio2' }, icon('enviar', 26), h('b', null, itens.length ? 'Nada neste filtro' : 'Nenhum pedido ainda'), h('p', null, itens.length ? 'Troque o filtro acima.' : 'Quando o cliente pedir uma nota, uma certidão ou outro serviço pelo app, aparece aqui.')));
   };
   desenha();
