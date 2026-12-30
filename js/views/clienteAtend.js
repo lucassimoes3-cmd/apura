@@ -7,6 +7,7 @@ import { TIPOS, formItem, avisoWhats, empsDoEsc, gerarFixas } from './clienteIte
 import { resumoNota, sitTxt, CERTIDOES } from './clienteServicos.js';
 import { pushParaCliente } from '../push.js';
 import { lerXmlNota } from '../fiscal/notaXml.js';
+import { atenderNfse, ehNfseApp, editarModelo } from './clienteNfse.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -34,14 +35,16 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
   const novos = new Set(itens.filter((i) => i.novo).map((i) => i.id));
   if (novos.size) S.store.cliEscVer?.(S.escritorio, ['pedido', 'nota', 'certidao']).then(() => S.atualizarAvisosCli?.());
   const corpo = h('div');
-  const passa = (i) => (est.aba === 'todos' || i.tipo === est.aba)
+  const paraAutorizar = (i) => ehNfseApp(i) && i.status === 'aberto' && !i.dados?.devolvido && !i.dados?.autorizado;
+  const nAut = () => itens.filter(paraAutorizar).length;
+  const passa = (i) => (est.aba === 'todos' || (est.aba === 'autorizar' ? paraAutorizar(i) : i.tipo === est.aba))
     && (est.sit === 'todos' || (est.sit === 'abertos' ? ['aberto', 'andamento'].includes(i.status) && i.do_cliente : i.status === 'concluido'))
     && (!est.q || `${i.titulo} ${i.razao || ''} ${i.cnpj || ''}`.toLowerCase().includes(est.q.toLowerCase()));
   const desenha = () => {
     const l = itens.filter(passa);
     const n = (t) => itens.filter((i) => (t === 'todos' || i.tipo === t) && i.do_cliente && ['aberto', 'andamento'].includes(i.status)).length;
     rc(corpo,
-      h('div', { class: 'cli-fl' }, ...[['todos', 'Todos'], ['nota', 'Notas fiscais'], ['certidao', 'Certidões'], ['pedido', 'Pedidos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.aba === k ? ' on' : ''), id: 'cli-pa-' + k, onclick: () => { est.aba = k; desenha(); } }, t, n(k) ? h('span', { class: 'cli-nl' }, String(n(k))) : null)),
+      h('div', { class: 'cli-fl' }, ...[['todos', 'Todos'], ['autorizar', `Para autorizar${nAut() ? ' (' + nAut() + ')' : ''}`], ['nota', 'Notas fiscais'], ['certidao', 'Certidões'], ['pedido', 'Pedidos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.aba === k ? ' on' : ''), id: 'cli-pa-' + k, onclick: () => { est.aba = k; desenha(); } }, t, n(k) ? h('span', { class: 'cli-qtd' }, String(n(k))) : null)),
         h('span', { class: 'cli-sep' }), ...[['abertos', 'Em aberto'], ['concluidos', 'Concluídos'], ['todos', 'Todos']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (est.sit === k ? ' on' : ''), onclick: () => { est.sit = k; desenha(); } }, t))),
       l.length ? h('div', { class: 'card cli-tab' }, h('table', { class: 'tbl' },
         h('thead', null, h('tr', null, h('th', null, 'Pedido'), h('th', null, 'Empresa'), h('th', null, 'Pedido em'), h('th', null, 'Situação'), h('th', null, ''))),
@@ -62,7 +65,9 @@ export async function viewCliPedidos({ S, cabecalho, recarregar }) {
 }
 
 // detalhe e resposta de um pedido
-export function atender({ S, it, depois }) {
+export function atender({ S, it, depois, extra = null, concluirExtra = null, direto = false }) {
+  // NFS-e pedida pelo app (conferir, corrigir, autorizar) e pedido de cancelamento têm o próprio atendimento
+  if (!direto && ehNfseApp(it)) { atenderNfse({ S, it, depois, atenderPadrao: (o) => atender({ ...o, direto: true }) }); return; }
   const d = it.dados || {};
   const ehCert = d.assunto === 'Certificado digital';
   const cofreBox = h('div');
@@ -89,7 +94,7 @@ export function atender({ S, it, depois }) {
   const salvar = async (status, b) => {
     err.textContent = '';
     const concluir = status === 'concluido';
-    if (concluir && it.tipo === 'nota' && !st.pdf && !it.arquivo) { err.textContent = 'Anexe o PDF da nota (DANFE ou DANFSe).'; return; }
+    if (concluir && it.tipo === 'nota' && !d.acao && !st.pdf && !it.arquivo) { err.textContent = 'Anexe o PDF da nota (DANFE ou DANFSe).'; return; }
     if (concluir && it.tipo === 'certidao' && !st.pdf && !it.arquivo) { err.textContent = 'Anexe o PDF da certidão.'; return; }
     if (concluir && it.tipo === 'certidao' && !st.venc) { err.textContent = 'Informe a validade da certidão.'; return; }
     if (concluir && it.tipo === 'pedido' && !st.pdf && !st.resposta.trim() && !it.arquivo) { err.textContent = 'Escreva a resposta ou anexe um arquivo.'; return; }
@@ -109,7 +114,7 @@ export function atender({ S, it, depois }) {
       for (const f of st.outros) (dados.entregas ||= []).push({ a: await up(f), n: f.name });
       const p = { id: it.id, tipo: it.tipo, empresa_id: it.empresa_id, titulo: it.titulo, texto: it.texto || '', comp: it.comp || '', venc: it.tipo === 'certidao' || ehCert ? st.venc : it.venc || '', valor: it.valor ?? '', dados, arquivo, arquivo_nome: arquivoNome, status };
       await S.store.cliSalvarItem(S.escritorio, p);
-      if (status === 'concluido' && it.status !== 'concluido') pushParaCliente(S, p, S.escritorio, true);
+      if (status === 'concluido' && it.status !== 'concluido') { pushParaCliente(S, p, S.escritorio, true); await concluirExtra?.(); }
       fechar(); depois?.();
       if (st.notificar && status !== it.status) avisoWhats(S, { ...p, valor: null }); else toast('Salvo.');
     } catch (e) { err.textContent = e.message; b.disabled = false; }
@@ -119,6 +124,7 @@ export function atender({ S, it, depois }) {
     h('div', { class: 'cli-dcab' }, h('div', null, h('b', null, it.titulo), h('div', { class: 'small muted' }, `${it.razao ? nomeEmp(it) + ' · ' : ''}${it.cnpj ? fmtCNPJ(it.cnpj) + ' · ' : ''}pedido em ${dmy(it.criado_em)}`)), chipSit(it)),
     it.tipo === 'nota' ? h('div', { class: 'cli-dped' }, resumoNota(d)) : it.tipo === 'certidao' ? h('p', null, `Modelo: ${(CERTIDOES.find((c) => c.k === d.modelo) || {}).nome || it.titulo}`) : it.texto ? h('div', { class: 'cli-ptxt' }, it.texto) : null,
     ehCert ? cofreBox : null,
+    extra,
     anexosCli,
     entregue.length ? h('div', { class: 'cli-anxs' }, h('small', { class: 'muted' }, 'Já entregue ao cliente'), ...entregue.map((f) => h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, f.a, f.n) }, '📄 ', f.n))) : null,
     h('div', { class: 'cli-resp2' }, h('b', null, concluido ? 'Atualizar a entrega' : 'Responder ao cliente'),
@@ -270,6 +276,7 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
   return h('div', null,
     cabecalho(nomeEmp(e), `CNPJ ${fmtCNPJ(e.cnpj)} · ${ac.length ? 'clientes: ' + ac.map((a) => a.nome).join(', ') : 'nenhum cliente com acesso ainda'}`, [
       h('button', { class: 'btn ghost', onclick: () => irEsc('cli_clientes') }, '← Clientes'),
+      h('button', { class: 'btn ghost', id: 'cli-e-nfse', onclick: () => editarModelo({ S, e: (S.empresas || []).find((x) => x.id === e.id) || e, depois: recarregar }) }, 'Modelo da NFS-e'),
       h('button', { class: 'btn ghost', id: 'cli-e-doc', onclick: () => escolherTipo({ S, e, emps, depois: recarregar }) }, '+ Enviar outro'),
       h('button', { class: 'btn primary', id: 'cli-e-guia', onclick: () => formItem({ S, tipo: 'guia', emps, fixa: e, depois: recarregar }) }, '+ Enviar guia')]),
     h('div', { class: 'cli-egrid' },

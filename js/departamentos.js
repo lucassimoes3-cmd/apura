@@ -67,7 +67,20 @@ const dataLonga = () => { const s = new Date().toLocaleDateString('pt-BR', { wee
  * resumo(k) → Promise<{texto, cor, n, grupos:[{nome, n}]}>. entrar(k, vista) abre o departamento.
  * animar: 'abertura' (logo depois do login), 'direto' (F5) ou false (voltando de um departamento).
  */
-export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, animar = false, compTexto = '' }) {
+// Logo do escritório num quadrado: a imagem (aparada, sem fundo branco em volta) ou as iniciais enquanto não há logo.
+// logo: url, Promise<url> ou vazio. larga: logo bem mais larga que alta ganha mais espaço (não fica ilegível).
+export function logoEsc(nome, logo, classe = '') {
+  const ini = String(nome || '?').trim().split(/\s+/).filter((w) => w.length > 2 || /^[A-Z]/.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  const box = h('span', { class: 'elogo ini ' + classe, 'aria-hidden': 'true' }, ini);
+  Promise.resolve(logo).then((src) => {
+    if (!src) return;
+    const im = h('img', { src, alt: '' });
+    im.onload = () => { box.classList.remove('ini'); if (im.naturalWidth > im.naturalHeight * 1.8) box.classList.add('larga'); box.replaceChildren(im); };
+  }).catch(() => {});
+  return box;
+}
+
+export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo, animar = false, compTexto = '', cabEsc = null, extras = [], escritorios = null }) {
   const abertura = animar === 'abertura' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dados = {}; const badges = {};
   let aberto = null;
@@ -84,6 +97,9 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   const breve = EM_BREVE.map(([k, n], j) => { const b = h('div', { class: 'deptab breve', id: 'dep-' + k, title: 'Em breve' }, h('span', { class: 'iw', html: ILU_BREVE }), h('span', { class: 'dnome' }, n), h('span', { class: 'embreve' }, 'em breve')); b.style.setProperty('--i', chaves.length + j); return b; });
   const painel = h('div', { class: 'dpainel', id: 'dpainel', role: 'tabpanel', hidden: true });
   const dica = h('p', { class: 'ddica' }, 'Clique num departamento para ver as pendências.');
+  // escritorios: tela de escolha (cartões dos escritórios); só a Área do Cliente fica ativa ao lado da saudação
+  const modoEsc = Array.isArray(escritorios);
+  if (modoEsc) dica.hidden = true;
 
   function desenhaPainel(k) {
     const d = DEPTOS[k]; const r = dados[k];
@@ -119,7 +135,7 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
   let pediu = false;
   const pedirResumos = () => {
     if (pediu) return; pediu = true;
-    for (const k of chaves) {
+    for (const k of modoEsc ? ['cliente'] : chaves) {
       resumo(k).then((r) => {
         dados[k] = r; const n = Number(r?.n || 0);
         badges[k].textContent = n ? (n > 99 ? '99+' : String(n)) : ''; badges[k].classList.toggle('tem', !!n); badges[k].title = n ? `${n} pendência(s) urgente(s)` : '';
@@ -139,6 +155,7 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
     if (e.target.closest?.('input,textarea,.modal')) return;
     if (e.key === 'Escape' && aberto) { fecha(); return; }
     if (e.key === 'Enter' && aberto && !e.target.closest?.('.dpainel, .hme')) { e.preventDefault(); sair(aberto); return; }
+    if (modoEsc) return;
     const k = chaves[Number(e.key) - 1]; if (k) alterna(k);
   };
   document.addEventListener('keydown', tecla);
@@ -150,9 +167,17 @@ export function telaDepartamentos({ root, nome, logo, menuConta, entrar, resumo,
     h('div', { class: 'htop' }, h('div', { class: 'hbrand' }, logo), menuConta),
     h('div', { class: 'hcorpo' },
       // Área do Cliente em destaque na altura da saudação; os departamentos ficam sozinhos na linha de baixo
-      h('div', { class: 'hcab' }, h('div', { class: 'hsaud' }, titulo, h('p', { class: 'hsub' }, dataLonga() + (compTexto ? ` · competência ${compTexto}` : ''))), ...abas.filter((b) => b.id === 'dep-cliente')),
-      h('div', { class: 'dtabs', role: 'tablist', 'aria-label': 'Departamentos' }, ...abas.filter((b) => b.id !== 'dep-cliente'), ...breve),
-      painel, dica));
+      h('div', { class: 'hcab' }, cabEsc ? h('div', { class: 'hsaud hesc' }, cabEsc) : h('div', { class: 'hsaud' }, titulo, h('p', { class: 'hsub' }, dataLonga() + (compTexto ? ` · competência ${compTexto}` : ''))), ...abas.filter((b) => b.id === 'dep-cliente')),
+      modoEsc ? painel : null,
+      modoEsc ? h('div', { class: 'escs-tit' }, 'Escritórios') : h('div', { class: 'dtabs', role: 'tablist', 'aria-label': 'Departamentos' }, ...abas.filter((b) => b.id !== 'dep-cliente'), ...breve, ...extras),
+      modoEsc ? h('div', { class: 'escs', id: 'escs' }, ...escritorios.map((c, i) => {
+        const el = h('button', { type: 'button', class: 'esccard ' + (c.classe || ''), id: c.id, onclick: () => { if (c.direto) { c.onclick(); return; } if (saindo) return; saindo = true; home.classList.add('saindo'); document.removeEventListener('keydown', tecla); setTimeout(c.onclick, 140); } },
+          c.semLogo ? null : logoEsc(c.nome, c.logo, c.icone ? 'simb' : ''), h('span', { class: 'ectx' }, h('b', null, c.nome), c.sub ? h('small', null, c.sub) : null));
+        if (c.icone) el.querySelector('.elogo').replaceChildren(c.icone);
+        if (c.badge) { const bd = h('span', { class: 'ecbadge' }); el.append(bd); Promise.resolve(c.badge).then((n) => { if (n) { bd.textContent = n > 99 ? '99+' : String(n); bd.title = `${n} novidade(s) dos clientes`; bd.classList.add('tem'); } }).catch(() => {}); }
+        el.style.setProperty('--i', i); return el;
+      })) : null,
+      modoEsc ? null : painel, modoEsc ? null : dica));
   root.replaceChildren(home);
   if (!abertura) { pedirResumos(); return; }
   let fim = null;

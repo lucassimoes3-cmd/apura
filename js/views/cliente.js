@@ -5,7 +5,7 @@ import { pendenciasCli, cobrarHoje, gerarFixas } from './clienteItens.js';
 import { pushParaEscritorio, pushEstado, instalado, ativarPush } from '../push.js';
 import { tutorialInstalar } from './clienteTutorial.js';
 import { simularSimples, ANEXOS } from '../fiscal/simples.js';
-import { anexos, montarAgenda, telaAgenda, telaCertidoes, listaPedidos, listaNotas, detalhePedido, formPedido, formNota, formCertificado, proximos2dias, telaComunicados, telaHonorarios, telaMeusDados, sitTxt } from './clienteServicos.js';
+import { anexos, montarAgenda, telaAgenda, telaCertidoes, listaPedidos, listaNotas, detalhePedido, formPedido, formNota, formCancelamento, formCertificado, proximos2dias, telaComunicados, telaHonorarios, telaMeusDados, sitTxt } from './clienteServicos.js';
 // troca o conteúdo ignorando os vazios (replaceChildren escreveria “null”)
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 
@@ -148,7 +148,10 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
   const abrirCert = () => { folha('Certidões', 'cert', telaCertidoes(ctx)); ver(D.certidoes); };
   const abrirNovoPedido = () => { const ov = folha('Fazer um pedido', 'enviar', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formPedido({ ...ctx, fechar: () => ov.remove() }) : vazio('Na prévia o pedido não é enviado.')); };
   const abrirCertDig = () => { const ov = folha('Certificado digital', 'cert', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formCertificado({ ...ctx, fechar: () => ov.remove() }) : vazio('Na prévia o pedido não é enviado.')); };
-  const abrirNovaNota = () => { const ov = folha('Solicitar emissão de nota', 'nfse', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formNota({ ...ctx, fechar: () => ov.remove() }) : vazio('Na prévia a solicitação não é enviada.')); };
+  const abrirNovaNota = () => { const ov = folha('Solicitar NFS-e', 'nfse', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(h('p', { class: 'ca-nfsub' }, 'Nota Fiscal de Serviço eletrônica'), api ? formNota({ ...ctx, fechar: () => ov.remove() }) : vazio('Na prévia a solicitação não é enviada.')); };
+  // NFS-e devolvida pelo escritório: abre o formulário já preenchido; nota pronta: pedido de cancelamento
+  ctx.reenviarNota = (d) => { const ov = folha('Corrigir e enviar de novo', 'nfse', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formNota({ ...ctx, reenviar: d, fechar: () => ov.remove() }) : vazio('Na prévia a solicitação não é enviada.')); };
+  ctx.pedirCancelamento = (x) => { const ov = folha('Cancelar nota', 'nfse', h('div')); ov.querySelector('.ca-fcorpo').replaceChildren(api ? formCancelamento({ ...ctx, fechar: () => ov.remove() }, x) : vazio('Na prévia o pedido não é enviado.')); };
   const abrirPedidos = () => folha('Meus pedidos', 'enviar', listaPedidos(ctx, ['pedido', 'certidao'], 'Você ainda não fez nenhum pedido.'), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-ped-novo', onclick: abrirNovoPedido }, '+ Novo'));
   const abrirNotas = () => folha('Notas fiscais', 'nfse', listaNotas(ctx), h('button', { type: 'button', class: 'ca-bt pri ca-fnovo', id: 'ca-nota-nova', onclick: abrirNovaNota }, '+ Solicitar'));
   const abrirComs = () => { const ov = folha('Comunicados', 'msg', h('div')); const pinta = () => ov.querySelector('.ca-fcorpo').replaceChildren(telaComunicados({ ...ctx, redesenhar: pinta })); pinta(); };
@@ -244,7 +247,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     const pend = D.enviar.filter((x) => x.status === 'aberto');
     return h('div', { class: 'ca-pag ca-pcpag' },
       h('div', { class: 'ca-kpis' }, kp('Em aberto', soma(aberto), 'dest'), kp('Próximos 7 dias', soma(aberto.filter((g) => g.venc > hoje && g.venc <= em7))), kp('Hoje', soma(aberto.filter((g) => g.venc === hoje))), kp('Vencido', soma(aberto.filter((g) => g.venc && g.venc < hoje)), 'venc')),
-      h('div', { class: 'ca-svs pc' }, servico('nota', 'nfse', 'Solicitar nota', 'NF-e ou NFS-e', abrirNovaNota), servico('cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert), servico('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), servico('agenda', 'pend', 'Agenda', 'guias e feriados', abrirAgenda, prox2), servico('certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig)),
+      h('div', { class: 'ca-svs pc' }, servico('nota', 'nfse', 'Solicitar NFS-e', 'nota fiscal de serviço', abrirNovaNota), servico('cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert), servico('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), servico('agenda', 'pend', 'Agenda', 'guias e feriados', abrirAgenda, prox2), servico('certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig)),
       h('div', { class: 'ca-pcg' },
         caixa('A pagar', abrirPagar, D.pagar.length ? h('div', null, ...[...aberto, ...D.pagar.filter((g) => g.status === 'pago')].slice(0, 8).map(linhaG)) : vazio('Nenhuma guia por aqui ainda.')),
         h('div', { class: 'ca-pccol' },
@@ -269,7 +272,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
       aguard ? h('button', { type: 'button', class: 'ca-card ca-agav', id: 'ca-agav', onclick: abrirAgenda }, icon('clock', 16), h('span', null, `${aguard} guia${aguard > 1 ? 's' : ''} vence${aguard > 1 ? 'm' : ''} nos próximos dias e ainda não chegou. `, h('u', null, 'Ver agenda'))) : null,
       h('div', { class: 'ca-ats' }, atalho('pagar', 'pagar', 'A pagar', aberto.length, abrirPagar), atalho('enviar', 'enviar', 'A enviar', D.enviar.filter((x) => x.status === 'aberto').length, abrirEnviar), atalho('recebidos', 'caixa', 'Recebidos', naoVistos(D.recebidos), abrirReceb)),
       h('div', { class: 'ca-sec' }, 'Serviços'),
-      h('div', { class: 'ca-svs' }, servico('nota', 'nfse', 'Solicitar nota', 'NF-e ou NFS-e', abrirNovaNota), servico('cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert), servico('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), servico('agenda', 'pend', 'Agenda', 'guias e feriados', abrirAgenda, prox2), servico('certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig), servico('msg', 'msg', 'Falar com o escritório', 'mensagens', abrirMsg)),
+      h('div', { class: 'ca-svs' }, servico('nota', 'nfse', 'Solicitar NFS-e', 'nota fiscal de serviço', abrirNovaNota), servico('cert', 'cert', 'Certidões', 'pedir e baixar', abrirCert), servico('pedido', 'enviar', 'Fazer um pedido', 'ao escritório', abrirNovoPedido), servico('agenda', 'pend', 'Agenda', 'guias e feriados', abrirAgenda, prox2), servico('certdig', 'lock', 'Certificado digital', 'pedir ao escritório', abrirCertDig), servico('msg', 'msg', 'Falar com o escritório', 'mensagens', abrirMsg)),
       h('div', { class: 'ca-gl ca-sec' }, h('span', null, 'Comunicados'), D.comunicados.length ? h('button', { type: 'button', class: 'ca-lnk', id: 'ca-com-ver', onclick: abrirComs }, comNovos ? `${comNovos} novo${comNovos > 1 ? 's' : ''} · ver todos ›` : 'Ver todos ›') : null),
       D.comunicados.length ? h('div', { class: 'ca-com' }, ...D.comunicados.slice(0, 3).map((c) => h('button', { type: 'button', class: 'ca-card' + (c.visto ? '' : ' nv'), onclick: () => abrirCom(c) }, icon('msg', 16), h('b', null, c.titulo), h('small', { class: 'ca-mut' }, dmy(c.criado_em))))) : h('div', { class: 'ca-card ca-mut ca-semcom' }, 'Nenhum comunicado do escritório.'),
       null);

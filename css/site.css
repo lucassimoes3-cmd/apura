@@ -480,3 +480,60 @@ legend { font-size: 13px; font-weight: 600; color: var(--tinta2); margin-bottom:
   .etapas li .et-n { background: var(--azul); color: #fff; }
   .revela:not(.visto) { opacity: 1; transform: none; }
 }
+
+/* calculadora "CPF ou empresa?" (1.30.0) */
+.cpf { background: #fff; border-radius: 22px; box-shadow: 0 0 0 1px var(--linha2), var(--sombra); padding: 28px; display: grid; gap: 22px; align-self: start; }
+.cpf-form { display: grid; gap: 8px; }
+.cpf-campo span, .cpf-outra span { font-size: 14px; font-weight: 600; color: var(--tinta2); }
+.cpf-campo { margin-top: 8px; }
+.cpf-in { width: 100%; height: 50px; border-radius: 12px; border: 1.5px solid var(--linha); padding: 0 14px; font: inherit; font-size: 16px; color: var(--tinta); background: #fff; transition: border-color .15s; }
+.cpf-in:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 4px var(--azul-cl); }
+.cpf-busca { position: relative; }
+.cpf-lista { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 6px); background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--linha), 0 18px 36px -18px rgba(16,24,40,.35); list-style: none; padding: 6px; margin: 0; max-height: 320px; overflow: auto; }
+.cpf-lista li { padding: 11px 12px; border-radius: 8px; cursor: pointer; font-size: 15px; }
+.cpf-lista li:hover, .cpf-lista li.on { background: var(--azul-cl); }
+.cpf-lista li.outra { color: var(--azul-esc); font-weight: 500; border-top: 1px solid var(--linha2); border-radius: 0 0 8px 8px; }
+.cpf-outra { display: grid; gap: 7px; margin-top: 4px; }
+.cpf-erro { color: #B42318; font-size: 13.5px; min-height: 0; margin: 0; }
+.cpf-erro:empty { display: none; }
+.cpf-calc { margin-top: 14px; height: 52px; width: 100%; justify-content: center; font-size: 16px; }
+.cpf-mini { font-size: 12.5px; color: var(--cinza); line-height: 1.45; margin: 0; }
+.cpf-gratis { text-align: center; margin-top: 6px; }
+.cpf-res { display: grid; gap: 10px; border-top: 1px solid var(--linha2); padding-top: 22px; }
+.cpf-cab { font-size: 14px; color: var(--cinza); margin: 0 0 2px; }
+.cpf-op { border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--linha); padding: 14px 16px; display: grid; gap: 2px; }
+.cpf-op.melhor { box-shadow: inset 0 0 0 2px #12B76A; background: #F6FEF9; }
+.cpf-op-t { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--tinta2); font-weight: 500; }
+.cpf-op b { font-family: 'Inter Display', sans-serif; font-size: 30px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.cpf-op small { color: var(--cinza); font-size: 13px; }
+.cpf-ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--tinta2); }
+.cpf-op.melhor .cpf-ic { color: #039855; }
+.cpf [hidden] { display: none !important; }
+.cpf-ver { border-radius: 14px; padding: 14px 16px; display: grid; gap: 4px; }
+.cpf-ver b { font-size: 17px; }
+.cpf-ver span { font-size: 14.5px; }
+.cpf-ver.ok { background: #ECFDF3; color: #05603A; }
+.cpf-ver.meio { background: #FFFAEB; color: #93370D; }
+.cpf-ver.cpf { background: var(--azul-cl); color: var(--azul-esc); }
+.cpf-avisos { margin: 2px 0 0; padding: 0 0 0 18px; display: grid; gap: 6px; font-size: 13.5px; color: var(--tinta2); }
+.cpf-cta { justify-content: center; height: 50px; margin-top: 6px; text-decoration: none; }
+.cpf-det { font-size: 13.5px; }
+.cpf-det summary { cursor: pointer; color: var(--azul-esc); font-weight: 500; padding: 6px 0; text-align: center; }
+.cpf-det h4 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--cinza); margin: 14px 0 6px; }
+.cpf-det dl { display: grid; gap: 6px; margin: 0; }
+.cpf-det dl div { display: flex; justify-content: space-between; gap: 12px; border-top: 1px dashed var(--linha); padding-top: 6px; }
+.cpf-det dt { color: var(--tinta2); } .cpf-det dd { margin: 0; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cpf-det p { margin: 10px 0 0; color: var(--tinta2); }
+.cpf-pagina { padding-top: 120px; }
+.pg-cpf .rodape { padding: 0; }
+.pg-cpf .rodape .rod-base { padding: 22px 28px; margin: 0 auto; }
+@media (max-width: 640px) {
+  .cpf { padding: 20px; border-radius: 18px; }
+  .cpf-op b { font-size: 26px; }
+  .cpf-pagina { padding-top: 88px; }
+}
+.cpf-sec .exp { align-items: start; }
+@media (min-width: 1081px) { .cpf-sec .exp-txt { position: sticky; top: 110px; padding-top: 28px; } }
+.cpf-chk { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14.5px; color: var(--tinta2); cursor: pointer; }
+.cpf-chk input { width: 20px; height: 20px; accent-color: var(--azul); flex: none; }
+.cpf-salbox { display: grid; gap: 8px; }

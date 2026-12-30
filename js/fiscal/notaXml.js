@@ -39,8 +39,8 @@ export function lerXmlNota(texto) {
 export function linhaNota(it) {
   const d = it.dados || {}; const nf = d.nf || {};
   const numero = nf.num ? 'Nº ' + Number(nf.num).toLocaleString('pt-BR') : '';
-  const quem = d.dest?.nome || nf.dest?.nome || '';
+  const quem = d.dest?.nome || d.tomador?.nome || d.ref?.quem || nf.dest?.nome || '';
   const total = d.total ?? nf.total;
   const data = (nf.emissao || it.criado_em || '').slice(0, 10).split('-').reverse().slice(0, 2).join('/');
-  return { numero, quem, valor: total != null && total !== '' ? 'R$ ' + Number(total).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '', data, tipo: d.tipo === 'nfse' ? 'NFS-e' : 'NF-e' };
+  return { numero, quem, valor: total != null && total !== '' ? 'R$ ' + Number(total).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '', data, tipo: (d.acao === 'cancelar' ? 'Cancelamento' : d.tipo === 'nfse' ? 'NFS-e' : 'NF-e') + (d.teste ? ' · teste, sem valor fiscal' : '') };
 }

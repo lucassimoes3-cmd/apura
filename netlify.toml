@@ -16,6 +16,12 @@
   to = "/index.html"
   status = 200
 
+# calculadora "CPF ou empresa?" (link próprio para divulgar)
+[[redirects]]
+  from = "/calculadora"
+  to = "/calculadora.html"
+  status = 200
+
 [[redirects]]
   from = "/termos"
   to = "/site.html"

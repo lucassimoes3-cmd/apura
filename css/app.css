@@ -3083,3 +3083,132 @@ body.dep-monit #app .side .esc { background: rgba(255,255,255,.7); }
 .rel-by { margin-top: 22px; text-align: right; font-size: 9.5px; color: #9AA0AC; letter-spacing: .01em; }
 .rel-by b { font-weight: 700; color: #6B7280; } .rel-by i { font-style: normal; color: #2E7DD7; font-weight: 700; }
 @media print { .rel-logo.esc { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+/* NFS-e pelo app: formulário do cliente */
+.ca-busca { gap: 8px; } .ca-busca .ca-in { flex: 1; min-width: 0; } .ca-busca .ca-bt { flex: none; }
+.ca-imp { padding: 0; overflow: hidden; } .ca-imp-t { width: 100%; padding: 12px 14px; background: none; border: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.ca-imp .ca-form { padding: 0 14px 14px; }
+.ca-ret { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.ca-nf-tot { display: grid; gap: 6px; } .ca-nf-tot b { font-variant-numeric: tabular-nums; }
+.ca-dev { border-left: 3px solid #D92D20; } .ca-dev .ca-bt { margin-top: 8px; }
+/* NFS-e pelo app: lado do escritório */
+.modal.nf-m { width: min(980px, 96vw); }
+.nf-conf { display: grid; gap: 6px; margin: 4px 0 10px; }
+.nf-calc { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 14px; background: #F8FAFC; border: 1px solid #E5E7EB; border-radius: 10px; margin-top: 10px; font-size: 13.5px; }
+.nf-emissor { border: 1px solid #C7D7FE; background: #F5F8FF; border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; margin: 10px 0; }
+.nf-cps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; }
+.nf-cp { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; padding: 6px 0; border-bottom: 1px dashed #DDE3EE; }
+.nf-cp small { grid-column: 1 / -1; } .nf-cp span { font-size: 13.5px; overflow-wrap: anywhere; }
+.nf-ed h4, .nf-mod h4 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #667085; }
+.fgrid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fgrid5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.nf-mod { display: grid; gap: 12px; } .nf-serv { padding: 14px 16px; display: grid; gap: 4px; }
+.nf-serv-cab { display: flex; justify-content: space-between; align-items: center; }
+@media (max-width: 760px) { .fgrid3 { grid-template-columns: 1fr; } .fgrid5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.nf-sub { font-size: 12px; font-weight: 600; color: #667085; margin: 8px 0 2px; }
+.nf-tom { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #EEF0F4; }
+.nf-tom-add { display: flex; gap: 8px; margin-top: 10px; } .nf-tom-add .input { flex: 1; }
+/* app do cliente: NFS-e em três etapas */
+.ca-passos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; }
+.ca-passo { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 12px; border: 1px solid var(--ca-linha, #E5E7EB); background: #fff; font: inherit; font-size: 13px; color: #667085; }
+.ca-passo i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 12px; background: #EEF0F4; color: #667085; flex: none; }
+.ca-passo.on { border-color: var(--ca-pri, #1E5AB8); color: #111827; font-weight: 600; } .ca-passo.on i { background: var(--ca-pri, #1E5AB8); color: #fff; }
+.ca-passo.feito i { background: #12B76A; color: #fff; }
+.ca-emit { display: grid; gap: 2px; }
+.ca-toms, .ca-cod-lista { display: grid; gap: 8px; }
+.ca-tom { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 11px 12px; border-radius: 12px; border: 1.5px solid var(--ca-linha, #E5E7EB); background: #fff; font: inherit; color: inherit; cursor: pointer; }
+.ca-tom span { display: grid; gap: 2px; min-width: 0; } .ca-tom small { overflow-wrap: anywhere; }
+.ca-tom.on { border-color: var(--ca-pri, #1E5AB8); background: rgba(30,90,184,.05); }
+.ca-radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #C5CAD3; flex: none; margin-top: 2px; }
+.ca-tom.on .ca-radio { border-color: var(--ca-pri, #1E5AB8); box-shadow: inset 0 0 0 4px #fff; background: var(--ca-pri, #1E5AB8); }
+.ca-cod-bt { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; cursor: pointer; background: #fff; }
+.ca-cod-lista { margin-top: 8px; }
+.ca-ros { display: grid; gap: 2px; background: #F8FAFC; border-radius: 12px; padding: 4px 12px; }
+.ca-ro { padding: 6px 0; border-bottom: 1px dashed #E5E7EB; } .ca-ro:last-child { border-bottom: 0; }
+.ca-rov { font-size: 14.5px; font-weight: 600; color: #344054; padding-top: 2px; overflow-wrap: anywhere; }
+.ca-avq { display: grid; gap: 8px; border-left: 3px solid #F79009; }
+.ca-quest { display: grid; gap: 8px; }
+.ca-nf-nav { margin-top: 6px; gap: 10px; } .ca-nf-nav .ca-bt.pri { flex: 1; }
+
+/* 1.30.0 — tela inicial por escritório: cartões com a logo, cabeçalho do escritório e Empresas e cadastro */
+.elogo { display: inline-grid; place-items: center; flex: none; overflow: hidden; background: #fff; }
+.elogo img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.elogo.ini { background: var(--graf, #0f6b5c); color: #fff; font-weight: 700; letter-spacing: .02em; }
+.elogo.simb { background: #EEF2F7; color: #344054; font-weight: 700; }
+#home .escs-tit { font-size: 12.5px; font-weight: 600; color: var(--mut); text-transform: uppercase; letter-spacing: .06em; margin: 4px 0 12px; }
+#home .escs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+#home .esccard { position: relative; display: flex; align-items: center; gap: 14px; min-height: 84px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); background: #fff; text-align: left; cursor: pointer; font: inherit; color: var(--txt); transition: border-color .15s, box-shadow .15s, transform .15s; animation: abCartao .45s calc(var(--i, 0) * .05s) var(--ab-ease, ease) both; }
+#home .esccard:hover { border-color: var(--b, #2E7DD7); box-shadow: 0 12px 28px -20px rgba(16,24,40,.45); transform: translateY(-1px); }
+#home .esccard .elogo { width: 52px; height: 52px; border-radius: 12px; font-size: 17px; }
+#home .esccard .elogo.larga { width: auto; min-width: 52px; max-width: 116px; padding: 0 2px; }
+#home .esccard .elogo.larga img { max-height: 40px; }
+#home .esccard .ectx { min-width: 0; padding-right: 22px; }
+#home .esccard b { display: block; font-size: 15.5px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+#home .esccard small { display: block; color: var(--mut); font-size: 13px; margin-top: 2px; }
+#home .esccard.todos { background: #F8FAFC; }
+#home .esccard.novo { justify-content: center; border: 1.5px dashed #C9CFD8; background: transparent; min-height: 56px; color: #475467; }
+#home .esccard.novo .ectx { padding: 0; } #home .esccard.novo b { font-size: 14px; }
+#home .ecbadge { display: none; position: absolute; top: 10px; right: 10px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #F79009; color: #fff; font-size: 12px; font-weight: 700; place-items: center; }
+#home .ecbadge.tem { display: grid; }
+#home.saindo .escs { opacity: 0; transform: translateY(6px); transition: opacity .14s, transform .14s; }
+#home .esc-voltar { background: none; border: 0; padding: 0; margin: 0 0 10px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--b, #2E7DD7); cursor: pointer; }
+#home .esc-voltar:hover { text-decoration: underline; }
+#home .esc-cab { display: flex; align-items: center; gap: 16px; min-width: 0; }
+#home .esc-cab .elogo.g { width: 64px; height: 64px; border-radius: 14px; font-size: 20px; box-shadow: 0 0 0 1px var(--line); }
+#home .esc-cab .elogo.g.larga { width: auto; max-width: 150px; padding: 0 6px; }
+#home .esc-cab .elogo.g.larga img { max-height: 48px; }
+#home .esc-cabt { min-width: 0; } #home .esc-cab h1 { margin: 0; overflow-wrap: anywhere; } #home .hesc .hsub { margin: 4px 0 0 !important; }
+#home .deptab.cad .cadic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #EEF2F7; color: #344054; }
+#home .deptab.cad { margin-left: 8px; }
+/* menu lateral: logo do escritório no lugar das iniciais, nome inteiro */
+#app .side .esc .emono.elogo:not(.ini) { background: #fff; box-shadow: 0 0 0 1px var(--line); padding: 2px; }
+#app .side .esc .emono.elogo { width: 34px; height: 34px; border-radius: 9px; }
+#app .side .esc:not(.emp) .txt b { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; overflow-wrap: anywhere; display: block; }
+/* Empresas e cadastro */
+#home.cadastro .hcorpo { max-width: 1040px; padding-top: 5vh; }
+#home .cad-cab { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+#home .cad-cab h1 { margin: 0; } #home .cad-cab .hsub { margin: 4px 0 0 !important; }
+#home .cad-acts, #home .cad-escb { display: flex; gap: 8px; flex-wrap: wrap; }
+#home .cad-sec { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+#home .cad-sec > .input { margin-bottom: 10px; }
+#home .cad-g { border-bottom: 1px solid var(--line); } #home .cad-g:last-child { border-bottom: 0; }
+#home .cad-l { display: flex; align-items: center; gap: 12px; padding: 11px 6px; }
+#home .cad-l.fil { padding-left: 26px; } #home .cad-l.fil b { font-weight: 500; font-size: 13.5px; }
+#home .cad-n { flex: 1; min-width: 0; } #home .cad-n b { display: block; overflow-wrap: anywhere; } #home .cad-n small { color: var(--mut); font-size: 12.5px; }
+#home .cad-dep { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 40%; }
+#home .cad-dep .chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #F2F4F7; color: #475467; white-space: nowrap; }
+#home .cad-esc { margin-top: 18px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+#home .cad-esc h3 { margin: 0 0 12px; font-size: 15px; }
+#home .cad-escl { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+#home .cad-escl .elogo.m { width: 48px; height: 48px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
+#home .cad-escl .elogo.m.larga { width: auto; max-width: 110px; padding: 0 4px; }
+#home .cad-escl small { display: block; color: var(--mut); font-size: 12.5px; }
+@media (max-width: 760px) {
+  #home .escs { grid-template-columns: 1fr; }
+  #home .esc-cab .elogo.g { width: 52px; height: 52px; }
+  #home .deptab.cad { margin-left: 0; }
+  #home .cad-l { flex-wrap: wrap; } #home .cad-dep { max-width: 100%; justify-content: flex-start; order: 3; width: 100%; }
+  #home .cad-acts { width: 100%; } #home .cad-acts .btn { flex: 1; }
+}
+.ca-nfsub { margin: 2px 0 14px; padding-top: 2px; color: var(--ca-mut, #667085); font-size: 14px; }
+#app .side .esc:not(.emp) .txt b { overflow-wrap: normal; word-break: normal; hyphens: none; }
+#app .side .esc:not(.emp) .txt small { white-space: nowrap; overflow: visible; text-overflow: clip; }
+body:not(.menu-mini) #app .side .esc:not(.emp) > .ch { display: none; }
+@media (max-width: 760px) {
+  #home .esc-cab { flex-direction: column; align-items: flex-start; gap: 10px; }
+  #home .esc-cab .elogo.g { width: 48px; height: 48px; font-size: 16px; }
+  #home .esc-cab .elogo.g.larga { width: auto; max-width: 150px; height: 44px; }
+  #home .esc-cab .elogo.g.larga img { max-height: 36px; }
+  #home .esc-cab h1 { font-size: 26px; }
+}
+/* navegação do pedido de NFS-e: Voltar do tamanho do texto, Avançar/Enviar ocupa o resto, sem quebrar linha */
+.ca-nf-nav .ca-bt { white-space: nowrap; justify-content: center; }
+.ca-nf-nav #ca-nf-voltar { flex: 0 0 auto; min-width: 110px; width: auto; }
+.ca-nf-nav .ca-bt.pri { flex: 1 1 auto; width: auto; min-width: 0; }
+.ca-nf-nav > span:first-child { display: none; }
+.ca-nf-copia { margin-bottom: 14px; } .ca-nf-copia #ca-nf-copiar { gap: 8px; }
+.ca-nf-aviso { background: #FFFAEB; color: #93370D; border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+/* contador nos filtros dos pedidos (não usar .cli-nl, que é de outro componente) */
+.cli-fl .chip .cli-qtd { margin-left: 6px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; padding: 0 5px; line-height: 1; vertical-align: middle; }
+/* folha (Solicitar NFS-e, pedidos etc.): cantos de cima arredondados, como uma gaveta que sobe */
+.ca-folha { border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px -18px rgba(16,24,40,.35); overflow: hidden; }

@@ -1314,7 +1314,7 @@ export function definirMarcaEscritorio(fn) { marcaEscritorio = fn; }
 const LOGOS_APURA = 'img[src$="/assets/logo.svg"], .pk-logo, .rplogo';
 const cacheLogo = new Map();
 // corta a sobra branca/transparente em volta da logo (é ela que vira o "contorno branco" no papel)
-function logoAparada(src) {
+export function logoAparada(src) {
   if (!src) return Promise.resolve('');
   if (cacheLogo.has(src)) return cacheLogo.get(src);
   const pr = new Promise((ok) => {

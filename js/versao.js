@@ -1,6 +1,16 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.29.2';
+export const VERSAO = '1.30.0';
 export const NOVIDADES = [
+  { versao: '1.30.0', data: '2026-12-30', itens: [
+    'Calculadora “CPF (CNPJ técnico) ou empresa?” no site (apuraweb.com.br/calculadora): profissão e quanto recebe, com a opção de carteira assinada; regras de 2027.',
+    'Tela inicial por escritório: ao entrar, você escolhe o escritório (cartão com a logo dele) ou “Todos os escritórios”; dentro, ficam os departamentos e o novo “Empresas e cadastro”. Quem tem um escritório só entra direto.',
+    'Empresas e cadastro saiu de dentro dos departamentos: criar, editar e excluir empresas, matriz e filiais, certificado, departamentos, equipe e logo do escritório ficam num lugar só. Nos departamentos fica só o trabalho, com o atalho “Editar cadastro”.',
+    'Logo do escritório nos cartões da tela inicial, no topo do escritório e no menu lateral (a mesma da Área do Cliente › Marca). No app do cliente, o pedido de nota agora é só NFS-e.',
+    'NFS-e pelo app do cliente, com emissão automática: o cliente pede em três etapas (Pessoas, Serviço, Valores), o escritório autoriza e o apura. emite na Sefin Nacional com o certificado da empresa; a nota (PDF e XML) chega no app com aviso',
+    'O cliente escolhe o serviço entre os liberados pelo escritório e o tomador da lista (ou cadastra pelo CNPJ); códigos, ISS, retenções e IBS/CBS ele só vê, com o “?” explicando cada campo, e pode questionar pelo botão “Falar com o escritório”',
+    'Modelo da NFS-e por empresa (Área do Cliente › Clientes › empresa): serviços, tomadores, série, ambiente de teste ou produção, valor aproximado dos tributos; recusa da Sefin aparece com o motivo, e o Emissor Nacional fica como reserva',
+    'Cancelamento pelo app: o cliente pede com o motivo, o escritório autoriza e o apura. registra o cancelamento na Sefin. Rode o schema_v31.sql e publique a função apura-nfse no Supabase',
+  ] },
   { versao: '1.29.2', data: '2026-12-29', itens: [
     'Certidões Federal e Trabalhista valem para o CNPJ inteiro: enviada na matriz, vale para as filiais (e conta uma vez só no Radar)',
     'Monitoramento: Controle de entradas, Radar, Certidões e Captura com as empresas agrupadas (matriz e filiais abrem ao clicar), como na lista de Empresas',

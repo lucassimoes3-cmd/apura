@@ -3,7 +3,7 @@ import { h, clear, icon, toast, fmtMoeda, fmtCNPJ, fmtData, fmtDataHora, diasAte
   compPadrao, compSoma, compLabel, compLonga, compParaData, confirmar } from './ui.js';
 import { configurado, SupabaseStore, DemoStore } from './store.js';
 import { formEmpresa } from './views/empresaForm.js';
-import { viewFronteira as telaFronteira, limparCacheFiscal, ehFronteira, abrirModal, definirMarcaEscritorio } from './views/fronteira.js';
+import { viewFronteira as telaFronteira, limparCacheFiscal, ehFronteira, abrirModal, definirMarcaEscritorio, logoAparada } from './views/fronteira.js';
 import { aPagarGuia, unicasGuias, guiasRepetidas, ocorrencias, itensDeGuias, itensDeAtividades, itensDeTransferidas, ordenar, pendente, vencimentoAtividade, ajustarDiaUtil } from './painel.js';
 import { viewRegime } from './views/regime.js';
 import { abrirRelatorio } from './views/relatorio.js';
@@ -43,7 +43,7 @@ import { viewCaptura } from './views/captura.js';
 import { viewRadar, viewCertidoes, viewFornecedores, viewResumoMonit, itensDeCertidoes, viewEntradasEsc, cartaoNotasFiscal } from './views/monitoramento.js';
 import { agruparPrecos } from './fiscal/compras.js';
 import { cardCruzamentos, pacoteFechamento } from './views/integracao.js';
-import { DEPTOS, deptoValido, empresaNoDepto, atividadeNoDepto, aplicarTema, telaDepartamentos } from './departamentos.js';
+import { DEPTOS, deptoValido, empresaNoDepto, atividadeNoDepto, aplicarTema, telaDepartamentos, logoEsc } from './departamentos.js';
 import { ligarVoltar, desligarVoltar, marcarLugar } from './voltar.js';
 
 const root = document.getElementById('root');
@@ -186,7 +186,7 @@ function zerarEstadoDeNavegacao() {
     for (let i = sessionStorage.length - 1; i >= 0; i--) { const k = sessionStorage.key(i); if (k && k.startsWith('apura.') && !manter.has(k)) sessionStorage.removeItem(k); }
     localStorage.removeItem('apura.u.deptoFixo'); localStorage.removeItem('apura.u.deptoUlt');
   } catch { /* */ }
-  S.escritorio = null; document.body.classList.remove('menu-mini');
+  S.escritorio = null; S.escolheuEsc = false; document.body.classList.remove('menu-mini');
   if (innerWidth < 760) document.body.classList.add('menu-mini');
 }
 // ============================== PRIMEIRO ACESSO: como quer ser chamado ==============================
@@ -224,17 +224,120 @@ function trocarChamar() {
   setTimeout(() => inp.focus(), 50);
 }
 // ============================== DEPARTAMENTOS ==============================
-function telaInicio() {
+// logo de cada escritório (a mesma da Área do Cliente › Marca), aparada como nos relatórios
+const logosEsc = new Map();
+function logoDoEsc(id) {
+  if (!id) return Promise.resolve('');
+  if (!logosEsc.has(id)) logosEsc.set(id, Promise.resolve(S.store.clienteMarca?.(id)).then((m) => logoAparada(m?.logo || '')).catch(() => ''));
+  return logosEsc.get(id);
+}
+// novidades dos clientes de um escritório (pedidos e mensagens): bolinha no cartão do escritório
+async function novidadesEsc(id) {
+  const r = await S.store.cliResumo?.(id).catch(() => null);
+  return r ? Object.values(r.novas || {}).reduce((a, b) => a + Number(b || 0), 0) + Number(r.mensagens || 0) : 0;
+}
+const qtdEmp = (n) => `${n} empresa${n === 1 ? '' : 's'}`;
+const empsDoEsc = (id) => (S.todasEmpresas || []).filter((e) => !id || (e.meuEscritorio || null) === id);
+// Tela inicial em dois passos: 1) escritórios (cartões com a logo); 2) departamentos do escritório escolhido + Empresas e cadastro.
+// Quem só tem um escritório entra direto nele. A escolha vale até sair do apura. (cada entrada começa pela escolha).
+async function telaInicio() {
   document.querySelectorAll(".dropdown").forEach((d) => d.parentNode?.removeChild(d));
   S.empresa = null; aplicarTema(null); try { sessionStorage.removeItem('apura.depto'); } catch { /* */ }
+  if (!S.escritorios) await carregarEmpresas().catch(() => {});
+  const escs = S.escritorios || [];
+  const semEsc = (S.todasEmpresas || []).filter((e) => !e.meuEscritorio).length;
+  const temTodos = escs.length > 1 || (escs.length === 1 && semEsc > 0);
+  if (!S.escolheuEsc && !temTodos) { S.escolheuEsc = true; S.escritorio = escs[0]?.id || null; try { sessionStorage.setItem('apura.esc', S.escritorio || ''); } catch { /* */ } await carregarEmpresas().catch(() => {}); }
   const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)));
   // abertura: ao entrar com a senha e sempre que o apura. é aberto numa aba nova; no F5 da mesma aba entra direto
   let abaNova = false; try { abaNova = !sessionStorage.getItem('apura.aberto'); sessionStorage.setItem('apura.aberto', '1'); } catch { /* */ }
   const animar = aberturaPendente || (primeiraTela && abaNova) ? 'abertura' : primeiraTela ? 'direto' : false;
   aberturaPendente = false; primeiraTela = false;
-  telaDepartamentos({ root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, animar, compTexto: compLonga(S.comp),
-    entrar: (k, vista) => entrarDepto(k, vista || 'painel'), resumo: resumoDepto });
+  const base = { root, nome: S.perfil?.chamar || S.perfil?.nome, logo: logoVivo(), menuConta: me, animar, compTexto: compLonga(S.comp),
+    entrar: (k, vista) => entrarDepto(k, vista || 'painel'), resumo: resumoDepto };
+  const escolher = async (id) => { S.escritorio = id; S.escolheuEsc = true; try { sessionStorage.setItem('apura.esc', id || ''); } catch { /* */ } await carregarEmpresas(); telaInicio(); };
+  if (!S.escolheuEsc) {
+    // passo 1: escolher o escritório
+    if (S.escritorio) { S.escritorio = null; await carregarEmpresas().catch(() => {}); }
+    logosEsc.clear();
+    const cartoes = [...escs.map((x) => ({ id: 'esc-' + x.id, nome: x.nome, sub: qtdEmp(empsDoEsc(x.id).length), logo: logoDoEsc(x.id), badge: novidadesEsc(x.id), onclick: () => escolher(x.id) })),
+      ...(temTodos ? [{ id: 'esc-todos', nome: 'Todos os escritórios', sub: semEsc ? `tudo junto · inclui ${semEsc} sem escritório` : 'tudo junto, como no fechamento do mês', classe: 'todos', icone: '∑', onclick: () => escolher(null) }] : []),
+      { id: 'esc-novo', nome: '+ Novo escritório', classe: 'novo so-pc', semLogo: true, direto: true, onclick: () => editarEscritorio(null) }];
+    telaDepartamentos({ ...base, escritorios: cartoes });
+    marcarLugar('inicio', () => telaInicio());
+    return;
+  }
+  // passo 2: dentro do escritório (ou "Todos os escritórios")
+  const nomeE = S.escritorio ? nomeEscritorio() : (escs.length ? 'Todos os escritórios' : '');
+  const hr = new Date().getHours(); const saud = hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite';
+  const quem = String(S.perfil?.chamar || S.perfil?.nome || '').trim().split(' ')[0];
+  const cab = nomeE ? h('div', null,
+    temTodos ? h('button', { type: 'button', class: 'esc-voltar', id: 'esc-voltar', onclick: () => { S.escolheuEsc = false; telaInicio(); } }, '← Escritórios') : null,
+    h('div', { class: 'esc-cab' }, S.escritorio ? logoEsc(nomeE, logoDoEsc(S.escritorio), 'g') : (() => { const l = logoEsc('', '', 'g simb'); l.textContent = '∑'; return l; })(),
+      h('div', { class: 'esc-cabt' }, h('h1', null, nomeE), h('p', { class: 'hsub' }, [`${saud}${quem ? ', ' + quem : ''}`, qtdEmp(empsDoEsc(S.escritorio).length), S.comp ? 'competência ' + compLonga(S.comp) : ''].filter(Boolean).join(' · '))))) : null;
+  const cad = h('button', { type: 'button', class: 'deptab cad', id: 'dep-cadastro', onclick: () => telaCadastro() }, h('span', { class: 'iw cadic' }, icon('conf', 22)), h('span', { class: 'dnome' }, 'Empresas e cadastro'));
+  telaDepartamentos({ ...base, cabEsc: cab, extras: [cad] });
   marcarLugar('inicio', () => telaInicio());
+}
+// ============================== EMPRESAS E CADASTRO (fora dos departamentos) ==============================
+// Criar, editar e excluir empresas (matriz e filiais, certificado, regime, departamentos em que aparecem),
+// entrar com código e cuidar do escritório (nome, CNPJ, equipe e permissões). Dentro dos departamentos fica só o trabalho.
+async function telaCadastro(editar) {
+  document.querySelectorAll(".dropdown").forEach((d) => d.parentNode?.removeChild(d));
+  S.empresa = null; aplicarTema(null);
+  if (!S.depto) S.depto = 'fiscal';
+  await carregarEmpresas().catch(() => {});
+  const me = h('button', { class: 'hme', 'data-menu': '1', title: 'Sua conta', onclick: (e) => { e.stopPropagation(); menuUsuario(me); } }, h('span', { class: 'avatar' }, iniciais(S.perfil?.chamar || S.perfil?.nome)));
+  const nomeE = S.escritorio ? nomeEscritorio() : ((S.escritorios || []).length ? 'Todos os escritórios' : 'Tela inicial');
+  const corpo = h('div', { class: 'cad-corpo' });
+  const voltar = h('button', { type: 'button', class: 'esc-voltar', id: 'cad-voltar', onclick: () => (editar !== undefined && corpo.dataset.form ? telaCadastro() : telaInicio()) }, '← ' + nomeE);
+  const tela = h('div', { id: 'home', class: 'novo cadastro' }, h('div', { class: 'htop' }, h('div', { class: 'hbrand' }, logoVivo()), me), h('div', { class: 'hcorpo' }, voltar, corpo));
+  root.replaceChildren(tela); window.scrollTo(0, 0);
+  marcarLugar('cadastro', () => telaCadastro());
+  const escEsc = S.escritorios.find((x) => x.id === S.escritorio);
+  const form = (emp) => {
+    corpo.dataset.form = '1'; voltar.textContent = '← Empresas e cadastro'; voltar.onclick = () => telaCadastro();
+    const fim = async () => { limparCacheFiscal(); await carregarEmpresas(); telaCadastro(); };
+    corpo.replaceChildren(formEmpresa({ store: S.store, depto: S.depto, empresas: S.todasEmpresas, empresa: emp || null, escritorios: emp?.compartilhada ? [] : S.escritorios, escritorioPadrao: S.escritorio,
+      aoSalvar: async (e) => { await fim(); toast(emp ? 'Cadastro salvo.' : `${e.razao || 'Empresa'} cadastrada.`); }, aoCancelar: () => telaCadastro(), aoExcluir: emp && !emp.compartilhada ? fim : null }));
+    window.scrollTo(0, 0);
+  };
+  if (editar !== undefined) { form(editar); return; }
+  const todas = empsDoEsc(S.escritorio).slice().sort((a, b) => a.razao.localeCompare(b.razao) || a.cnpj.localeCompare(b.cnpj));
+  const busca = h('input', { class: 'input', id: 'cad-busca', placeholder: 'Buscar por nome ou CNPJ', autocomplete: 'off', oninput: () => desenha() });
+  const lista = h('div', { class: 'cad-lista', id: 'cad-lista' });
+  const regimeTxt = (e) => e.regime || '';
+  const linha = (e, filial) => h('div', { class: 'cad-l' + (filial ? ' fil' : ''), 'data-id': e.id },
+    h('div', { class: 'cad-n' }, h('b', null, filial ? `Filial ${e.cnpj.slice(8, 12)}${e.estabelecimento ? ' · ' + e.estabelecimento : ''}` : e.razao),
+      h('small', null, [fmtCNPJ(e.cnpj), filial ? '' : regimeTxt(e), e.uf].filter(Boolean).join(' · '))),
+    h('div', { class: 'cad-dep' }, ...(Array.isArray(e.departamentos) && e.departamentos.length ? e.departamentos : ['todos']).map((d) => h('span', { class: 'chip' }, d === 'todos' ? 'Todos os departamentos' : (d === 'dp' ? 'Pessoal' : DEPTOS[d]?.nome || d)))),
+    h('button', { type: 'button', class: 'btn ghost sm cad-ed', onclick: () => form(e) }, e.compartilhada ? 'Ver cadastro' : 'Editar cadastro'));
+  function desenha() {
+    const q = busca.value.trim().toLowerCase(); const qd = q.replace(/\D/g, '');
+    const ok = (e) => !q || e.razao.toLowerCase().includes(q) || (e.estabelecimento || '').toLowerCase().includes(q) || (qd && e.cnpj.includes(qd));
+    // agrupadas como nos departamentos: mesma raiz de CNPJ, matriz em cima e filiais embaixo
+    const raizes = new Map();
+    for (const e of todas) { const k = e.cnpj.slice(0, 8); if (!raizes.has(k)) raizes.set(k, []); raizes.get(k).push(e); }
+    const grupos = [...raizes.values()].map((l) => { const ord = l.slice().sort((x, y) => ehMatriz(y) - ehMatriz(x) || x.cnpj.localeCompare(y.cnpj)); return { m: ord[0], fs: ord.slice(1) }; })
+      .filter((g) => ok(g.m) || g.fs.some(ok)).sort((x, y) => x.m.razao.localeCompare(y.m.razao));
+    lista.replaceChildren(...(grupos.length ? grupos.map((g) => h('div', { class: 'cad-g' }, linha(g.m, false), ...g.fs.filter((f) => ok(f) || ok(g.m)).map((f) => linha(f, true))))
+      : [h('div', { class: 'vazio2' }, icon('conf', 28), h('b', null, todas.length ? 'Nenhuma empresa encontrada.' : 'Nenhuma empresa cadastrada ainda.'), h('p', null, todas.length ? 'Tente outro nome ou CNPJ.' : 'Cadastre a primeira empresa ou entre com um código.'))]));
+  }
+  desenha();
+  const dono = S.escritorio && souDonoEsc(S.escritorio);
+  corpo.replaceChildren(
+    h('div', { class: 'cad-cab' }, h('div', null, h('h1', null, 'Empresas e cadastro'), h('p', { class: 'hsub' }, `${qtdEmp(todas.length)}${S.escritorio ? ' no escritório ' + nomeE : ''}. Aqui fica o cadastro; dentro dos departamentos fica só o trabalho.`)),
+      h('div', { class: 'cad-acts' },
+        h('button', { class: 'btn ghost', id: 'cad-codigo', onclick: entrarComCodigo }, '⇄ Entrar com código'),
+        h('button', { class: 'btn primary', id: 'cad-nova', onclick: () => form(null) }, '+ Cadastrar empresa'))),
+    h('div', { class: 'cad-sec' }, busca, lista),
+    escEsc || !S.escritorio ? h('div', { class: 'cad-esc' }, h('h3', null, 'Escritório'),
+      S.escritorio ? h('div', { class: 'cad-escl' }, logoEsc(nomeE, logoDoEsc(S.escritorio), 'm'), h('div', null, h('b', null, nomeE), h('small', null, escEsc?.cnpj ? 'CNPJ ' + fmtCNPJ(escEsc.cnpj) : 'CNPJ não informado'))) : null,
+      h('div', { class: 'cad-escb' },
+        dono ? h('button', { class: 'btn ghost', id: 'cad-esc-ed', onclick: () => editarEscritorio(escEsc) }, 'Nome, CNPJ ou excluir') : null,
+        S.escritorio ? h('button', { class: 'btn ghost', id: 'cad-esc-eq', onclick: () => abrirPainelEscritorio() }, 'Equipe e permissões') : null,
+        S.escritorio ? h('button', { class: 'btn ghost', id: 'cad-esc-logo', onclick: async () => { S.depto = 'cliente'; await entrarDepto('cliente', 'cli_marca'); } }, 'Logo do escritório') : null,
+        h('button', { class: 'btn ghost so-pc', id: 'cad-esc-novo', onclick: () => editarEscritorio(null) }, '+ Novo escritório'))) : null);
 }
 // botão voltar do navegador: reabre uma tela anterior (departamento, escritório, empresa e tela)
 async function voltarPara({ depto, esc, viewEsc, id, view }) {
@@ -741,7 +844,7 @@ const navAtivoEmp = () => (CAD.includes(S.view) ? 'cadastro' : S.view);
 // Ferramentas rápidas (sem cadastrar empresa): seção separada no pé do menu do escritório
 const navRapidas = () => Object.entries(NAV_ESC).filter(([k, d]) => d.rapida && k !== 'avulsos' && d.rapida === S.depto);
 function avisoBloqueio() { confirmar({ titulo: 'Módulo não usado', texto: 'Empresa apenas de Serviços, não utiliza esses módulos.', ok: 'Entendi', cancelar: 'Fechar' }); }
-const nomeEscritorio = () => S.escritorios?.find((x) => x.id === S.escritorio)?.nome || 'Geral';
+const nomeEscritorio = () => S.escritorios?.find((x) => x.id === S.escritorio)?.nome || (S.escritorios?.length ? 'Todos os escritórios' : 'Geral');
 // logo do menu: um desenho só. Recolhido, "pura" some e o ponto desliza até o "a" (o "a" não muda de lugar nem de tamanho)
 const LOGO_SVG = '<svg class="logo-vivo" viewBox="420 225 1325 340" role="img" aria-label="apura."><g fill="#22262E" fill-rule="evenodd">'
   + '<path d="M447 310C454 263 494 237 555 237C625 237 666 268 666 329V450Q666 467 668 482H612L608 456Q578 487 530 487C472 487 436 461 436 413C436 364 475 341 547 335C577 332 599 332 607 327V321C607 298 589 285 556 285C527 285 509 296 504 318ZM607 372Q589 376 555 379C513 383 495 391 495 411C495 428 509 437 535 437C576 437 607 416 607 385Z"/>'
@@ -790,7 +893,7 @@ function casca(modo) {
   if (modo === 'escritorio') {
     const n = S.empresas.length;
     const esc = h('div', { class: 'esc', 'data-menu': '1', id: 'esc-card', onclick: (e) => { e.stopPropagation(); menuEscritorio(esc); } },
-      h('div', { class: 'emono' }, iniciais(nomeEscritorio())), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
+      logoEsc(nomeEscritorio(), logoDoEsc(S.escritorio), 'emono'), h('div', { class: 'txt' }, h('b', null, nomeEscritorio()), h('small', null, `${n} empresa${n === 1 ? '' : 's'}`)), h('span', { class: 'ch txt' }, '⇅'));
     topo = [esc, h('div', { class: 'navsec txt' }, 'Escritório')];
     const rap = S.escritorio || S.depto === 'cliente' ? [] : navRapidas(); // dentro de um escritório não aparecem (são para empresas sem cadastro)
     navs = [h('nav', { class: 'nav' }, ...Object.entries(navEsc()).map(([k, d]) => item(k, d, navAtivoEsc() === k, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k)))),
@@ -904,7 +1007,7 @@ function menuEscritorio(ancora) {
     h('span', null, nome), h('span', { class: 'small muted' }, String(cont(id))));
   const dd = h('div', { class: 'dropdown', role: 'menu', onclick: (e) => e.stopPropagation() },
     h('div', { class: 'small muted', style: { padding: '8px 12px 4px' } }, 'Escritórios'),
-    op(null, 'Geral'), ...S.escritorios.map((x) => op(x.id, x.nome)), h('div', { class: 'sep' }),
+    op(null, S.escritorios.length ? 'Todos os escritórios' : 'Geral'), ...S.escritorios.map((x) => op(x.id, x.nome)), h('div', { class: 'sep' }),
     S.depto === 'fiscal' ? h('div', { class: 'di', id: 'esc-preench', onclick: () => { fecharMenus(); irEsc('preench'); } }, 'Preenchimento para geração de declarações') : null, S.depto === 'fiscal' ? h('div', { class: 'sep' }) : null,
     S.escritorio ? h('div', { class: 'di', id: 'esc-compartilhar', onclick: () => { fecharMenus(); abrirPainelEscritorio(); } }, h('span', null, 'Compartilhar escritório e permissões'), S.poderesEsc?.[S.escritorio]?.compartilhado ? h('span', { class: 'small muted' }, '⇄') : null) : null,
     h('div', { class: 'di', id: 'esc-entrar', onclick: () => { fecharMenus(); entrarComCodigo(); } }, 'Entrar com código'),
@@ -957,13 +1060,13 @@ function editarEscritorio(x) {
   const fechar = abrirModal(x ? 'Escritório' : 'Novo escritório', [h('p', { class: 'small muted', style: { marginBottom: '10px' } }, 'Organize as empresas por escritório. Sem escritório, tudo fica em “Geral”.'), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'Nome'), nome), h('div', { class: 'field' }, h('label', { class: 'lbl' }, 'CNPJ do escritório'), cnpjEsc, h('small', { class: 'muted' }, 'Opcional. Sai abaixo do nome, no cabeçalho dos relatórios.'))],
     [...(x ? [['Excluir', async () => {
       if (!(await confirmar({ titulo: 'Excluir este escritório?', texto: 'As empresas dele não são apagadas: voltam para “Geral”.', ok: 'Excluir', perigo: true }))) return;
-      try { await S.store.excluirEscritorio(x.id); S.escritorio = null; fechar(); await carregarEmpresas(); abrirEscritorio('painel'); toast('Escritório excluído.'); } catch (e) { toast(e.message); }
+      try { await S.store.excluirEscritorio(x.id); S.escritorio = null; fechar(); await carregarEmpresas(); logosEsc.clear(); if (document.getElementById('home')) { S.escolheuEsc = false; telaInicio(); } else abrirEscritorio('painel'); toast('Escritório excluído.'); } catch (e) { toast(e.message); }
     }]] : []), ['Salvar', async () => {
       if (!nome.value.trim()) { nome.focus(); return; }
       const cn = cnpjEsc.value.replace(/\D/g, '');
       if (cn && cn.length !== 14) { toast('CNPJ do escritório incompleto.'); cnpjEsc.focus(); return; }
       const dadosEsc = { id: x?.id, nome: nome.value.trim(), ...(cn || x?.cnpj ? { cnpj: cn } : {}) };
-      try { const s = await S.store.salvarEscritorio(dadosEsc).catch((e) => { if (/cnpj/i.test(e.message || '')) throw new Error('Para guardar o CNPJ do escritório, rode o schema_v30.sql no Supabase.'); throw e; }); fechar(); S.escritorio = s.id; await carregarEmpresas(); abrirEscritorio('painel'); toast('Escritório salvo.'); } catch (e) { toast(e.message); }
+      try { const s = await S.store.salvarEscritorio(dadosEsc).catch((e) => { if (/cnpj/i.test(e.message || '')) throw new Error('Para guardar o CNPJ do escritório, rode o schema_v30.sql no Supabase.'); throw e; }); fechar(); const naCad = !!document.querySelector('#home.cadastro'); S.escritorio = s.id; await carregarEmpresas(); if (document.getElementById('home')) { S.escolheuEsc = true; try { sessionStorage.setItem('apura.esc', s.id); } catch { /* */ } naCad ? telaCadastro() : telaInicio(); } else abrirEscritorio('painel'); toast('Escritório salvo.'); } catch (e) { toast(e.message); }
     }, 'primary']]);
   setTimeout(() => nome.focus(), 50);
 }
@@ -1388,7 +1491,7 @@ function agendaSemana(D) {
 // ---------------------------------------------------------------- Empresas
 function viewEmpresas(D) {
   return h('div', null, cabecalho('Empresas', S.escritorio ? `Empresas do escritório ${nomeEscritorio()}` : 'Todas as empresas de todos os escritórios',
-    [seletorComp(desenhaEsc), h('button', { class: 'btn ghost so-pc', id: 'btn-codigo', onclick: entrarComCodigo }, '⇄ Entrar com código'), h('button', { class: 'btn primary so-pc', id: 'btn-nova', onclick: novaEmpresa }, '+ Cadastrar empresa')]),
+    [seletorComp(desenhaEsc), h('button', { class: 'btn ghost so-pc', id: 'btn-cadastro', title: 'Cadastrar, editar ou excluir empresas', onclick: () => telaCadastro() }, '✎ Editar cadastro')]),
   carteira(D, { completa: true }));
 }
 function novaEmpresa() {

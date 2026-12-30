@@ -4,6 +4,8 @@ import { h, icon, toast } from '../ui.js';
 import { feriadosDoAno } from '../feriados.js';
 
 import { linhaNota } from '../fiscal/notaXml.js';
+import { calcular, TRIB_ISS, RET_ISS, RETENCOES, MOTIVOS_CANC } from '../fiscal/nfseModelo.js';
+import { formNfseApp } from './clienteNfseForm.js';
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
@@ -24,8 +26,10 @@ export const CERTIDOES = [
 ];
 export const ASSUNTOS = ['Certificado digital', 'Alteração contratual', 'Declaração ou documento', 'Dúvida', 'Abertura de filial', 'Admissão ou demissão', 'Outro'];
 export const SIT_PEDIDO = { aberto: ['Solicitação enviada', 'ab'], andamento: ['Em andamento', 'ab'], concluido: ['Concluído', 'ok'], respondido: ['Respondido', 'ok'] };
-const sitNota = (s) => (s === 'concluido' ? ['Sua nota está pronta', 'ok'] : s === 'andamento' ? ['Em emissão', 'ab'] : ['Solicitação enviada', 'ab']);
-export const sitTxt = (it) => (it.tipo === 'nota' ? sitNota(it.status) : it.tipo === 'certidao' && it.status === 'concluido' ? ['Certidão enviada', 'ok'] : SIT_PEDIDO[it.status] || ['', '']);
+// NFS-e pelo app: aguarda o escritório autorizar → em emissão → pronta; devolvida volta ao cliente com o motivo
+const sitNota = (s, d = {}) => (d.cancelada ? ['Cancelada', 'venc'] : d.acao === 'cancelar' ? (s === 'concluido' ? ['Nota cancelada', 'ok'] : s === 'respondido' ? ['Cancelamento não autorizado', 'venc'] : ['Cancelamento pedido', 'ab'])
+  : d.devolvido ? ['Devolvida para ajuste', 'venc'] : s === 'concluido' ? ['Sua nota está pronta', 'ok'] : s === 'andamento' ? ['Em emissão', 'ab'] : d.v === 2 ? ['Aguardando o escritório autorizar', 'ab'] : ['Solicitação enviada', 'ab']);
+export const sitTxt = (it) => (it.tipo === 'nota' ? sitNota(it.status, it.dados || {}) : it.tipo === 'certidao' && it.status === 'concluido' ? ['Certidão enviada', 'ok'] : SIT_PEDIDO[it.status] || ['', '']);
 
 // ------------------------------------------------------------------ ajudas de tela
 const pill = ([t, c]) => h('span', { class: 'ca-pill ' + c }, t);
@@ -159,7 +163,7 @@ export function listaNotas(ctx) {
           h('span', { class: 'ca-notat' }, h('b', null, L.numero || L.tipo), L.numero ? h('small', { class: 'ca-mut' }, L.tipo) : null, !x.visto && !d.enviada ? h('span', { class: 'ca-novo' }, 'novo') : null),
           h('span', { class: 'ca-notaq' }, L.quem || x.titulo),
           h('span', { class: 'ca-notav' }, h('b', null, L.valor), h('small', { class: 'ca-mut' }, L.data))),
-        x.status !== 'concluido' ? h('div', { class: 'ca-notas-st' }, pill(sitTxt(x))) : (pdf || xml) ? h('div', { class: 'ca-bts' },
+        x.status !== 'concluido' || d.cancelada || d.acao ? h('div', { class: 'ca-notas-st' }, pill(sitTxt(x))) : (pdf || xml) ? h('div', { class: 'ca-bts' },
           pdf ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(pdf.a, pdf.n) }, icon('nfse', 14), ' PDF') : null,
           xml ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(xml.a, xml.n) }, icon('baixar', 14), ' XML') : null) : null);
     }) : [h('p', { class: 'ca-mut', style: { textAlign: 'center', padding: '18px 0' } }, 'Nenhuma nota com essa busca.')]));
@@ -173,17 +177,42 @@ export function detalhePedido(ctx, x) {
   const arqs = [x.arquivo ? { a: x.arquivo, n: x.arquivo_nome, prin: true } : null, d.xml?.a ? { a: d.xml.a, n: d.xml.n || 'nota.xml' } : null, ...(d.entregas || [])].filter(Boolean);
   return h('div', { class: 'ca-form' },
     h('div', { class: 'ca-gl' }, h('b', null, x.titulo), pill(sitTxt(x))),
-    d.enviada ? h('small', { class: 'ca-mut' }, `Enviada pelo escritório em ${dmy(x.criado_em)}`) : h('div', { class: 'ca-pass' }, ...['Solicitação enviada', x.tipo === 'nota' ? 'Em emissão' : 'Em andamento', x.tipo === 'nota' ? 'Nota pronta' : 'Concluído'].map((t, i) => h('span', { class: (['aberto', 'andamento', 'concluido'].indexOf(x.status === 'respondido' ? 'concluido' : x.status) >= i) ? 'ok' : '' }, h('i', null, String(i + 1)), t))),
+    d.enviada ? h('small', { class: 'ca-mut' }, `Enviada pelo escritório em ${dmy(x.criado_em)}`) : d.devolvido ? null : h('div', { class: 'ca-pass' }, ...['Solicitação enviada', x.tipo === 'nota' ? 'Em emissão' : 'Em andamento', x.tipo === 'nota' ? 'Nota pronta' : 'Concluído'].map((t, i) => h('span', { class: (['aberto', 'andamento', 'concluido'].indexOf(x.status === 'respondido' ? 'concluido' : x.status) >= i) ? 'ok' : '' }, h('i', null, String(i + 1)), t))),
     x.status === 'concluido' && arqs.length ? h('div', { class: 'ca-card ca-pronto' }, h('b', null, x.tipo === 'nota' ? 'Sua nota está pronta' : 'Arquivos do escritório'),
       ...arqs.map((f) => h('div', { class: 'ca-gl' }, h('span', null, '📄 ', f.n || 'arquivo'), h('span', { class: 'ca-bts' },
         /\.pdf$/i.test(f.n || '') ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(f.a, f.n) }, 'Ver / imprimir') : null,
         h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, icon('baixar', 14), ' Baixar'))))) : null,
     d.resposta || x.resposta_texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Resposta do escritório'), h('p', { class: 'ca-pre' }, d.resposta || x.resposta_texto)) : null,
     d.senhaCert && x.status === 'concluido' ? (() => { const v = h('b', { class: 'ca-senha' }, '••••••••'); return h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Senha do certificado'), h('div', { class: 'ca-gl' }, v, h('span', { class: 'ca-bts' }, h('button', { type: 'button', class: 'ca-bt', onclick: (e) => { const ab = v.textContent.startsWith('•'); v.textContent = ab ? d.senhaCert : '••••••••'; e.currentTarget.textContent = ab ? 'Ocultar' : 'Mostrar'; } }, 'Mostrar'), h('button', { type: 'button', class: 'ca-bt', onclick: async () => { try { await navigator.clipboard.writeText(d.senhaCert); toast('Senha copiada.'); } catch { toast('Não consegui copiar.'); } } }, 'Copiar'))), h('small', { class: 'ca-mut' }, 'Guarde a senha em lugar seguro. Não mande por mensagem.')); })() : null,
-    x.tipo === 'nota' ? (d.dest?.nome || d.dest?.doc ? resumoNota(d) : null) : x.texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'O que você pediu'), h('p', { class: 'ca-pre' }, x.texto)) : null,
+    x.tipo === 'nota' && d.devolvido && !d.acao ? h('div', { class: 'ca-card ca-dev', id: 'ca-dev' }, h('b', null, 'O escritório devolveu este pedido'), h('p', { class: 'ca-pre' }, d.devolvido.motivo || ''),
+      ctx.reenviarNota ? h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-reenviar', onclick: () => ctx.reenviarNota(d) }, 'Corrigir e enviar de novo') : null) : null,
+    x.tipo === 'nota' && d.tipo === 'nfse' && x.status === 'concluido' && !d.acao && !d.cancelada && ctx.pedirCancelamento ? h('button', { type: 'button', class: 'ca-bt', id: 'ca-cancelar', onclick: () => ctx.pedirCancelamento(x) }, 'Pedir cancelamento desta nota') : null,
+    x.tipo === 'nota' ? (d.dest?.nome || d.dest?.doc || d.v === 2 || d.acao ? resumoNota(d) : null) : x.texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'O que você pediu'), h('p', { class: 'ca-pre' }, x.texto)) : null,
     (d.anexos || []).length ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Seus anexos'), ...d.anexos.map((f) => h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, '📎 ', f.n))) : null);
 }
 
+// pedido de cancelamento de uma NFS-e emitida: o escritório autoriza (o cancelamento vai à Sefin pelo escritório)
+export function formCancelamento(ctx, x) {
+  const { api, recarregar, fechar } = ctx;
+  const nfd = x.dados?.nf || {}; const st = { motivo: '1', texto: '' };
+  const err = h('small', { class: 'ca-err', id: 'ca-canc-err' });
+  return h('div', { class: 'ca-form' },
+    h('div', { class: 'ca-card' }, h('b', null, nfd.num ? `NFS-e nº ${nfd.num}` : x.titulo), h('small', { class: 'ca-mut' }, [x.dados?.tomador?.nome, x.dados?.total != null ? brl(x.dados.total) : ''].filter(Boolean).join(' · '))),
+    campo('Motivo', 'O motivo vai no pedido de cancelamento da nota.', sel(st, 'motivo', MOTIVOS_CANC, { id: 'ca-canc-mot' }), true),
+    campo('Explique', 'Uma frase basta: o que aconteceu.', h('textarea', { class: 'ca-ta', id: 'ca-canc-txt', rows: 3, oninput: (e) => { st.texto = e.target.value; } }), true),
+    h('small', { class: 'ca-mut' }, 'O escritório confere e autoriza o cancelamento. Algumas prefeituras só permitem cancelar dentro de um prazo.'),
+    err,
+    h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-canc-ok', onclick: async (e) => {
+      if (st.texto.trim().length < 15) { err.textContent = 'Explique o motivo em pelo menos 15 letras.'; return; }
+      const b = e.currentTarget; b.disabled = true;
+      const motivoTxt = (MOTIVOS_CANC.find((m) => m[0] === st.motivo) || [])[1];
+      try {
+        await api.pedir({ tipo: 'nota', titulo: `Cancelar NFS-e${nfd.num ? ' nº ' + nfd.num : ''}`.slice(0, 160), texto: st.texto.trim(),
+          dados: { tipo: 'nfse', acao: 'cancelar', cMotivo: st.motivo, motivoTxt, motivo: st.texto.trim(), ref: { id: x.id, num: nfd.num || '', chave: nfd.chave || '', quem: x.dados?.tomador?.nome || '', total: x.dados?.total ?? null } } }, []);
+        toast('Pedido de cancelamento enviado ao escritório.'); fechar?.(); recarregar?.();
+      } catch (er) { err.textContent = er.message; b.disabled = false; }
+    } }, 'Pedir o cancelamento'));
+}
 export function formPedido(ctx) {
   const { api, recarregar, fechar } = ctx;
   const fixo = ctx.assunto || null; // pedido do DP (assunto já escolhido e texto-modelo)
@@ -247,10 +276,11 @@ const AJ = {
 };
 export function formNota(ctx) {
   const { api, recarregar, fechar } = ctx;
-  const st = { tipo: 'nfe', doc: '', nome: '', ie: '', end: '', email: '', fone: '', natureza: 'Venda', consumidor: 'Não', chaveRef: '', freteQuem: 'Sem frete', transp: '', transpDoc: '', vol: '', esp: '', peso: '',
+  const st = { tipo: 'nfse', doc: '', nome: '', ie: '', end: '', email: '', fone: '', natureza: 'Venda', consumidor: 'Não', chaveRef: '', freteQuem: 'Sem frete', transp: '', transpDoc: '', vol: '', esp: '', peso: '',
     forma: 'Pix', cond: 'À vista', parc: '', venc1: '', obs: '', servico: '', valor: '', local: '', ret: 'Não', quando: hojeISO().slice(0, 7) };
   const itens = [{ d: '', q: '1', u: 'UN', v: '' }];
   const compras = []; const arqs = [];
+  if (ctx.reenviar?.v === 2) st.tipo = 'nfse';
   const err = h('small', { class: 'ca-err', id: 'ca-nota-err' });
   const corpo = h('div', { class: 'ca-form' });
   const tabItens = h('div', { class: 'ca-itens' });
@@ -311,17 +341,22 @@ export function formNota(ctx) {
   const blocoCopiar = () => (copiaveis.length ? h('div', { class: 'ca-copiar', id: 'ca-copiar' }, h('div', { class: 'ca-sec' }, 'Copiar Nota:'),
     ...copiaveis.map((x) => { const L = linhaNota(x); return h('button', { type: 'button', class: 'ca-copn' + (copiada === x.id ? ' on' : ''), id: 'ca-copn-' + x.id, onclick: () => copiar(x) },
       h('span', null, h('b', null, L.numero || L.tipo), ` · ${L.quem}`), h('small', { class: 'ca-mut' }, [L.valor, L.data].filter(Boolean).join(' · '))); })) : null);
+  let nfBox = null;
   const desenha = () => {
     const nfe = st.tipo === 'nfe';
+    // Só NFS-e pelo app (NF-e não é emitida por aqui); pedidos antigos de NF-e abrem sem abas
+    const abas = null;
+    // NFS-e: formulário em três etapas, com o modelo do escritório (clienteNfseForm.js)
+    if (!nfe) { nfBox ||= formNfseApp({ ...ctx }); rc(corpo, abas, nfBox); return; }
     rc(corpo,
       blocoCopiar(),
-      h('div', { class: 'ca-seg', role: 'tablist' }, ...[['nfe', 'NF-e', 'nota de comércio (produto)'], ['nfse', 'NFS-e', 'nota de serviço']].map(([k, t, s]) => h('button', { type: 'button', class: st.tipo === k ? 'on' : '', id: 'ca-nota-' + k, onclick: () => { st.tipo = k; desenha(); } }, h('b', null, t), h('small', null, s)))),
-      h('div', { class: 'ca-sec' }, nfe ? 'Para quem é a nota' : 'Quem contratou o serviço'),
-      campo('CNPJ ou CPF', nfe ? AJ.doc : AJ.tom, inp(st, 'doc', { id: 'ca-n-doc', inputmode: 'numeric', placeholder: '00.000.000/0000-00' }), true),
-      campo('Nome ou razão social', AJ.nome, inp(st, 'nome', { id: 'ca-n-nome', maxlength: 120 }), true),
-      nfe ? campo('Inscrição estadual', AJ.ie, inp(st, 'ie', { id: 'ca-n-ie' })) : null,
-      campo('Endereço completo', AJ.end, inp(st, 'end', { id: 'ca-n-end', placeholder: 'Rua, número, bairro, cidade/UF, CEP' }), true),
-      h('div', { class: 'ca-2' }, campo('E-mail', AJ.email, inp(st, 'email', { id: 'ca-n-email', type: 'email' })), campo('Telefone', AJ.fone, inp(st, 'fone', { id: 'ca-n-fone', inputmode: 'tel' }))),
+      abas,
+      ...(nfe ? [h('div', { class: 'ca-sec' }, 'Para quem é a nota'),
+        campo('CNPJ ou CPF', AJ.doc, inp(st, 'doc', { id: 'ca-n-doc', inputmode: 'numeric', placeholder: '00.000.000/0000-00' }), true),
+        campo('Nome ou razão social', AJ.nome, inp(st, 'nome', { id: 'ca-n-nome', maxlength: 120 }), true),
+        campo('Inscrição estadual', AJ.ie, inp(st, 'ie', { id: 'ca-n-ie' })),
+        campo('Endereço completo', AJ.end, inp(st, 'end', { id: 'ca-n-end', placeholder: 'Rua, número, bairro, cidade/UF, CEP' }), true),
+        h('div', { class: 'ca-2' }, campo('E-mail', AJ.email, inp(st, 'email', { id: 'ca-n-email', type: 'email' })), campo('Telefone', AJ.fone, inp(st, 'fone', { id: 'ca-n-fone', inputmode: 'tel' })))] : []),
       ...(nfe ? [
         h('div', { class: 'ca-sec' }, 'Operação'),
         h('div', { class: 'ca-2' }, campo('Natureza da operação', AJ.nat, sel(st, 'natureza', ['Venda', 'Devolução', 'Remessa para conserto', 'Remessa em bonificação', 'Transferência', 'Outra'], { id: 'ca-n-nat', depois: desenha })),
@@ -340,35 +375,27 @@ export function formNota(ctx) {
         h('div', { class: 'ca-2' }, campo('Forma de pagamento', AJ.pag, sel(st, 'forma', ['Pix', 'Dinheiro', 'Boleto', 'Cartão de crédito', 'Cartão de débito', 'Transferência', 'Sem pagamento'], { id: 'ca-n-forma' })),
           campo('Condição', AJ.cond, sel(st, 'cond', ['À vista', 'A prazo'], { id: 'ca-n-cond', depois: desenha }))),
         st.cond === 'A prazo' ? h('div', { class: 'ca-2' }, campo('Parcelas', AJ.cond, inp(st, 'parc', { inputmode: 'numeric', placeholder: 'Ex.: 3' }), true), campo('1º vencimento', AJ.cond, inp(st, 'venc1', { type: 'date' }))) : null,
-      ] : [
-        h('div', { class: 'ca-sec' }, 'Serviço'),
-        campo('Descrição do serviço', AJ.serv, h('textarea', { class: 'ca-ta', id: 'ca-n-serv', rows: 3, oninput: (e) => { st.servico = e.target.value; } }, st.servico), true),
-        h('div', { class: 'ca-2' }, campo('Valor do serviço (R$)', AJ.valor, inp(st, 'valor', { id: 'ca-n-valor', inputmode: 'decimal', placeholder: '0,00' }), true), campo('Mês do serviço', AJ.quando, inp(st, 'quando', { type: 'month' }))),
-        campo('Local da prestação', AJ.local, inp(st, 'local', { id: 'ca-n-local', placeholder: 'Cidade/UF' }), true),
-        campo('Tem retenção de impostos?', AJ.ret, sel(st, 'ret', ['Não', 'Sim', 'Não sei'], { id: 'ca-n-ret' })),
-      ]),
+      ] : []),
       h('div', { class: 'ca-sec' }, 'Mais informações'),
       campo('Observações da nota', AJ.obs, h('textarea', { class: 'ca-ta', rows: 2, id: 'ca-n-obs', oninput: (e) => { st.obs = e.target.value; } }, st.obs)),
       campo('Anexos', AJ.anx, anexos(arqs)),
       err,
-      h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-nota-ok', onclick: (e) => enviar(e.currentTarget) }, 'Enviar solicitação'));
+      h('button', { type: 'button', class: 'ca-bt pri lg', id: 'ca-nota-ok', onclick: (e) => enviar(e.currentTarget) }, nfe ? 'Enviar solicitação' : 'Enviar para o escritório autorizar'));
     if (nfe) desenhaItens();
   };
   const enviar = async (b) => {
     const doc = st.doc.replace(/\D/g, '');
     const falta = [];
-    if (![11, 14].includes(doc.length)) falta.push('CNPJ ou CPF');
-    if (st.nome.trim().length < 3) falta.push('nome');
-    if (st.end.trim().length < 8) falta.push('endereço');
+    if (st.tipo === 'nfe') {
+      if (![11, 14].includes(doc.length)) falta.push('CNPJ ou CPF');
+      if (st.nome.trim().length < 3) falta.push('nome');
+      if (st.end.trim().length < 8) falta.push('endereço');
+    }
     if (st.tipo === 'nfe') {
       const ok = itens.filter((i) => i.d.trim() && n2(i.q) > 0 && n2(i.v) > 0);
       if (!ok.length || ok.length !== itens.filter((i) => i.d.trim() || i.v).length) falta.push('produtos (descrição, quantidade e valor)');
       if (st.natureza === 'Devolução' && st.chaveRef.replace(/\D/g, '').length !== 44) falta.push('chave da nota devolvida');
       if (st.cond === 'A prazo' && !(Number(st.parc) > 0)) falta.push('número de parcelas');
-    } else {
-      if (st.servico.trim().length < 5) falta.push('descrição do serviço');
-      if (!(n2(st.valor) > 0)) falta.push('valor do serviço');
-      if (st.local.trim().length < 3) falta.push('local da prestação');
     }
     if (falta.length) { err.textContent = 'Falta preencher: ' + falta.join(', ') + '.'; return; }
     const nfe = st.tipo === 'nfe';
@@ -389,6 +416,25 @@ export function formNota(ctx) {
 // resumo do pedido de nota (o cliente e o escritório veem o mesmo)
 export function resumoNota(d = {}) {
   const l = (t, v) => (v ? h('div', { class: 'ca-rl' }, h('small', null, t), h('span', null, v)) : null);
+  if (d.acao === 'cancelar') {
+    return h('div', { class: 'ca-card ca-resn' }, h('b', null, 'Pedido de cancelamento de NFS-e'), l('Nota', [d.ref?.num ? 'Nº ' + d.ref.num : '', d.ref?.quem].filter(Boolean).join(' · ')), l('Valor', d.ref?.total != null ? brl(d.ref.total) : ''),
+      l('Motivo', [d.motivoTxt, d.motivo].filter(Boolean).join(' · ')), d.devolvido ? l('Resposta do escritório', d.devolvido.motivo) : null);
+  }
+  if (d.v === 2) {
+    const t = d.tomador || {}; const sv = d.servico || {}; const tr = d.trib || {}; const c = calcular(d);
+    const rets = RETENCOES.filter(([k]) => Number(String(tr.ret?.[k] || '').replace(',', '.')) > 0).map(([k, n]) => `${n} ${tr.ret[k]}% (${brl(c.ret[k])})`);
+    return h('div', { class: 'ca-card ca-resn' },
+      h('b', null, 'NFS-e · nota de serviço'),
+      l('Tomador', [t.nome, docFmt(t.doc)].filter(Boolean).join(' · ')),
+      l('Endereço', [[t.logradouro, t.numero].filter(Boolean).join(', '), t.bairro, [t.cidade, t.uf].filter(Boolean).join('/'), t.cep ? 'CEP ' + t.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2') : ''].filter(Boolean).join(' · ')),
+      l('Contato', [t.email, t.fone].filter(Boolean).join(' · ')),
+      l('Serviço', [sv.nome, sv.cTribNac ? 'cód. ' + sv.cTribNac : '', sv.cNBS ? 'NBS ' + sv.cNBS : ''].filter(Boolean).join(' · ')),
+      l('Descrição', sv.descricao), l('Data e local', [dmy(d.data), sv.local].filter(Boolean).join(' · ')),
+      l('ISS', [(TRIB_ISS.find((x) => x[0] === tr.tribISS) || [])[1], (RET_ISS.find((x) => x[0] === tr.retISS) || [])[1], tr.aliqISS ? tr.aliqISS + '%' : ''].filter(Boolean).join(' · ')),
+      rets.length ? l('Retenções', rets.join(' · ')) : null,
+      l('Valor do serviço', brl(c.servico)), c.desconto ? l('Desconto', brl(c.desconto)) : null, c.totRet ? l('Líquido', brl(c.liquido)) : null,
+      l('Observações', d.obs), d.devolvido ? l('Motivo da devolução', d.devolvido.motivo) : null);
+  }
   const nfe = d.tipo !== 'nfse';
   return h('div', { class: 'ca-card ca-resn' },
     h('b', null, nfe ? 'NF-e · nota de comércio (produto)' : 'NFS-e · nota de serviço'),

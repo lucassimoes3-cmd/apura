@@ -340,6 +340,24 @@ export class SupabaseStore {
   }
   async testarSefazNetlify(empresaId) { if (window.__FAKE_NETLIFY__) return window.__FAKE_NETLIFY__; return this._netlify({ acao: 'testar', empresa_id: empresaId }); }
   async testarConexao(empresaId) { return this._funcao('apura-captura', { acao: 'testar', empresa_id: empresaId }); }
+  // NFS-e pelo app do cliente: emissão e cancelamento pela Sefin Nacional (Edge Function apura-nfse)
+  // NFS-e pelo app do cliente: emissão e cancelamento pela Sefin Nacional. Vai pela função do Netlify (Node/OpenSSL),
+  // porque a Sefin derruba a conexão aberta pelas funções do Supabase; se a do Netlify não existir (ex.: teste local),
+  // usa a do Supabase.
+  async _nfse(body) {
+    const { data } = await this.sb.auth.getSession(); const tk = data?.session?.access_token;
+    if (!tk) return this._funcao('apura-nfse', body);
+    let r = null;
+    try { r = await fetch('/.netlify/functions/apura-nfse', { method: 'POST', headers: { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { r = null; }
+    if (!r || r.status === 404) return this._funcao('apura-nfse', body);
+    if (r.status >= 500 && !/json/i.test(r.headers.get('content-type') || '')) throw new Error('A Sefin Nacional demorou a responder; tente de novo em alguns minutos.');
+    const j = await r.json().catch(() => ({}));
+    if (j.erro) throw new Error(j.erro);
+    if (!r.ok) throw new Error(r.status >= 500 ? 'A Sefin Nacional demorou a responder; tente de novo em alguns minutos.' : `O Netlify respondeu ${r.status}.`);
+    return j;
+  }
+  async nfseEmitir(empresa, item) { return this._nfse({ acao: 'emitir', empresa, item }); }
+  async nfseCancelar(empresa, item) { return this._nfse({ acao: 'cancelar', empresa, item }); }
   // busca pela chave, em partes; as que vierem só com o resumo recebem a Ciência e são buscadas de novo uma vez
   async buscarPorChave(empresaId, chaves, aoAndar) {
     const fila = [...chaves]; const tot = { completas: [], resumos: [], fora: [], naoAchou: [], parou: '' }; const rebusca = new Set(); let feitas = 0;
