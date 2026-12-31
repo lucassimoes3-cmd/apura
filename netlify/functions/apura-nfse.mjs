@@ -6,7 +6,7 @@
 import https from 'node:https';
 import tls from 'node:tls';
 import zlib from 'node:zlib';
-import { constants } from 'node:crypto';
+import { constants, createHmac, createHash } from 'node:crypto';
 import forge from 'node-forge';
 import { versaoDoAmbiente, outraVersao, recusaDeLeiaute, dpsAssinada, cancelamentoAssinado, lerNfse, errosSefin, agoraBR } from '../../supabase/functions/_fonte/nfse.js';
 
@@ -172,8 +172,21 @@ async function carregar(empresa, itemId, auth) {
   return { cert, emp, it, m, itens, amb: m.ambiente === 'producao' ? 1 : 2 };
 }
 
-async function emitir(empresa, itemId, auth, t0) {
-  const { cert, emp, it, m, amb } = await carregar(empresa, itemId, auth);
+// emissão automática (pedido do cliente numa empresa no automático): tudo pelo segredo do servidor
+const segredoAuto = () => { const seg = process.env.APURA_CERT_KEY; if (!seg || seg.length < 16) throw new Error('Falta cadastrar APURA_CERT_KEY nas variáveis do Netlify.'); return createHmac('sha256', seg).update('apura-nfse-auto-v1').digest('hex'); };
+async function carregarAuto(itemId, auth) {
+  const seg = segredoAuto();
+  const base = await rpc('apura_nfse_auto_carregar', { p_item: itemId, p_seg: seg }, auth);
+  if (!base?.dado) throw new Error('Cadastre o certificado digital A1 desta empresa (Cadastro › Certificado digital) para emitir pelo apura.');
+  const { pfx, senha } = JSON.parse(await decifrar(base.dado));
+  const cert = abrirPfx(pfx, senha);
+  if (cert.validade < new Date()) throw new Error('O certificado desta empresa está vencido.');
+  const emp = base.emp; const it = base.item; const m = emp.perfil_fiscal?.nfse || {};
+  return { cert, emp, it, m, amb: m.ambiente === 'producao' ? 1 : 2, proximo: (serie, amb) => rpc('apura_nfse_auto_proximo', { p_item: itemId, p_seg: seg, p_serie: serie, p_amb: amb }, auth), semPdf: true };
+}
+async function emitir(empresa, itemId, auth, t0, fonte = null) {
+  const ctx = fonte || await carregar(empresa, itemId, auth);
+  const { cert, emp, it, m, amb } = ctx;
   const d = it.dados || {};
   if (d.v !== 2) throw new Error('Este pedido não é do formulário de NFS-e do app.');
   if (d.nf?.chave) throw new Error('Esta nota já foi emitida.');
@@ -191,7 +204,7 @@ async function emitir(empresa, itemId, auth, t0) {
   const totTrib = tt.tipo === 'sn' && num(tt.sn) > 0 ? { sn: num(tt.sn) } : tt.tipo === 'pct' ? { fed: num(tt.fed), est: num(tt.est), mun: num(tt.mun) } : {};
   const serie = String(m.serie || '900').replace(/\D/g, '').slice(0, 5) || '900';
   let nDPS;
-  try { nDPS = await rpc('apura_nfse_proximo', { p_empresa: empresa, p_serie: serie, p_amb: amb }, auth); }
+  try { nDPS = ctx.proximo ? await ctx.proximo(serie, amb) : await rpc('apura_nfse_proximo', { p_empresa: empresa, p_serie: serie, p_amb: amb }, auth); }
   catch (e) { throw new Error(/apura_nfse_proximo/.test(String(e.message)) ? 'Rode o schema_v31.sql no Supabase para emitir NFS-e.' : e.message); }
   const x = {
     versao: versaoDoAmbiente(amb), tpAmb: String(amb), dhEmi: agoraBR(), serie, nDPS, dCompet: d.data || agoraBR().slice(0, 10), cLocEmi,
@@ -221,7 +234,7 @@ async function emitir(empresa, itemId, auth, t0) {
   if (!nf.chave) nf.chave = j?.chaveAcesso || j?.ChaveAcesso || '';
   // DANFSe (PDF): o ambiente nacional gera; se não der tempo ou não vier, o apura. mostra o link de consulta
   let pdfB64 = null;
-  for (const url of [`${HOST[amb].adn}/danfse/${nf.chave}`, `${HOST[amb].adn}/contribuintes/danfse/${nf.chave}`]) {
+  for (const url of ctx.semPdf ? [] : [`${HOST[amb].adn}/danfse/${nf.chave}`, `${HOST[amb].adn}/contribuintes/danfse/${nf.chave}`]) {
     if (Date.now() - t0 > ORCAMENTO_MS) break;
     try { const p = await pedir(url, { cert, aceita: 'application/pdf, */*', limite: 3000 }); if (p.ok && ehPdf(p.buf)) { pdfB64 = p.buf.toString('base64'); break; } } catch { /* tenta o próximo */ }
   }
@@ -271,6 +284,46 @@ async function pdfOficial(empresa, itemId, auth) {
   return { ok: false, amb: a, motivo: tent.join(' | ') || 'o ambiente nacional não respondeu' };
 }
 
+// guarda o XML da nota emitida no armazenamento, na pasta do cliente desta empresa (com o login do cliente)
+async function guardarXml(esc, emp, nome, xml, auth) {
+  const caminho = `${esc}/${emp}/cli/${Date.now().toString(36)}-${nome}`;
+  const r = await fetch(`${SB_URL}/storage/v1/object/cliente/${caminho.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: auth, 'Content-Type': 'application/xml', 'x-upsert': 'false' }, body: xml });
+  if (!r.ok) throw new Error(`Não deu para guardar o XML (${r.status}).`);
+  return caminho;
+}
+// notificação para o escritório (no celular e no computador), pela função de notificações do Supabase
+async function avisarEscritorio(emp, titulo, corpo, auth) {
+  try { await fetch(`${SB_URL}/functions/v1/apura-push`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'enviar', emp, titulo, corpo, url: '/cliente', urlContador: `/contador?abrir=pedidos&emp=${emp}`, tag: `auto-${emp}-${Date.now()}` }) }); } catch { /* sem notificação */ }
+}
+const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+async function emitirAuto(itemId, auth, t0) {
+  const ini = await rpc('apura_cli_nfse_auto_iniciar', { p_item: itemId }, auth); // confere e trava (login do cliente)
+  const seg = segredoAuto();
+  let it = null; let emp = null;
+  const fim = (res) => rpc('apura_nfse_auto_concluir', { p_item: itemId, p_seg: seg, p_res: res }, auth);
+  try {
+    const fonte = await carregarAuto(itemId, auth); it = fonte.it; emp = fonte.emp;
+    const r = await emitir(ini.empresa, itemId, auth, t0, fonte);
+    const d = it.dados || {}; const nome = emp.razao || 'Empresa';
+    if (!r.ok) {
+      await fim({ ok: false, motivo: r.motivo, amb: r.amb });
+      await avisarEscritorio(ini.empresa, `${nome} · NFS-e automática falhou`, `Pedido para ${d.tomador?.nome || 'tomador'} (${brl(d.total)}): ${String(r.motivo || '').slice(0, 140)}. Está em Pedidos › Autorizar.`, auth);
+      return { ok: false, amb: r.amb, motivo: r.motivo };
+    }
+    const base = `NFSe ${r.nf.num || ''} ${String(d.tomador?.nome || '').slice(0, 30)}`.replace(/[^\p{L}\p{N} _-]/gu, '').trim();
+    let xml = null; try { xml = { a: await guardarXml(ini.escritorio, ini.empresa, `${base}.xml`, r.xml, auth), n: `${base}.xml` }; } catch { /* a nota já existe; o XML fica no ambiente nacional */ }
+    const nf = { num: r.nf.num, serie: r.nf.serie || '', emissao: r.nf.emissao, chave: r.nf.chave, total: r.nf.total || d.total, amb: r.amb };
+    await fim({ ok: true, nf, xml });
+    await avisarEscritorio(ini.empresa, `${nome} · NFS-e nº ${nf.num} emitida${r.amb === 2 ? ' (teste)' : ''}`, `O cliente pediu e a nota saiu automaticamente para ${d.tomador?.nome || 'o tomador'} · ${brl(nf.total)}.`, auth);
+    return { ok: true, amb: r.amb, nf, xml };
+  } catch (e) {
+    const motivo = String(e?.message || e);
+    try { await fim({ ok: false, motivo }); } catch { /* o pedido continua para o escritório */ }
+    await avisarEscritorio(ini.empresa, `${emp?.razao || 'Cliente'} · NFS-e automática falhou`, `${motivo.slice(0, 160)}. O pedido está em Pedidos › Autorizar.`, auth);
+    return { ok: false, motivo };
+  }
+}
+
 export default async (req) => {
   const t0 = Date.now();
   if (req.method !== 'POST') return resp({ erro: 'Use POST.' }, 405);
@@ -279,10 +332,12 @@ export default async (req) => {
   const b = await req.json().catch(() => ({}));
   if (!b.empresa) return resp({ erro: 'Informe a empresa.' }, 400);
   try {
+    if (b.acao === 'auto_registrar') { await rpc('apura_nfse_auto_registrar', { p_hash: createHash('sha256').update(segredoAuto()).digest('hex') }, auth); return resp({ ok: true }); }
     if (b.acao === 'cert_enviar') return resp(await certClienteEnviar(b.empresa, b.pfx_b64, b.senha, auth));
     if (b.acao === 'cert_aprovar') return resp(await certAprovar(b.empresa, auth));
     if (!b.item) return resp({ erro: 'Informe o pedido.' }, 400);
     if (b.acao === 'emitir') return resp(await emitir(b.empresa, b.item, auth, t0));
+    if (b.acao === 'emitir_auto') return resp(await emitirAuto(b.item, auth, t0));
     if (b.acao === 'cancelar') return resp(await cancelar(b.empresa, b.item, auth));
     if (b.acao === 'pdf') return resp(await pdfOficial(b.empresa, b.item, auth));
     return resp({ erro: 'Ação desconhecida.' }, 400);

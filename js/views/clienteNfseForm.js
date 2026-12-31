@@ -235,8 +235,16 @@ export function formNfseApp(ctx) {
     const dados = pedido(); dados.total = calcular(dados).base;
     b.disabled = true;
     try {
-      await api.pedir({ tipo: 'nota', titulo: `NFS-e para ${dados.tomador.nome}`.slice(0, 160), texto: brl(dados.total), dados }, []);
-      toast('Pedido enviado. O escritório confere e autoriza; a nota chega aqui.'); fechar?.(); recarregar?.();
+      // empresa no automático: o servidor emite na hora e avisa o escritório (sem a notificação de "pedido novo")
+      const auto = modelo.auto === true && !!api.nfseAuto;
+      const id = await api.pedir({ tipo: 'nota', titulo: `NFS-e para ${dados.tomador.nome}`.slice(0, 160), texto: brl(dados.total), dados }, [], { semAviso: auto });
+      if (auto && id) {
+        b.textContent = 'Emitindo sua nota…';
+        let r = null; try { r = await api.nfseAuto(id); } catch (e2) { r = { ok: false, motivo: e2.message }; }
+        if (r?.ok) toast(`Sua NFS-e nº ${r.nf?.num || ''} foi emitida${r.amb === 2 ? ' (teste, sem valor fiscal)' : ''}. Ela já está em Notas fiscais.`);
+        else toast('Pedido enviado. O escritório vai conferir e concluir a emissão; a nota chega aqui.');
+      } else toast('Pedido enviado. O escritório confere e autoriza; a nota chega aqui.');
+      fechar?.(); recarregar?.();
     } catch (e) { err.textContent = e.message; b.disabled = false; }
   };
   const desenha = () => {

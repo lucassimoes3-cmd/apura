@@ -308,7 +308,9 @@ export async function viewCaptura({ S, cabecalho, abrirEmpresa, seletorComp }) {
   async function baixarXml(n) { const x = await store.xmlCapturado(n.id); if (!x) return toast('XML não disponível (modo demonstração ou nota só com resumo).'); baixar(new Blob([x], { type: 'text/xml' }), `${n.chave}.xml`); }
   async function pdf(n) {
     const x = await store.xmlCapturado(n.id); if (!x) return toast('XML não disponível (modo demonstração ou nota só com resumo).');
-    try { imprimir(documentoDe(x), `${CURTO[n.tipo] || 'Nota'} ${n.numero} - ${n.emit_nome}`, { semMarca: true }); } catch (err) { toast(err.message); }
+    const titulo = `${CURTO[n.tipo] || 'Nota'} ${n.numero} - ${n.emit_nome}`;
+    try { if (/<(?:\w+:)?infNFSe\b/.test(x)) { const [{ danfseOficial }, { imprimirSozinho }] = await Promise.all([import('../fiscal/danfseOficial.js'), import('./clienteServicos.js')]); imprimirSozinho(await danfseOficial(x), titulo); return; }
+      imprimir(documentoDe(x), titulo, { semMarca: true }); } catch (err) { toast(err.message); }
   }
   async function baixarZip(e, ns) {
     const l = ns.filter((n) => n.situacao === 'completa' || n.tipo === 'saida'); const arqs = [];

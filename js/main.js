@@ -75,6 +75,7 @@ function prepararInstalacao() {
   if (naContador() && !document.querySelector('meta[name=apple-mobile-web-app-title]')) document.head.append(h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-title', content: 'Contador' }));
   let t = document.querySelector('link[rel=apple-touch-icon]'); if (!t) { t = h('link', { rel: 'apple-touch-icon' }); document.head.appendChild(t); }
   t.setAttribute('href', cli ? '/assets/cliente-180.png' : '/assets/apura-180.png');
+  if (/^\/(cliente(\/|$)|c\/)/.test(location.pathname) || new URLSearchParams(location.search).has('cliente')) modoAplicativo();
   if ('serviceWorker' in navigator && !window.__teste) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 async function iniciar() {
@@ -446,6 +447,18 @@ function aplicarMarcaCli(m) {
   document.querySelector('link[rel=manifest]')?.setAttribute('href', '/cliente.webmanifest'); document.querySelector('link[rel=apple-touch-icon]')?.setAttribute('href', '/assets/cliente-180.png');
   if (!document.querySelector('link[rel=manifest]')) document.head.append(h('link', { rel: 'manifest', href: '/cliente.webmanifest' }), h('link', { rel: 'apple-touch-icon', href: '/assets/cliente-180.png' }));
   if (!document.querySelector('meta[name=apple-mobile-web-app-title]')) document.head.append(h('meta', { name: 'apple-mobile-web-app-title', content: 'Meu contador' }));
+  modoAplicativo();
+}
+// 1.31: app do cliente com cara de aplicativo no celular: tela travada, sem zoom e sem a página "elástica"
+function modoAplicativo() {
+  const vp = document.querySelector('meta[name=viewport]') || document.head.appendChild(h('meta', { name: 'viewport' }));
+  vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+  if (!document.querySelector('meta[name=apple-mobile-web-app-capable]')) document.head.append(h('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'mobile-web-app-capable', content: 'yes' }), h('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' }));
+  document.documentElement.classList.add('ca-modoapp');
+  if (modoAplicativo.feito) return; modoAplicativo.feito = true;
+  // o Safari do iPhone ignora o user-scalable: o zoom de pinça é barrado aqui
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 }
 // endereço próprio do escritório: apuraweb.com.br/cliente/nome-do-escritorio (nos testes, ?cliente=nome)
 function enderecoCliente() {

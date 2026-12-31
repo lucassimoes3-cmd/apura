@@ -6,11 +6,13 @@ import { feriadosDoAno } from '../feriados.js';
 import { linhaNota } from '../fiscal/notaXml.js';
 import { calcular, TRIB_ISS, RET_ISS, RETENCOES, MOTIVOS_CANC } from '../fiscal/nfseModelo.js';
 import { formNfseApp } from './clienteNfseForm.js';
-import { danfse } from '../fiscal/danfe.js';
+import { danfseOficial } from '../fiscal/danfseOficial.js';
 // PDF da NFS-e (DANFSe) montado a partir do XML, quando a Sefin não devolveu o PDF: abre para imprimir ou salvar em PDF
+// consulta pública da NFS-e no portal nacional (o mesmo endereço do QR Code do DANFSe)
+export const urlConsultaNfse = (chave) => `https://www.nfse.gov.br/ConsultaPublica?tpc=1&chave=${encodeURIComponent(String(chave || '').replace(/[^0-9A-Z]/gi, ''))}`;
 async function pdfDoXml(api, xmlA, titulo) {
   if (!api?.textoArq) { toast('Na prévia o PDF não é gerado.'); return; }
-  try { const xml = await api.textoArq(xmlA); imprimirSozinho(danfse(xml), titulo || 'NFS-e'); } catch (e) { toast(e.message || 'Não foi possível montar o PDF.'); }
+  try { const xml = await api.textoArq(xmlA); imprimirSozinho(await danfseOficial(xml), titulo || 'NFS-e'); } catch (e) { toast(e.message || 'Não foi possível montar o PDF.'); }
 }
 // imprime o documento numa página à parte (moldura invisível): no PDF sai só a nota, sem nada do app por trás
 export function imprimirSozinho(doc, titulo) {
@@ -21,7 +23,7 @@ export function imprimirSozinho(doc, titulo) {
   d.open(); d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title></title><link rel="stylesheet" href="/css/app.css"><style>html,body{background:#fff;margin:0}.danfe{width:auto}@page{size:A4 portrait;margin:8mm}</style></head><body></body></html>'); d.close();
   d.title = titulo; d.body.appendChild(d.adoptNode(doc));
   const antes = document.title; document.title = titulo;
-  const vai = () => { setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } finally { document.title = antes; } }, 60); };
+  const vai = () => { Promise.race([d.fonts?.ready, new Promise((r) => setTimeout(r, 3000))]).finally(() => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } finally { document.title = antes; } }, 60)); };
   const css = d.querySelector('link'); if (css.sheet) vai(); else { css.onload = vai; css.onerror = vai; }
 }
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
@@ -183,7 +185,7 @@ export function listaNotas(ctx) {
           h('span', { class: 'ca-notav' }, h('b', null, L.valor), h('small', { class: 'ca-mut' }, L.data))),
         x.status !== 'concluido' || d.cancelada || d.acao ? h('div', { class: 'ca-notas-st' }, pill(sitTxt(x))) : (pdf || xml) ? h('div', { class: 'ca-bts' },
           pdf ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(pdf.a, pdf.n) }, icon('nfse', 14), ' PDF')
-            : xml && d.tipo === 'nfse' && d.nf?.amb === 2 ? h('button', { type: 'button', class: 'ca-bt', id: 'ca-nota-pdf-' + x.id, onclick: () => pdfDoXml(api, xml.a, `NFS-e ${d.nf?.num || ''} ${L.quem || ''}`.trim()) }, icon('nfse', 14), ' PDF') : null,
+            : xml && d.tipo === 'nfse' ? h('button', { type: 'button', class: 'ca-bt', id: 'ca-nota-pdf-' + x.id, onclick: () => pdfDoXml(api, xml.a, `NFS-e ${d.nf?.num || ''} ${L.quem || ''}`.trim()) }, icon('nfse', 14), ' PDF') : null,
           xml ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(xml.a, xml.n) }, icon('baixar', 14), ' XML') : null) : null);
     }) : [h('p', { class: 'ca-mut', style: { textAlign: 'center', padding: '18px 0' } }, 'Nenhuma nota com essa busca.')]));
   };
@@ -198,9 +200,10 @@ export function detalhePedido(ctx, x) {
     h('div', { class: 'ca-gl' }, h('b', null, x.titulo), pill(sitTxt(x))),
     d.enviada ? h('small', { class: 'ca-mut' }, `Enviada pelo escritório em ${dmy(x.criado_em)}`) : d.devolvido ? null : h('div', { class: 'ca-pass' }, ...['Solicitação enviada', x.tipo === 'nota' ? 'Em emissão' : 'Em andamento', x.tipo === 'nota' ? 'Nota pronta' : 'Concluído'].map((t, i) => h('span', { class: (['aberto', 'andamento', 'concluido'].indexOf(x.status === 'respondido' ? 'concluido' : x.status) >= i) ? 'ok' : '' }, h('i', null, String(i + 1)), t))),
     x.status === 'concluido' && arqs.length ? h('div', { class: 'ca-card ca-pronto' }, h('b', null, x.tipo === 'nota' ? 'Sua nota está pronta' : 'Arquivos do escritório'),
-      !x.arquivo && d.xml?.a && d.tipo === 'nfse' && !d.acao && d.nf?.amb === 2 ? h('div', { class: 'ca-gl' }, h('span', null, '📄 ', 'DANFSe (PDF da nota de teste)'), h('span', { class: 'ca-bts' },
-        h('button', { type: 'button', class: 'ca-bt', id: 'ca-det-pdf', onclick: () => pdfDoXml(api, d.xml.a, `NFS-e ${d.nf?.num || ''} TESTE`) }, 'Ver / salvar PDF'))) : null,
-      !x.arquivo && d.tipo === 'nfse' && !d.acao && d.nf?.num && d.nf?.amb !== 2 ? h('div', { class: 'ca-gl', id: 'ca-det-sempdf' }, h('span', null, '📄 ', 'PDF oficial da nota'), h('small', { class: 'ca-mut' }, 'ainda não disponível')) : null,
+      !x.arquivo && d.xml?.a && d.tipo === 'nfse' && !d.acao ? h('div', { class: 'ca-gl' }, h('span', null, '📄 ', d.nf?.amb === 2 ? 'PDF da nota (teste)' : 'PDF da nota (DANFSe)'), h('span', { class: 'ca-bts' },
+        h('button', { type: 'button', class: 'ca-bt', id: 'ca-det-pdf', onclick: () => pdfDoXml(api, d.xml.a, `NFS-e ${d.nf?.num || ''}${d.nf?.amb === 2 ? ' TESTE' : ''}`) }, 'Ver / salvar PDF'))) : null,
+      d.tipo === 'nfse' && !d.acao && d.nf?.chave && d.nf?.amb !== 2 ? h('div', { class: 'ca-gl', id: 'ca-det-portal' }, h('span', null, '🔎 ', 'Conferir no portal nacional'), h('span', { class: 'ca-bts' },
+        h('a', { class: 'ca-bt', id: 'ca-det-portal-a', href: urlConsultaNfse(d.nf.chave), target: '_blank', rel: 'noopener' }, 'Abrir'))) : null,
       ...arqs.map((f) => h('div', { class: 'ca-gl' }, h('span', null, '📄 ', f.n || 'arquivo'), h('span', { class: 'ca-bts' },
         /\.pdf$/i.test(f.n || '') ? h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.verArq(f.a, f.n) }, 'Ver / imprimir') : null,
         h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, icon('baixar', 14), ' Baixar'))))) : null,

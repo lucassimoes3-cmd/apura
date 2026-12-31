@@ -1,7 +1,7 @@
 // apura. — Biblioteca fiscal: os manuais por segmento, as regras (base legal, vigência, nível) e os prazos do calendário.
 // O Mestre aprova regras condicionais para virarem automáticas.
 import { h, icon, toast, fmtData } from '../ui.js';
-import { SEGMENTOS, REGIME_ESPECIAL, REGRAS, NIVEIS, TRIBUTOS, PRAZOS, perguntasDe, nivelEfetivo } from '../fiscal/biblioteca.js';
+import { SEGMENTOS, GRUPOS_SEG, REGIME_ESPECIAL, REGRAS, NIVEIS, TRIBUTOS, PRAZOS, perguntasDe, nivelEfetivo } from '../fiscal/biblioteca.js';
 
 let SEL = 'restaurante'; let TRIB = ''; let ABA = 'regras';
 export async function viewBiblioteca({ S, cabecalho }) {
@@ -18,7 +18,7 @@ export async function viewBiblioteca({ S, cabecalho }) {
     const sg = todos.find((x) => x.id === SEL) || todos[0];
     const cadeia = sg.id === 'fain_tare' ? ['fain_tare'] : sg.base ? [sg.base, sg.id] : [sg.id];
     const regras = REGRAS.filter((r) => cadeia.includes(r.seg) && (!TRIB || r.tributo === TRIB));
-    const lado = h('div', { class: 'blado' }, ...['Comércio', 'Indústria', 'Construção'].map((g) => h('div', null, h('div', { class: 'navsec' }, g), ...todos.filter((x) => x.grupo === g).map((x) => h('button', { type: 'button', class: 'bseg' + (x.id === sg.id ? ' on' : ''), onclick: () => { SEL = x.id; desenha(); } }, h('i', { style: { background: x.cor } }), x.nome)))),
+    const lado = h('div', { class: 'blado' }, ...GRUPOS_SEG.map((g) => h('div', null, h('div', { class: 'navsec' }, g), ...todos.filter((x) => x.grupo === g).map((x) => h('button', { type: 'button', class: 'bseg' + (x.id === sg.id ? ' on' : ''), onclick: () => { SEL = x.id; desenha(); } }, h('i', { style: { background: x.cor } }), x.nome)))),
       h('div', { class: 'navsec' }, 'Regimes especiais'), h('button', { type: 'button', class: 'bseg' + (sg.id === 'fain_tare' ? ' on' : ''), onclick: () => { SEL = 'fain_tare'; desenha(); } }, h('i', { style: { background: REGIME_ESPECIAL.cor } }), REGIME_ESPECIAL.nome));
     const linhaRegra = (r, i) => {
       const nv = nivelEfetivo(r, aprovadas);
@@ -38,7 +38,7 @@ export async function viewBiblioteca({ S, cabecalho }) {
       h('div', { class: 'bwrap' }, lado,
         h('div', { class: 'bmain' },
           h('div', { class: 'bhero', style: { '--c': sg.cor } }, h('div', null, h('small', null, sg.grupo || 'Regime especial'), h('h2', null, sg.nome)),
-            h('a', { class: 'btn ghost sm', href: '/assets/manuais/' + sg.manual, target: '_blank', rel: 'noopener' }, icon('doc', 14), 'Abrir o manual (PDF)')),
+            sg.manual ? h('a', { class: 'btn ghost sm', href: '/assets/manuais/' + sg.manual, target: '_blank', rel: 'noopener' }, icon('doc', 14), 'Abrir o manual (PDF)') : h('span', { class: 'pill' }, sg.base ? 'Segue o segmento geral' : 'Sem manual próprio')),
           h('ul', { class: 'bres' }, ...sg.resumo.map((t) => h('li', null, t))),
           h('div', { class: 'tabs2' }, ...[['regras', `Regras (${REGRAS.filter((r) => cadeia.includes(r.seg)).length})`], ['cadastro', 'Perguntas do cadastro'], ['prazos', 'Prazos do calendário']].map(([k, t]) => h('button', { class: ABA === k ? 'on' : '', onclick: () => { ABA = k; desenha(); } }, t))),
           ...corpo,

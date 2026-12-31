@@ -273,22 +273,30 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     for (const x of D.pedidosTodos.slice(0, 12)) L.push({ p: 1, d: x.respondido_em || x.criado_em, ic: x.tipo === 'nota' ? 'nfse' : x.tipo === 'certidao' ? 'cert' : 'enviar', t: x.titulo, sub: (x.tipo === 'nota' ? 'Nota fiscal' : x.tipo === 'certidao' ? 'Certidão' : 'Pedido') + ' · ' + dmy(x.criado_em), pill: sitTxt(x), nv: !x.visto, f: () => ctx.abrirPedido(x) });
     for (const x of D.notas.filter((y) => !y.do_cliente).slice(0, 6)) L.push({ p: 1, d: x.criado_em, ic: 'nfse', t: x.titulo, sub: 'Nota fiscal · ' + dmy(x.criado_em), nv: !x.visto, f: () => abrirNotas() });
     for (const x of D.recebidos.slice(0, 6)) L.push({ p: 1, d: x.criado_em, ic: 'caixa', t: x.titulo, sub: 'Documento recebido · ' + dmy(x.criado_em), nv: !x.visto, f: () => abrirReceb() });
-    for (const c of D.comunicados.slice(0, 6)) L.push({ p: 1, d: c.criado_em, ic: 'sino', t: c.titulo, sub: 'Comunicado · ' + dmy(c.criado_em), nv: !c.visto, f: () => abrirCom(c) });
     L.sort((a, b) => a.p - b.p || String(b.d || '').localeCompare(String(a.d || '')));
-    const linhas = L.slice(0, 8);
-    return h('div', { class: 'ca-card ca-ativ', id: 'ca-ativ' }, h('div', { class: 'ca-ativ-cab' }, h('b', null, 'Atividade')),
-      linhas.length ? h('div', null, ...linhas.map((x) => h('button', { type: 'button', class: 'ca-ativ-l' + (x.nv && !preview ? ' nv' : ''), onclick: x.f },
-        h('span', { class: 'ca-ativ-ic' }, icon(x.ic, 16)), h('span', { class: 'ca-ativ-tx' }, h('b', null, x.t), h('small', null, x.sub)),
-        x.pill ? h('span', { class: 'ca-pill ' + x.pill[1] }, x.pill[0]) : null)))
-        : h('p', { class: 'ca-mut ca-ativ-vz' }, 'Nada por aqui ainda. Quando o escritório enviar guias, notas ou avisos, eles aparecem aqui.'));
+    // 1.31: na tela inicial só as 3 primeiras; "Ver todas" abre a lista inteira
+    const linha = (x) => h('button', { type: 'button', class: 'ca-ativ-l' + (x.nv && !preview ? ' nv' : ''), onclick: x.f },
+      h('span', { class: 'ca-ativ-ic' }, icon(x.ic, 16)), h('span', { class: 'ca-ativ-tx' }, h('b', null, x.t), h('small', null, x.sub)),
+      x.pill ? h('span', { class: 'ca-pill ' + x.pill[1] }, x.pill[0]) : null);
+    const verTodas = () => folha('Atividade', 'pend', h('div', { class: 'ca-card ca-ativ' }, ...L.slice(0, 40).map(linha)));
+    return h('div', { class: 'ca-card ca-ativ', id: 'ca-ativ' }, h('div', { class: 'ca-ativ-cab' }, h('b', null, 'Atividade'), L.length > 3 ? h('button', { type: 'button', class: 'ca-lnk ca-vertodas', id: 'ca-ativ-todas', onclick: verTodas }, `Ver todas (${L.length})`) : null),
+      L.length ? h('div', null, ...L.slice(0, 3).map(linha))
+        : h('p', { class: 'ca-mut ca-ativ-vz' }, 'Nada por aqui ainda. Quando o escritório enviar guias, notas ou documentos, eles aparecem aqui.'));
   };
-  const inicioPc = () => h('div', { class: 'ca-pag ca-pcpag ca-novo-ini' }, resumo('pc'), ...avisos(), acoes(), atividade());
+  // comunicados do escritório: os 2 mais recentes, e "Ver todos"
+  const comunicadosIni = () => {
+    const l = D.comunicados || []; if (!l.length) return null;
+    return h('div', { class: 'ca-card ca-ativ', id: 'ca-coms-ini' }, h('div', { class: 'ca-ativ-cab' }, h('b', null, 'Comunicados'), l.length > 2 ? h('button', { type: 'button', class: 'ca-lnk ca-vertodas', id: 'ca-coms-todos', onclick: () => abrirComs() }, `Ver todos (${l.length})`) : null),
+      h('div', null, ...l.slice(0, 2).map((c) => h('button', { type: 'button', class: 'ca-ativ-l' + (!c.visto && !preview ? ' nv' : ''), onclick: () => abrirCom(c) },
+        h('span', { class: 'ca-ativ-ic' }, icon('sino', 16)), h('span', { class: 'ca-ativ-tx' }, h('b', null, c.titulo), h('small', null, 'Comunicado · ' + dmy(c.criado_em)))))));
+  };
+  const inicioPc = () => h('div', { class: 'ca-pag ca-pcpag ca-novo-ini' }, resumo('pc'), ...avisos(), acoes(), atividade(), comunicadosIni());
   let topoRef = null;
   const corpoApp = h('div', { class: 'ca-corpo' });
   const navInf = h('div', { class: 'ca-nav' });
   const desenha = () => {
     const naoVistos = (l) => l.filter((x) => !x.visto).length;
-    const ini = h('div', { class: 'ca-pag ca-novo-ini' }, resumo('cel ca-sobe'), ...avisos(), acoes(), atividade());
+    const ini = h('div', { class: 'ca-pag ca-novo-ini' }, resumo('cel ca-sobe'), ...avisos(), acoes(), atividade(), comunicadosIni());
     // aba Documentos: pagamentos e arquivos, no mesmo desenho dos serviços (ícone, título e subtítulo)
     const n = (x) => x || 0;
     const docs = h('div', { class: 'ca-pag' },
@@ -424,7 +432,7 @@ export function telaClienteApp({ root, S, acessos, sair }) {
       abrir: (it) => abrirArquivoCli(st, it.arquivo, it.arquivo_nome, true),
       verArq: (c, n) => abrirArquivoCli(st, c, n, true),
       baixarArq: (c, n) => abrirArquivoCli(st, c, n),
-      textoArq: async (c) => { const u = await st.cliLink(c); const r = await fetch(u); if (!r.ok) throw new Error('Não foi possível abrir o arquivo.'); return r.text(); },
+      textoArq: async (c) => new TextDecoder().decode(await st.cliBytes(c)),
       ver: (ids) => st.cliVer(ids),
       // certificado digital enviado pelo próprio cliente (vai direto ao servidor; ninguém baixa nem vê a senha)
       certEnviar: async (f, senha) => {
@@ -443,7 +451,8 @@ export function telaClienteApp({ root, S, acessos, sair }) {
         const c = await up(l[0]); await st.cliResponder(it.id, t, c, l[0]?.name || ''); avE(`Documento enviado: ${it.titulo}`, 'solic');
         for (const f of l.slice(1)) { const c2 = await up(f); await st.cliEnviarMsg(emp.id, `Também para “${it.titulo}”`, c2, f.name); }
       },
-      pedir: async (p, fs = []) => { const anexos = []; for (const f of fs) anexos.push({ a: await up(f), n: f.name, ...(f.compra ? { compra: true } : {}) }); await st.cliPedir(emp.id, { ...p, dados: { ...(p.dados || {}), anexos } }); avE(`${p.tipo === 'nota' ? 'Pedido de nota fiscal' : p.tipo === 'certidao' ? 'Pedido de certidão' : 'Novo pedido'}: ${p.titulo}`, 'pedidos'); },
+      nfseAuto: st.nfseAuto ? (item) => st.nfseAuto(emp.id, item) : null,
+      pedir: async (p, fs = [], op = {}) => { const anexos = []; for (const f of fs) anexos.push({ a: await up(f), n: f.name, ...(f.compra ? { compra: true } : {}) }); const novo = await st.cliPedir(emp.id, { ...p, dados: { ...(p.dados || {}), anexos } }); if (op.semAviso) return novo; avE(`${p.tipo === 'nota' ? 'Pedido de nota fiscal' : p.tipo === 'certidao' ? 'Pedido de certidão' : 'Novo pedido'}: ${p.titulo}`, 'pedidos'); return novo; },
       msgs: () => st.cliMsgs(emp.id),
       enviarMsg: async (t, f) => { const c = await up(f); await st.cliEnviarMsg(emp.id, t, c, f?.name || ''); avE(t ? `Mensagem: ${t.slice(0, 120)}` : `Enviou um arquivo: ${f?.name || ''}`, 'msgs'); },
       salvarNome: async (n) => { await S.real.salvarChamar(n); S.perfil = { ...(S.perfil || {}), chamar: n }; },
@@ -541,7 +550,20 @@ export async function viewCliInicio({ S, cabecalho, irEsc }) {
           await pendenciasCli(S, irEsc)),
         h('div', { class: 'card cli-card', id: 'cli-cobrar' }, h('h3', null, 'Cobrar hoje'), h('p', { class: 'small muted', style: { margin: '-4px 0 8px' } }, 'Guias e honorários em aberto que vencem em até 2 dias. O botão abre o WhatsApp com o lembrete pronto.'), await cobrarHoje(S))),
       h('div', { class: 'cli-prev' }, h('small', { class: 'muted' }, 'Prévia do app do cliente · dados de exemplo'),
-        h('div', { class: 'cli-cel' }, appCliente({ marca, escritorio: esc?.nome, empresas: [{ id: 'x', razao: 'PADARIA EXEMPLO LTDA', estabelecimento: '', cnpj: '11222333000144' }], empresaId: 'x', nome: 'Cliente Exemplo', dados: prontoPrevia, preview: true })))));
+        celPrevia(appCliente({ marca, escritorio: esc?.nome, empresas: [{ id: 'x', razao: 'PADARIA EXEMPLO LTDA', estabelecimento: '', cnpj: '11222333000144' }], empresaId: 'x', nome: 'Cliente Exemplo', dados: prontoPrevia, preview: true })))));
+}
+
+// 1.31: a prévia roda dentro de uma "tela de celular" de verdade (iframe com a largura do aparelho),
+// assim valem as mesmas regras do app no celular: nada cortado, sem barras e com o menu de baixo fixo
+function celPrevia(inicial) {
+  const fr = h('iframe', { class: 'cli-cel-fr', title: 'Prévia do app do cliente', tabindex: '-1',
+    srcdoc: '<!doctype html><html lang="pt-BR" class="ca-modoapp"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"><style>html,body{margin:0;min-height:100%;background:#F3F4F7;scrollbar-width:none}body::-webkit-scrollbar{display:none}.ca-tela{min-height:100vh}</style></head><body></body></html>' });
+  const cel = h('div', { class: 'cli-cel' }, fr);
+  let atual = inicial || null; let pronto = false;
+  const colocar = () => { const d = fr.contentDocument; if (!d?.body || !atual) return; d.body.replaceChildren(d.adoptNode(h('div', { class: 'ca-tela' }, atual))); };
+  fr.addEventListener('load', () => { pronto = true; colocar(); });
+  cel.mostrar = (node) => { atual = node; if (pronto) colocar(); };
+  return cel;
 }
 
 export async function viewCliMarca({ S, cabecalho, irEsc }) {
@@ -551,12 +573,12 @@ export async function viewCliMarca({ S, cabecalho, irEsc }) {
   const st = { logo: atual.logo || '', paleta: atual.paleta || 'azul', nome: atual.nome || '', endereco: atual.endereco || '', pix: atual.pix || '', boas_vindas: atual.boas_vindas || '' };
   const hor = { ini: '08:00', fim: '18:00', dias: [1, 2, 3, 4, 5], ...(atual.horario || {}) };
   const horAntes = JSON.stringify(atual.horario || {});
-  const prev = h('div', { class: 'cli-cel' });
+  const prev = celPrevia();
   const opcoes = h('div', { class: 'cli-pals' });
   const fotoBox = h('div');
   const err = h('div', { class: 'small', style: { color: '#B42318', minHeight: '16px' } });
   const desenha = () => {
-    rc(prev, appCliente({ marca: st, escritorio: st.nome || esc?.nome, empresas: [{ id: 'x', razao: 'PADARIA EXEMPLO LTDA', estabelecimento: '', cnpj: '11222333000144' }], empresaId: 'x', nome: 'Cliente Exemplo', dados: prontoPrevia, preview: true }));
+    prev.mostrar(appCliente({ marca: st, escritorio: st.nome || esc?.nome, empresas: [{ id: 'x', razao: 'PADARIA EXEMPLO LTDA', estabelecimento: '', cnpj: '11222333000144' }], empresaId: 'x', nome: 'Cliente Exemplo', dados: prontoPrevia, preview: true }));
     rc(opcoes, ...Object.entries(PALETAS).map(([k, p]) => h('button', { type: 'button', class: 'cli-pal' + (st.paleta === k ? ' on' : ''), id: 'pal-' + k, onclick: () => { st.paleta = k; desenha(); } },
       h('span', { class: 'cli-sw' }, h('i', { style: { background: p.topo } }), h('i', { style: { background: p.destaque } })), h('span', null, p.nome), st.paleta === k ? h('span', { class: 'cli-okp' }, '✓') : null)));
     rc(fotoBox, h('div', { class: 'cli-logo' },

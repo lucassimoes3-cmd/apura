@@ -262,9 +262,9 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
     // o certificado do cadastro (usado na emissão e na captura) aparece aqui só para consulta: ele fica no servidor e não sai
     let k = null; try { k = (await S.store.certificados?.([e.id, e.perfil_fiscal?.matriz_id].filter(Boolean)) || []).sort((a2, b2) => (a2.empresa_id === e.id ? -1 : b2.empresa_id === e.id ? 1 : 0))[0] || null; } catch { /* sem consulta */ }
     const doCad = k ? h('div', { class: 'cli-certcad', id: 'cli-cert-cad' }, h('b', null, (k.validade < hojeISO() ? '⚠ ' : '✓ ') + 'Certificado do cadastro' + (k.empresa_id !== e.id ? ' (da matriz)' : '') + (k.origem === 'cliente' ? ' · enviado pelo cliente' : '')),
-        h('span', null, `${k.titular || '—'} · válido até ${dmy(k.validade)}`), h('small', { class: 'muted' }, 'Usado para emitir NFS-e e capturar notas. Fica guardado no servidor; para entregar ao cliente, guarde uma cópia no cofre abaixo.'))
+        h('span', null, `${k.titular || '—'} · válido até ${dmy(k.validade)}`), h('small', { class: 'muted' }, 'Usado para emitir NFS-e e capturar notas. Fica guardado no servidor, criptografado.'))
       : h('div', { class: 'cli-certcad vazio', id: 'cli-cert-cad' }, h('small', { class: 'muted' }, 'Sem certificado no cadastro da empresa (Cadastro › Certificado digital). Sem ele não há emissão automática de NFS-e.'));
-    const st2 = { arq: null, senha: c?.senha || '', validade: c?.validade || '' };
+    const st2 = { arq: null, senha: c?.senha || '' };
     const nome = h('span', { class: 'small' }, c?.arquivo_nome || 'Nenhum arquivo');
     const fi = h('input', { type: 'file', id: 'cli-cofre-arq', accept: '.pfx,.p12,application/x-pkcs12', style: { display: 'none' }, onchange: (ev) => { const f = ev.target.files?.[0]; if (f) { st2.arq = f; nome.textContent = f.name; } } });
     const hoje = hojeISO(); const em30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
@@ -288,23 +288,43 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
         h('button', { class: 'btn ghost sm', id: 'cli-cert-recusar', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
           try { await S.store.certRecusar(e.id); await S.store.registrar?.(e.id, 'cliente', 'Certificado digital enviado pelo cliente recusado').catch(() => {}); toast('Certificado recusado.'); pintaCert(); }
           catch (er) { toast(er.message); b.disabled = false; } } }, 'Recusar'))) : null;
-    rc(certBox, pendBox, doCad, S.store.certPendente ? libera : null,
-      c?.validade ? h('div', { class: 'small ' + (c.validade < hoje ? 'err' : c.validade <= em30 ? 'warn' : 'ok') }, c.validade < hoje ? `Vencido em ${dmy(c.validade)}` : `Válido até ${dmy(c.validade)}`) : null,
+    // 1.31: um certificado só. O arquivo vai para o cadastro (emissão de NFS-e e captura; o servidor lê a validade e
+    // confere o CNPJ) e a cópia fica no cofre para entregar ao cliente quando ele pedir
+    const temCad = !!k && k.empresa_id === e.id;
+    const guardarNosDois = async (bytes, arqNome, arqBlob, senhaTxt) => {
+      const r = await S.store.enviarCertificado(e.id, bytes, senhaTxt);
+      const val = String(r.validade || '').slice(0, 10);
+      let arquivo = c?.arquivo || ''; let arquivoNome = c?.arquivo_nome || '';
+      if (arqBlob) { arquivo = await S.store.cliUpload(caminhoCli(S.escritorio, 'cofre', arqNome).replace(`${S.escritorio}/cofre/`, `${S.escritorio}/cofre/${e.id}/`), arqBlob); arquivoNome = arqNome; }
+      await S.store.cliCertSalvar(e.id, { arquivo, arquivo_nome: arquivoNome, senha: senhaTxt, validade: val });
+      try { const novo = { ...(e.perfil_fiscal || {}), cert_validade: val }; await S.store.salvarEmpresa({ ...e, perfil_fiscal: novo }); e.perfil_fiscal = novo; } catch { /* só o calendário do escritório fica sem a data */ }
+      await S.store.registrar?.(e.id, 'geral', 'Certificado digital enviado', { texto: `válido até ${dmy(val)}` }).catch(() => {});
+      return { ...r, validade: val };
+    };
+    const usarCofre = c && c.arquivo && !temCad ? h('div', { class: 'cli-certpend', id: 'cli-cofre-usar-box' }, h('b', null, 'O certificado do cofre ainda não emite NFS-e'),
+      h('small', null, 'Ele está só guardado para o cliente. Com um clique ele vai também para o cadastro da empresa (o apura. lê a validade e confere o CNPJ).'),
+      h('div', { class: 'cli-agadd' }, h('button', { class: 'btn primary sm', id: 'cli-cofre-usar', onclick: async (ev) => {
+        const b = ev.currentTarget; if (!c.senha) { toast('Digite a senha do certificado abaixo e toque em "Guardar certificado".'); return; }
+        b.disabled = true;
+        try { const bytes = await S.store.cliBytes(c.arquivo); const r = await guardarNosDois(bytes, c.arquivo_nome, null, c.senha); toast(`Pronto: o certificado já emite NFS-e. Válido até ${dmy(r.validade)}.`); pintaCert(); }
+        catch (er) { toast(er.message); b.disabled = false; } } }, 'Usar também para emitir NFS-e'))) : null;
+    const validade = c?.validade || (temCad ? k.validade : '');
+    rc(certBox, pendBox, doCad, usarCofre, S.store.certPendente ? libera : null,
+      validade ? h('div', { class: 'small ' + (validade < hoje ? 'err' : validade <= em30 ? 'warn' : 'ok'), id: 'cli-cofre-val' }, validade < hoje ? `Vencido em ${dmy(validade)}` : `Válido até ${dmy(validade)}`) : null,
       h('div', { class: 'cli-arq' }, h('label', { class: 'btn ghost sm', for: 'cli-cofre-arq' }, c ? 'Trocar arquivo' : 'Escolher .pfx'), nome, fi),
-      h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Senha'), h('input', { class: 'input', type: 'password', id: 'cli-cofre-senha', autocomplete: 'new-password', value: st2.senha, oninput: (ev) => { st2.senha = ev.target.value; } })),
-        h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Validade'), h('input', { class: 'input', type: 'date', id: 'cli-cofre-validade', value: st2.validade, oninput: (ev) => { st2.validade = ev.target.value; } }))),
+      h('div', { class: 'cli-f2' }, h('div', { class: 'cli-fc' }, h('label', { class: 'lbl' }, 'Senha'), h('input', { class: 'input', type: 'password', id: 'cli-cofre-senha', autocomplete: 'new-password', value: st2.senha, oninput: (ev) => { st2.senha = ev.target.value; } }))),
       h('div', { class: 'cli-agadd' }, h('button', { class: 'btn primary sm', id: 'cli-cofre-ok', onclick: async (ev) => {
-        const b = ev.currentTarget; if (!c && !st2.arq) { toast('Escolha o arquivo do certificado.'); return; } if (!st2.validade) { toast('Informe a validade.'); return; }
+        const b = ev.currentTarget;
+        if (!st2.arq && !c) { toast('Escolha o arquivo .pfx do certificado.'); return; }
+        if (!st2.senha) { toast('Informe a senha do certificado.'); return; }
         b.disabled = true;
         try {
-          let arquivo = c?.arquivo || ''; let arquivoNome = c?.arquivo_nome || '';
-          if (st2.arq) { arquivo = await S.store.cliUpload(caminhoCli(S.escritorio, 'cofre', st2.arq.name).replace(`${S.escritorio}/cofre/`, `${S.escritorio}/cofre/${e.id}/`), st2.arq); arquivoNome = st2.arq.name; }
-          await S.store.cliCertSalvar(e.id, { arquivo, arquivo_nome: arquivoNome, senha: st2.senha, validade: st2.validade });
-          try { await S.store.salvarEmpresa({ ...e, perfil_fiscal: { ...(e.perfil_fiscal || {}), cert_validade: st2.validade } }); e.perfil_fiscal = { ...(e.perfil_fiscal || {}), cert_validade: st2.validade }; } catch { /* só o calendário do escritório fica sem a data */ }
-          toast('Certificado guardado no cofre.'); pintaCert();
+          if (st2.arq) { const r = await guardarNosDois(new Uint8Array(await st2.arq.arrayBuffer()), st2.arq.name, st2.arq, st2.senha); toast(`Certificado de ${r.titular || 'empresa'} guardado: já emite NFS-e e fica no cofre. Válido até ${dmy(r.validade)}.`); }
+          else { await S.store.cliCertSalvar(e.id, { ...c, senha: st2.senha }); toast('Senha atualizada.'); }
+          pintaCert();
         } catch (er) { toast(er.message); b.disabled = false; }
-      } }, 'Guardar no cofre'), c ? h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, c.arquivo, c.arquivo_nome) }, 'Baixar') : null),
-      h('small', { class: 'muted' }, 'O cliente vê só a validade (no app e na agenda). Quando ele pedir o certificado, você envia com um clique.'));
+      } }, 'Guardar certificado'), c ? h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, c.arquivo, c.arquivo_nome) }, 'Baixar') : null),
+      h('small', { class: 'muted' }, 'O apura. lê a validade do próprio arquivo e recusa certificado de outro CNPJ. Ele passa a emitir NFS-e e fica no cofre; o cliente vê só a validade e, quando pedir o arquivo, você envia com um clique.'));
   };
   pintaCert();
   return h('div', null,

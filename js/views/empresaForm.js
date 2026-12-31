@@ -1,5 +1,5 @@
 // apura. — formulário de cadastro/edição da empresa
-import { SEGMENTOS, segmento, perguntasDe, PRAZOS, regimeAgenda } from '../fiscal/biblioteca.js';
+import { SEGMENTOS, GRUPOS_SEG, segmento, perguntasDe, PRAZOS, regimeAgenda } from '../fiscal/biblioteca.js';
 import { alvaraConhecido } from '../feriados.js';
 import { h, soDigitos, fmtCNPJ, cnpjValido, toast, confirmar } from '../ui.js';
 import { textoDoPdf } from '../fiscal/leitura.js';
@@ -203,7 +203,7 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
     const senha = h('input', { type: 'password', class: 'input', id: 'cert-senha', placeholder: 'Senha do certificado', autocomplete: 'new-password', onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); env.click(); } } });
     const msg = h('div', { class: 'small muted' });
     // cópia opcional no cofre da Área do Cliente (o arquivo que o escritório entrega ao cliente quando ele pede)
-    const cofre = e.escritorio_id && store.cliCertSalvar && store.cliUpload ? h('input', { type: 'checkbox', id: 'cert-cofre' }) : null;
+    const cofre = e.escritorio_id && store.cliCertSalvar && store.cliUpload ? h('input', { type: 'checkbox', id: 'cert-cofre', checked: true }) : null;
     const env = h('button', { type: 'button', class: 'btn primary sm', id: 'cert-enviar', onclick: async () => {
       const f = arq.files[0]; if (!f) { msg.textContent = 'Escolha o arquivo .pfx do certificado A1.'; return; }
       if (!senha.value) { msg.textContent = 'Informe a senha do certificado.'; return; }
@@ -267,8 +267,8 @@ export function formEmpresa({ store, empresa, aoSalvar, aoCancelar, aoExcluir, r
     const obrig = PRAZOS.filter((p2) => (p2.regimes.includes(reg) || (reg === 'simples' && p2.regimes.includes('simples_icms'))) && !(p2.centralizada && pf.estab === 'filial') && (!p2.soIndustria || tp.includes('industria')) && (!p2.soComercio || tp.includes('comercio')) && (!p2.soServicos || tp.includes('servicos')) && !(p2.naoIndustria && tp.length && tp.every((t) => t === 'industria')) && !(p2.mercadoria && tp.length && tp.every((t) => t === 'servicos')) && !(p2.id === 'iss' && pf.sua) && !(reg === 'mei' && p2.meiSoComEmpregado && pf.mei_empregado !== 'sim'));
     segBox.replaceChildren(...[
       h('div', { class: 'grid3' }, campo('Segmento', h('select', { class: 'input', id: 'emp-segmento', onchange: (ev) => { pf.segmento = ev.target.value; desenhaSegmento(); } }, h('option', { value: '' }, 'Escolha o segmento'),
-        ...['Comércio', 'Indústria', 'Construção'].map((g) => { const og = document.createElement('optgroup'); og.label = g; SEGMENTOS.filter((x) => x.grupo === g).forEach((x) => og.append(h('option', { value: x.id, selected: pf.segmento === x.id }, x.nome))); return og; }))),
-        sg ? h('div', { class: 'segres', style: { gridColumn: 'span 2' } }, h('small', null, 'Pelo manual: '), sg.resumo[0]) : h('div', { class: 'small muted', style: { gridColumn: 'span 2', alignSelf: 'center' } }, 'O segmento aplica as regras do manual em todo o sistema: classificação das entradas, Auditoria, apuração, SPED Contribuições e Compras.')),
+        ...GRUPOS_SEG.map((g) => { const og = document.createElement('optgroup'); og.label = g; SEGMENTOS.filter((x) => x.grupo === g).forEach((x) => og.append(h('option', { value: x.id, selected: pf.segmento === x.id }, x.nome))); return og; }))),
+        sg ? h('div', { class: 'segres', style: { gridColumn: 'span 2' } }, h('small', null, sg.generico ? '' : 'Pelo manual: '), sg.resumo[0]) : h('div', { class: 'small muted', style: { gridColumn: 'span 2', alignSelf: 'center' } }, 'O segmento aplica as regras do manual em todo o sistema: classificação das entradas, Auditoria, apuração, SPED Contribuições e Compras.')),
       pergs.length ? h('div', { class: 'pergs' }, ...pergs.map((q) => h('div', { class: 'perg' }, h('div', null, h('b', null, q.texto), q.ajuda ? h('small', null, q.ajuda) : null), resp(q)))) : null,
       reg === 'mei' ? h('div', { class: 'perg' }, h('div', null, h('b', null, 'O MEI tem empregado?'), h('small', null, 'Sem empregado, o MEI não entrega a DCTFWeb (IN RFB 2.237/2024). Com empregado, ela entra no calendário.')),
         h('div', { class: 'seg', id: 'emp-mei-empregado' }, ...[['sim', 'Sim'], ['nao', 'Não']].map(([v, t]) => h('button', { type: 'button', class: (pf.mei_empregado || 'nao') === v ? 'on' : '', onclick: () => { pf.mei_empregado = v; desenhaSegmento(); } }, t)))) : null,

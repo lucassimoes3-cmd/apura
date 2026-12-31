@@ -71,7 +71,7 @@ export function viewFerramenta({ S, cabecalho, ferramenta, irEsc }) {
       h('div', { class: 'avgrid' }, campo('Nome do cliente (opcional)', inp('razao', 'Ex.: Mercadinho Exemplo')), campo('CNPJ (opcional)', inp('cnpj', '00.000.000/0000-00')),
         campo('UF', h('select', { class: 'input', onchange: (e) => { dados.uf = e.target.value; } }, ...UFS.map((u) => h('option', { value: u, selected: u === dados.uf }, u)))),
         campo('Regime', h('select', { class: 'input', onchange: (e) => { dados.regime = e.target.value; } }, ...['Lucro Real', 'Lucro Presumido', 'Simples Nacional'].map((r) => h('option', { value: r, selected: r === dados.regime }, r)))),
-        ferramenta === 'auditoria' ? campo('Segmento (manual fiscal)', h('select', { class: 'input', onchange: (e) => { dados.segmento = e.target.value; } }, h('option', { value: '' }, 'Não informar'), ...SEGMENTOS.map((s) => h('option', { value: s.id }, s.nome)))) : null),
+        ferramenta === 'auditoria' ? campo('Segmento (manual fiscal)', h('select', { class: 'input', onchange: (e) => { dados.segmento = e.target.value; } }, h('option', { value: '' }, 'Não informar'), ...SEGMENTOS.filter((s) => s.manual).map((s) => h('option', { value: s.id }, s.nome)))) : null),
       campo('Atividade', tipos),
       h('div', { class: 'czbar' }, h('button', { class: 'btn primary', id: 'av-comecar', onclick: comecar }, 'Começar'))));
   return raiz;

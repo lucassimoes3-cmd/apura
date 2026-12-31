@@ -4,8 +4,8 @@
 // emissão direta (assinada com o certificado no servidor) entra na etapa 2 sem mudar este fluxo.
 import { h, toast, fmtCNPJ, confirmar } from '../ui.js';
 import { abrirModal } from './fronteira.js';
-import { resumoNota, sitTxt, imprimirSozinho } from './clienteServicos.js';
-import { danfse } from '../fiscal/danfe.js';
+import { resumoNota, sitTxt, imprimirSozinho, urlConsultaNfse } from './clienteServicos.js';
+import { danfseOficial } from '../fiscal/danfseOficial.js';
 import { pushParaCliente } from '../push.js';
 import { caminhoCli, abrirArquivoCli } from './cliente.js';
 import { buscarCnpj } from '../fiscal/nfseModelo.js';
@@ -84,7 +84,6 @@ export function atenderNfse({ S, it, depois, atenderPadrao }) {
       if (cancel) await marcarCancelada(S, it);
       pushParaCliente(S, { ...it, dados, status: 'concluido' }, S.escritorio, true);
       await S.store.registrar?.(it.empresa_id, 'cliente', cancel ? 'NFS-e cancelada pela Sefin Nacional' : `NFS-e ${r.nf.num} emitida pela Sefin Nacional${r.amb === 2 ? ' (ambiente de teste)' : ''}`, { texto: it.titulo }).catch(() => {});
-      if (!cancel && !arquivo) buscarPdfDepois(S, { ...it, dados, status: 'concluido' }, depois);
       fechar(); depois?.(); toast(cancel ? 'Nota cancelada na Sefin Nacional.' : `NFS-e nº ${r.nf.num} emitida${r.amb === 2 ? ' (teste)' : ''} e enviada ao cliente.`);
     } catch (er) {
       // reserva: sem a função no servidor, sem certificado ou com a Sefin fora do ar, dá para seguir pelo Emissor Nacional
@@ -101,10 +100,35 @@ export function atenderNfse({ S, it, depois, atenderPadrao }) {
     d.autorizado ? h('div', { class: 'small muted' }, `Autorizado por ${d.autorizado.quem} em ${dmy(d.autorizado.quando)}`) : null,
     d.nf?.chave ? h('div', { class: 'small' }, `NFS-e nº ${d.nf.num}${d.nf.amb === 2 ? ' (ambiente de teste)' : ''} · chave ${d.nf.chave}`) : null,
     fim && !cancel && d.nf?.chave ? arquivosDaNota(S, it, depois) : null,
-    !fim && d.ultimaRecusa ? h('div', { class: 'msg erro slim', id: 'nf-recusa' }, h('b', null, `Última tentativa recusada (${dmy(d.ultimaRecusa.quando)}): `), d.ultimaRecusa.motivo, dicaAmbiente(S, it, d.ultimaRecusa.motivo)) : null,
-    !fim && !cancel ? h('div', { class: 'small muted' }, `Emissão automática pela Sefin Nacional · ${modeloDe(empresaDe(S, it.empresa_id)).ambiente === 'producao' ? 'produção' : 'ambiente de TESTE (nota sem valor fiscal)'}`) : null,
+    !fim && d.ultimaRecusa ? h('div', { class: 'msg erro slim', id: 'nf-recusa' }, h('b', null, `${d.ultimaRecusa.auto ? 'A emissão automática não deu certo' : 'Última tentativa recusada'} (${dmy(d.ultimaRecusa.quando)}): `), d.ultimaRecusa.motivo, dicaAmbiente(S, it, d.ultimaRecusa.motivo)) : null,
+    !fim && !cancel ? h('div', { class: 'small muted' }, `Emissão pela Sefin Nacional · ${modeloDe(empresaDe(S, it.empresa_id)).ambiente === 'producao' ? 'produção' : 'ambiente de TESTE (nota sem valor fiscal)'}`) : null,
+    !cancel ? chaveAuto(S, it.empresa_id) : null,
     err)], acoes, true);
   [...document.querySelectorAll('.overlay .modal')].pop()?.classList.add('nf-m');
+}
+
+// emissão automática por empresa: o cliente pede e a nota sai na hora; o escritório recebe notificação de cada nota (e dos erros)
+async function ativarAuto(S, empId) {
+  const pronto = await S.store.nfseAutoPronto?.().catch(() => null);
+  if (pronto !== false) return;
+  try { await S.store.nfseAutoRegistrar(empId); }
+  catch (er) { throw new Error(`A emissão automática ainda não foi ligada no servidor do apura. (uma vez só, pelo administrador): ${er.message}`); }
+}
+export function chaveAuto(S, empId) {
+  const e = empresaDe(S, empId); if (!e) return null;
+  const cb = h('input', { type: 'checkbox', id: 'nf-auto', checked: modeloDe(e).auto === true, onchange: async (ev) => {
+    const v = ev.target.checked; ev.target.disabled = true;
+    try {
+      if (v) await ativarAuto(S, empId);
+      const pf = { ...(e.perfil_fiscal || {}), nfse: { ...(e.perfil_fiscal?.nfse || {}), auto: v } };
+      await S.store.salvarEmpresa({ ...e, perfil_fiscal: pf }); e.perfil_fiscal = pf;
+      await S.store.registrar?.(empId, 'cliente', v ? 'NFS-e: emissão automática ligada' : 'NFS-e: emissão automática desligada').catch(() => {});
+      toast(v ? 'Pronto: os próximos pedidos desta empresa saem na hora. Você recebe uma notificação a cada nota (e se der erro).' : 'Emissão automática desligada: os pedidos voltam a esperar sua aprovação.');
+    } catch (er) { toast(er.message); ev.target.checked = !v; }
+    ev.target.disabled = false;
+  } });
+  return h('label', { class: 'nf-autochk', id: 'nf-auto-box' }, cb, h('span', null, h('b', null, 'Emitir automaticamente os próximos pedidos desta empresa'),
+    h('small', { class: 'muted' }, 'Quando o cliente pedir, a nota sai na hora, sem esperar sua aprovação. Você recebe uma notificação a cada nota emitida e se algo der errado. Use para os clientes que já pedem certo.')));
 }
 
 // marca a nota original como cancelada (o cliente vê “Cancelada” na lista)
@@ -195,40 +219,17 @@ export async function buscarPdfOficial(S, it) {
   await salvarItem(S, { ...it, arquivo, arquivo_nome: nome }, d, it.status || 'concluido');
   return { ok: true, arquivo, nome };
 }
-// logo depois de emitir o ambiente nacional pode ainda não ter o PDF: tenta de novo algumas vezes (enquanto o apura. estiver aberto)
-function buscarPdfDepois(S, it, depois) {
-  const esperas = [5000, 20000, 60000, 180000];
-  const tenta = (i) => setTimeout(async () => {
-    let r = null; try { r = await buscarPdfOficial(S, it); } catch { /* tenta de novo */ }
-    if (r?.ok) { toast(`PDF oficial da NFS-e nº ${it.dados?.nf?.num || ''} recebido.`); depois?.(); return; }
-    if (i + 1 < esperas.length) tenta(i + 1);
-  }, esperas[i]);
-  tenta(0);
-}
-// PDF e XML da nota emitida, na janela do escritório (o PDF montado pelo apura. só para nota de teste)
-function arquivosDaNota(S, it, depois) {
+// PDF e XML da nota emitida, na janela do escritório. O PDF é o DANFSe v2.0 montado pelo apura. a partir do XML,
+// no leiaute oficial (NT 008/2026); a conferência fica no portal nacional (consulta pública, o mesmo endereço do QR Code)
+function arquivosDaNota(S, it) {
   const d = it.dados || {};
   const caixa = h('div', { class: 'nf-arqs', id: 'nf-arqs' });
-  const msg = h('small', { class: 'muted', id: 'nf-pdf-msg' });
-  const pinta = (arq, nome) => {
-    const bts = [];
-    if (arq) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-ver-pdf', onclick: () => abrirArquivoCli(S.store, arq, nome, true) }, 'Ver PDF'));
-    else if (d.nf?.amb === 2 && d.xml?.a) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-ver-pdf', onclick: async () => { try { const u = await S.store.cliLink(d.xml.a); imprimirSozinho(danfse(await (await fetch(u)).text()), `NFS-e ${d.nf.num} TESTE`); } catch (e) { toast(e.message); } } }, 'Ver PDF (teste)'));
-    else bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-buscar-pdf', onclick: (ev) => buscar(ev.currentTarget) }, 'Buscar o PDF oficial'));
-    if (d.xml?.a) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-baixar-xml', onclick: () => abrirArquivoCli(S.store, d.xml.a, d.xml.n || 'nota.xml') }, 'Baixar XML'));
-    caixa.replaceChildren(h('b', null, 'Arquivos da nota'), h('div', { class: 'nf-arqs-bts' }, ...bts), arq || d.nf?.amb === 2 ? null : msg);
-  };
-  const buscar = async (b) => {
-    if (b) b.disabled = true; msg.textContent = 'Buscando o PDF oficial no ambiente nacional…';
-    try {
-      const r = await buscarPdfOficial(S, it);
-      if (r?.ok) { it.arquivo = r.arquivo; it.arquivo_nome = r.nome; toast('PDF oficial recebido.'); pinta(r.arquivo, r.nome); depois?.(); return; }
-      msg.textContent = `PDF oficial ainda não disponível (${r?.motivo || 'sem resposta'}). Tente de novo em alguns minutos.`;
-    } catch (e) { msg.textContent = `PDF oficial ainda não disponível (${e.message}).`; }
-    if (b) b.disabled = false;
-  };
-  pinta(it.arquivo, it.arquivo_nome);
-  if (!it.arquivo && d.nf?.amb !== 2) buscar(caixa.querySelector('#nf-buscar-pdf'));
+  const bts = [];
+  if (it.arquivo) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-ver-pdf', onclick: () => abrirArquivoCli(S.store, it.arquivo, it.arquivo_nome, true) }, 'Ver PDF'));
+  else if (d.xml?.a) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-ver-pdf', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; try { const xml = new TextDecoder().decode(await S.store.cliBytes(d.xml.a)); imprimirSozinho(await danfseOficial(xml), `NFS-e ${d.nf?.num || ''}${d.nf?.amb === 2 ? ' TESTE' : ''}`); } catch (e) { toast(e.message); } b.disabled = false; } }, 'Ver PDF'));
+  if (d.xml?.a) bts.push(h('button', { type: 'button', class: 'btn ghost sm', id: 'nf-baixar-xml', onclick: () => abrirArquivoCli(S.store, d.xml.a, d.xml.n || 'nota.xml') }, 'Baixar XML'));
+  if (d.nf?.chave && d.nf?.amb !== 2) bts.push(h('a', { class: 'btn ghost sm', id: 'nf-portal', href: urlConsultaNfse(d.nf.chave), target: '_blank', rel: 'noopener' }, 'Ver no portal oficial'));
+  caixa.replaceChildren(h('b', null, 'Arquivos da nota'), h('div', { class: 'nf-arqs-bts' }, ...bts));
   return caixa;
 }
 // recusa por formato (E1235): quase sempre é o ambiente da empresa (teste × produção); mostra o caminho e abre o modelo
@@ -270,6 +271,9 @@ export function editarModelo({ S, e, depois }) {
         F('Série da DPS', I(m, 'serie', { maxlength: 5, inputmode: 'numeric', placeholder: '900' })),
         F('Inscrição municipal (opcional)', I(m, 'im'))),
       h('div', { class: 'fgrid3' },
+        F('Aprovação das notas', h('select', { class: 'input', id: 'nf-mod-auto', onchange: (ev) => { m.auto = ev.target.value === 'sim'; } },
+          h('option', { value: 'nao', selected: m.auto !== true }, 'Eu confiro e aprovo cada nota'), h('option', { value: 'sim', selected: m.auto === true }, 'Automática: sai na hora e eu recebo notificação'))), h('span'), h('span')),
+      h('div', { class: 'fgrid3' },
         F('Código IBGE do município da empresa', I(m, 'ibge', { maxlength: 7, inputmode: 'numeric', placeholder: 'em branco: pela cidade do cadastro' })),
         F('CST do PIS/COFINS', I(m, 'cstPisCofins', { maxlength: 2, inputmode: 'numeric', placeholder: simples ? '00 (Simples)' : 'ex.: 01' })),
         F('Valor aproximado dos tributos', Sel(m.totTrib, 'tipo', [['sn', 'Alíquota do Simples Nacional'], ['pct', 'Percentuais federal, estadual e municipal'], ['nao', 'Não informar']], { depois: desenha }))),
@@ -301,7 +305,9 @@ export function editarModelo({ S, e, depois }) {
       if (!(await confirmar({ titulo: 'Confirme de novo', texto: 'A próxima nota autorizada será emitida de verdade. Para corrigir, só cancelando a nota. Confirma a mudança para Produção?', ok: 'Confirmo: Produção', perigo: true }))) return;
     }
     const nfse = { ...(pf.nfse || {}), servicos: m.servicos, tomadores: m.tomadores, obs: m.obs || '', ambiente: m.ambiente, serie: dig(m.serie) || '900', im: (m.im || '').trim(), ibge: dig(m.ibge), cstPisCofins: dig(m.cstPisCofins), totTrib: m.totTrib };
+    nfse.auto = m.auto === true;
     try {
+      if (nfse.auto && pf.nfse?.auto !== true) await ativarAuto(S, e.id);
       const salvo = await S.store.salvarEmpresa({ ...e, perfil_fiscal: { ...pf, nfse } });
       Object.assign(e, salvo || {}); e.perfil_fiscal = { ...pf, nfse };
       const orig = (S.empresas || []).find((x) => x.id === e.id); if (orig) orig.perfil_fiscal = e.perfil_fiscal;

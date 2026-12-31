@@ -3292,3 +3292,28 @@ body:not(.menu-mini) #app .side .esc:not(.emp) > .ch { display: none; }
 .cli-certlib { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; cursor: pointer; line-height: 1.4; }
 .cli-certlib input { margin-top: 2px; }
 .nf-dica-amb .nf-dica-leiaute { flex-basis: 100%; margin-top: 4px; padding-top: 6px; border-top: 1px dashed #FEC84B; }
+
+/* 1.31 app do cliente com cara de aplicativo (celular): sem zoom, sem página elástica, menu de baixo fixo */
+html.ca-modoapp, html.ca-modoapp body { overscroll-behavior: none; overflow-x: clip; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+html.ca-modoapp button, html.ca-modoapp a { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+@media (pointer: coarse) { html.ca-modoapp input, html.ca-modoapp select, html.ca-modoapp textarea { font-size: 16px !important; } }
+@media (max-width: 899px) {
+  html.ca-modoapp .ca-tela:not(.pc) > .ca-app { padding-bottom: calc(66px + env(safe-area-inset-bottom)); overflow: visible; }
+  html.ca-modoapp .ca-tela:not(.pc) .ca-topo { padding-top: calc(14px + env(safe-area-inset-top)); }
+  html.ca-modoapp .ca-tela:not(.pc) .ca-nav { position: fixed; bottom: 0; left: max(0px, calc(50% - 260px)); width: min(520px, 100%); box-sizing: border-box; z-index: 20; background: rgba(243,244,247,.94); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid #E3E5EB; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); }
+  html.ca-modoapp .ca-tela:not(.pc) .ca-folha { position: fixed; top: 0; bottom: 0; left: max(0px, calc(50% - 260px)); width: min(520px, 100%); right: auto; z-index: 30; overscroll-behavior: contain; }
+  html.ca-modoapp .ca-tela:not(.pc) .ca-folha .ca-fcab { padding-top: calc(14px + env(safe-area-inset-top)); }
+  html.ca-modoapp .ca-tela:not(.pc) .ca-folha .ca-fcorpo { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  html.ca-modoapp body:has(.ca-folha) { overflow: hidden; }
+}
+
+/* 1.31 prévia do app: um celular de verdade (iframe de 320 px) */
+.cli-cel { padding: 0; } .cli-cel > .cli-cel-fr { display: block; width: 100%; height: 100%; border: 0; background: #F3F4F7; }
+
+/* 1.31 emissão automática da NFS-e (por empresa) */
+.nf-autochk { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line, #E3E5EA); border-radius: 10px; cursor: pointer; line-height: 1.4; }
+.nf-autochk input { margin-top: 3px; } .nf-autochk span { display: flex; flex-direction: column; gap: 2px; }
+
+/* 1.31 atividade (3) e comunicados (2) na tela inicial do app, com "Ver todas" */
+.ca-ativ-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ca-vertodas { border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--ca-dest); cursor: pointer; padding: 4px 2px; }

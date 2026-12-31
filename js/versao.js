@@ -1,6 +1,13 @@
 // apura. — versão e novidades (aparece na Área Mestre e no menu do usuário)
-export const VERSAO = '1.30.0';
+export const VERSAO = '1.31.0';
 export const NOVIDADES = [
+  { versao: '1.31.0', data: '2026-12-31', itens: [
+    'PDF da NFS-e no modelo oficial (DANFSe v2.0, NT 008/2026), montado a partir do XML, igual ao do portal nacional: no app do cliente, no escritório e nas notas de serviço recebidas; botão “Ver no portal oficial”.',
+    'Emissão automática da NFS-e por empresa: o escritório liga a chave e, quando o cliente pede, a nota sai na hora; o escritório recebe notificação de cada nota emitida e de cada erro (o pedido com erro volta para autorizar). Rode o schema_v34.sql.',
+    'App do cliente com cara de aplicativo no celular: sem zoom, sem a tela “elástica”, menu de baixo fixo e telas internas em tela cheia; na tela inicial, Atividade (3 últimas) e Comunicados (2 últimos), com “Ver todas”.',
+    'Certificado único na Área do Cliente: um botão guarda no cadastro (emissão de NFS-e) e no cofre; a validade é lida do próprio arquivo e certificado de outro CNPJ é recusado.',
+    'Prévia do app na Marca do escritório num celular de verdade (nada cortado). 32 segmentos novos (comércio, indústria, serviços e outros), incluindo fisioterapia, enfermagem e home care.',
+  ] },
   { versao: '1.30.0', data: '2026-12-30', itens: [
     'Calculadora “CPF (CNPJ técnico) ou empresa?” no site (apuraweb.com.br/calculadora): profissão e quanto recebe, com a opção de carteira assinada; regras de 2027.',
     'Tela inicial por escritório: ao entrar, você escolhe o escritório (cartão com a logo dele) ou “Todos os escritórios”; dentro, ficam os departamentos e o novo “Empresas e cadastro”. Quem tem um escritório só entra direto.',

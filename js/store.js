@@ -370,6 +370,10 @@ export class SupabaseStore {
   async nfseEmitir(empresa, item) { return this._nfse({ acao: 'emitir', empresa, item }); }
   async nfseCancelar(empresa, item) { return this._nfse({ acao: 'cancelar', empresa, item }); }
   async nfsePdf(empresa, item) { return this._nfse({ acao: 'pdf', empresa, item }); }
+  // emissão automática: o cliente pede e o servidor emite (só em empresa ligada no automático)
+  async nfseAuto(empresa, item) { return this._nfse({ acao: 'emitir_auto', empresa, item }); }
+  async nfseAutoRegistrar(empresa) { return this._nfse({ acao: 'auto_registrar', empresa }); }
+  async nfseAutoPronto() { const { data, error } = await this.sb.rpc('apura_nfse_auto_pronto'); if (error) return null; return !!data; }
   // busca pela chave, em partes; as que vierem só com o resumo recebem a Ciência e são buscadas de novo uma vez
   async buscarPorChave(empresaId, chaves, aoAndar) {
     const fila = [...chaves]; const tot = { completas: [], resumos: [], fora: [], naoAchou: [], parou: '' }; const rebusca = new Set(); let feitas = 0;
@@ -567,6 +571,7 @@ export class SupabaseStore {
   async cliMarcaPublica(e) { const { data, error } = await this.sb.rpc('apura_cliente_marca_publica', { p_endereco: e }); if (error) throw new Error(msgSql(error)); return data || null; }
   async cliUpload(caminho, arquivo) { const { error } = await this.sb.storage.from('cliente').upload(caminho, arquivo, { contentType: arquivo.type || 'application/octet-stream', upsert: false }); if (error) throw new Error(/bucket/i.test(error.message || '') ? PRECISA_V21 : erroAmigavel(error)); return caminho; }
   async cliLink(caminho, nome) { const { data, error } = await this.sb.storage.from('cliente').createSignedUrl(caminho, 300, nome ? { download: nome } : undefined); if (error) throw new Error(erroAmigavel(error)); return data.signedUrl; }
+  async cliBytes(caminho) { const { data, error } = await this.sb.storage.from('cliente').download(caminho); if (error) throw new Error(erroAmigavel(error)); return new Uint8Array(await data.arrayBuffer()); }
   async verConvite(c) { return this._rpc('apura_ver_convite', { c }); }
   async entrarEscritorio(c, ids) { return this._rpc('apura_entrar_escritorio', { c, ids }); }
   async moverEmpresas(esc, ids) { return this._rpc('apura_mover_empresas', { esc, ids }); }
@@ -818,6 +823,7 @@ export class DemoStore {
   async cliWhats(aid, w) { const x = (this.db.cliAcessos || []).find((a) => a.id === aid); if (x) x.whatsapp = String(w || '').replace(/\D/g, '').slice(0, 13); }
   async cliUpload(caminho, arquivo) { (this.db.cliArquivos ||= {})[caminho] = arquivo; return caminho; }
   async cliLink(caminho) { const f = this.db.cliArquivos?.[caminho]; if (!f) throw new Error('Arquivo não encontrado nesta demonstração'); return URL.createObjectURL(f); }
+  async cliBytes(caminho) { const f = this.db.cliArquivos?.[caminho]; if (!f) throw new Error('Arquivo não encontrado nesta demonstração'); return new Uint8Array(await f.arrayBuffer()); }
   async salvarFavorito(id, ligar) { this.db.favoritos = (this.db.favoritos || []).filter((x) => x !== id); if (ligar) this.db.favoritos.push(id); }
   _esc(esc) { this.db.escCompart ||= {}; return (this.db.escCompart[esc] ||= { membros: [], deptos: {}, acessos: {} }); }
   async conviteEscritorio() { const L = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const r = () => Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join(''); return `ESC-${r()}-${r()}`; }
