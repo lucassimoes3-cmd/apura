@@ -1096,6 +1096,7 @@ async function abrirEscritorio(view = 'painel') {
   // Área do Cliente tem as telas dela; os outros departamentos não abrem as telas da Área do Cliente
   if (S.depto === 'cliente' && !S.escritorio && (S.escritorios || []).length === 1) { S.escritorio = S.escritorios[0].id; try { sessionStorage.setItem('apura.esc', S.escritorio); } catch { /* */ } await carregarEmpresas(); }
   if (S.depto === 'cliente' && !NAV_ESC[view]?.cli) view = 'cli_inicio';
+  if (S.depto === 'cliente' && ABAS_CLI[view]) view = ultCli[view] || ABAS_CLI[view][0][0]; // grupo com abas (Documentos, Cobranças, Clientes): abre a aba
   if (S.depto === 'cliente' && !S.escritorio) view = 'cli_inicio'; // vários escritórios: primeiro os cartões para escolher
   else if (S.depto !== 'cliente' && NAV_ESC[view]?.cli) view = 'painel';
   if (view === 'agenda') view = S.ultAgenda || 'pendencias'; // atalho "Agenda" (tela inicial): abre a última aba da Agenda

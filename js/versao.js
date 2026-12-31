@@ -7,6 +7,9 @@ export const NOVIDADES = [
     'App do cliente com cara de aplicativo no celular: sem zoom, sem a tela “elástica”, menu de baixo fixo e telas internas em tela cheia; na tela inicial, Atividade (3 últimas) e Comunicados (2 últimos), com “Ver todas”.',
     'Certificado único na Área do Cliente: um botão guarda no cadastro (emissão de NFS-e) e no cofre; a validade é lida do próprio arquivo e certificado de outro CNPJ é recusado.',
     'Prévia do app na Marca do escritório num celular de verdade (nada cortado). 32 segmentos novos (comércio, indústria, serviços e outros), incluindo fisioterapia, enfermagem e home care.',
+    'Notas de serviço emitidas pela empresa guardadas para sempre: as do apura., as que a captura baixa do Ambiente Nacional e as antigas que o escritório importa (XML ou .zip). O cliente vê e baixa (PDF e XML) no app. Rode o schema_v35.sql.',
+    'Faturamento no app do cliente e na página da empresa: mês a mês, últimos 12 meses, faixa e alíquota efetiva aproximada do Simples, limite do MEI e alertas de troca de faixa (também na tela inicial do app).',
+    'Arrumação da Área do Cliente: ícones de anexo e foto, campo de mensagem, atalhos de “A pagar” numa linha, menu do app no computador com o grupo Escritório e item marcado certo, telas do escritório com título em cima e ferramentas embaixo, ações das listas alinhadas.',
   ] },
   { versao: '1.30.0', data: '2026-12-30', itens: [
     'Calculadora “CPF (CNPJ técnico) ou empresa?” no site (apuraweb.com.br/calculadora): profissão e quanto recebe, com a opção de carteira assinada; regras de 2027.',

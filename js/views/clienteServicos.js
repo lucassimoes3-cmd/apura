@@ -66,10 +66,10 @@ const sel = (st, k, ops, extra = {}) => h('select', { class: 'ca-in', onchange: 
 // anexos com câmera: arquivos e fotos (mostra a lista)
 export function anexos(lista, { rotulo = 'Anexar arquivo', camera = true, aceita = '' } = {}) {
   const box = h('div', { class: 'ca-anx' });
-  const desenha = () => rc(box, ...lista.map((f, i) => h('span', { class: 'ca-anxi' }, '📎 ', f.name, h('button', { type: 'button', class: 'ca-anxx', 'aria-label': 'Tirar ' + f.name, onclick: () => { lista.splice(i, 1); desenha(); } }, '×'))));
+  const desenha = () => rc(box, ...lista.map((f, i) => h('span', { class: 'ca-anxi' }, icon('clipe', 13), ' ', f.name, h('button', { type: 'button', class: 'ca-anxx', 'aria-label': 'Tirar ' + f.name, onclick: () => { lista.splice(i, 1); desenha(); } }, '×'))));
   desenha();
   const pegar = (cap) => { const i = h('input', { type: 'file', accept: cap ? 'image/*' : aceita, multiple: !cap, style: { display: 'none' }, onchange: () => { for (const f of i.files || []) { if (f.size > 20 * 1024 * 1024) { toast(`${f.name} passa de 20 MB.`); continue; } lista.push(f); } i.remove(); desenha(); } }); if (cap) i.setAttribute('capture', 'environment'); document.body.appendChild(i); i.click(); };
-  return h('div', { class: 'ca-anxw' }, h('div', { class: 'ca-anxb' }, h('button', { type: 'button', class: 'ca-bt', onclick: () => pegar(false) }, '📎 ', rotulo), camera ? h('button', { type: 'button', class: 'ca-bt', onclick: () => pegar(true) }, '📷 Tirar foto') : null), box);
+  return h('div', { class: 'ca-anxw' }, h('div', { class: 'ca-anxb' }, h('button', { type: 'button', class: 'ca-bt', onclick: () => pegar(false) }, icon('clipe', 15), ' ', rotulo), camera ? h('button', { type: 'button', class: 'ca-bt', onclick: () => pegar(true) }, icon('camera', 15), ' Tirar foto') : null), box);
 }
 
 // ------------------------------------------------------------------ agenda de vencimentos
@@ -213,7 +213,7 @@ export function detalhePedido(ctx, x) {
       ctx.reenviarNota ? h('button', { type: 'button', class: 'ca-bt pri', id: 'ca-reenviar', onclick: () => ctx.reenviarNota(d) }, 'Corrigir e enviar de novo') : null) : null,
     x.tipo === 'nota' && d.tipo === 'nfse' && x.status === 'concluido' && !d.acao && !d.cancelada && ctx.pedirCancelamento ? h('button', { type: 'button', class: 'ca-bt ca-bt-canc', id: 'ca-cancelar', onclick: () => ctx.pedirCancelamento(x) }, 'Pedir cancelamento desta nota') : null,
     x.tipo === 'nota' ? (d.dest?.nome || d.dest?.doc || d.v === 2 || d.acao ? resumoNota(d) : null) : x.texto ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'O que você pediu'), h('p', { class: 'ca-pre' }, x.texto)) : null,
-    (d.anexos || []).length ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Seus anexos'), ...d.anexos.map((f) => h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, '📎 ', f.n))) : null);
+    (d.anexos || []).length ? h('div', { class: 'ca-card' }, h('small', { class: 'ca-mut' }, 'Seus anexos'), ...d.anexos.map((f) => h('button', { type: 'button', class: 'ca-bt', onclick: () => api?.baixarArq(f.a, f.n) }, icon('clipe', 14), ' ', f.n))) : null);
 }
 
 // pedido de cancelamento de uma NFS-e emitida: o escritório autoriza (o cancelamento vai à Sefin pelo escritório)
@@ -426,7 +426,7 @@ export function formNota(ctx) {
           campo('Consumidor final?', AJ.cf, sel(st, 'consumidor', ['Não', 'Sim'], { id: 'ca-n-cf' }))),
         st.natureza === 'Devolução' ? campo('Chave da nota devolvida', AJ.ref, inp(st, 'chaveRef', { id: 'ca-n-ref', inputmode: 'numeric', maxlength: 54 }), true) : null,
         h('div', { class: 'ca-sec' }, 'Produtos'),
-        h('div', { class: 'ca-cp' }, rot('Importar nota de compra', AJ.compra), h('button', { type: 'button', class: 'ca-bt', id: 'ca-n-compra', onclick: importarCompra }, icon('upload', 14), ' Importar nota de compra (XML ou PDF)'), compras.length ? h('small', { class: 'ca-mut' }, compras.map((f) => '📎 ' + f.name).join(' · ')) : null, escolhaCompra),
+        h('div', { class: 'ca-cp' }, rot('Importar nota de compra', AJ.compra), h('button', { type: 'button', class: 'ca-bt', id: 'ca-n-compra', onclick: importarCompra }, icon('upload', 14), ' Importar nota de compra (XML ou PDF)'), compras.length ? h('small', { class: 'ca-mut' }, compras.map((f) => f.name).join(' · ')) : null, escolhaCompra),
         h('div', { class: 'ca-cp' }, rot('Itens da nota', AJ.itens, true), tabItens, h('div', { class: 'ca-gl' }, h('button', { type: 'button', class: 'ca-bt', id: 'ca-n-mais', onclick: () => { itens.push({ d: '', q: '1', u: 'UN', v: '' }); desenhaItens(); } }, '+ Produto'), h('span', null, 'Total ', tot))),
         h('div', { class: 'ca-sec' }, 'Frete'),
         campo('Quem paga o frete', AJ.frete, sel(st, 'freteQuem', ['Sem frete', 'Por conta do vendedor (eu)', 'Por conta do comprador', 'Por conta de terceiros'], { id: 'ca-n-frete', depois: desenha })),

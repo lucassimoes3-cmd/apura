@@ -3317,3 +3317,53 @@ html.ca-modoapp button, html.ca-modoapp a { -webkit-user-select: none; user-sele
 /* 1.31 atividade (3) e comunicados (2) na tela inicial do app, com "Ver todas" */
 .ca-ativ-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ca-vertodas { border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--ca-dest); cursor: pointer; padding: 4px 2px; }
+/* 1.31 arrumação: ícones de anexo e foto, área de toque do "?" */
+.ca-bt svg { flex: none; } .ca-bt.ok { border-color: #12B76A; color: #067647; background: #ECFDF3; }
+.ca-aj { position: relative; } .ca-aj::after { content: ''; position: absolute; inset: -8px; }
+/* bolinha de "novo" dos cartões: dentro do cartão (não corta nas telas que rolam) */
+.ca-sv > .ca-n { top: 8px; right: 8px; box-shadow: none; }
+/* atalhos de "A pagar": uma linha só, com rolagem lateral se faltar espaço */
+.ca-subs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 2px -2px 12px; padding: 0 2px; } .ca-subs::-webkit-scrollbar { display: none; }
+.ca-sub { flex: none; padding: 7px 11px; font-size: 12.5px; }
+/* menu do app no computador: grupo "Escritório" */
+.ca-snsec { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.5); margin: 14px 10px 4px; }
+/* largura igual em todas as telas do app no computador */
+.ca-pc .ca-novo-ini, .ca-pc .ca-folha .ca-fcorpo { max-width: 980px; }
+/* Área do Cliente (escritório): título em cima e ferramentas numa linha abaixo quando são muitas; ações das linhas alinhadas */
+#app.cli-mob .phead:has(.pacts > :nth-child(3)) { flex-direction: column; align-items: stretch; }
+#app.cli-mob .phead:has(.pacts > :nth-child(3)) .pacts { justify-content: flex-start; }
+#app.cli-mob .phead .pacts > input.input, #app.cli-mob .phead .pacts > .input:not(select) { flex: 1 1 220px; max-width: 340px; }
+#app.cli-mob .phead:has(.pacts > :nth-child(3)) .pacts > .btn.primary { margin-left: auto; }
+.cli-vago { visibility: hidden; pointer-events: none; }
+/* 1.31 faturamento (app do cliente e página da empresa no escritório) */
+.fat { display: flex; flex-direction: column; gap: 10px; }
+.fat-mes { display: flex; flex-direction: column; gap: 2px; padding: 16px; } .fat-mes small { color: #667085; font-size: 12.5px; }
+.fat-mes strong { font-size: 26px; font-weight: 700; letter-spacing: -.01em; } .fat-fonte { font-size: 12px; color: #667085; }
+.fat-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; } .fat-card > b { font-size: 14.5px; }
+.fat-lin { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13.5px; } .fat-lin span { color: #475467; }
+.fat-sobe { color: #B54708; }
+.fat-txt { margin: 0; font-size: 13.5px; } .fat-mut { margin: 0; font-size: 12px; color: #667085; line-height: 1.45; }
+.fat-regua { display: flex; flex-direction: column; gap: 4px; }
+.fat-barra { height: 10px; border-radius: 6px; background: #ECEDF1; overflow: hidden; } .fat-barra i { display: block; height: 100%; border-radius: 6px; background: var(--ca-dest, #1E5AB8); }
+.fat-barra i.medio { background: #F79009; } .fat-barra i.alto { background: #D92D20; }
+.fat-rr { display: flex; justify-content: space-between; font-size: 11.5px; color: #667085; }
+.fat-alerta { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.4; border: 1px solid; }
+.fat-alerta svg { flex: none; margin-top: 1px; }
+.fat-alerta.baixo { background: #EFF8FF; border-color: #B2DDFF; color: #175CD3; } .fat-alerta.medio { background: #FFFAEB; border-color: #FEC84B; color: #93370D; } .fat-alerta.alto { background: #FEF3F2; border-color: #FECDCA; color: #B42318; }
+.fat-meses { display: flex; flex-direction: column; gap: 6px; }
+.fat-m { display: grid; grid-template-columns: 56px 1fr 104px; align-items: center; gap: 8px; font-size: 12.5px; } .fat-m > span:first-child { color: #667085; text-transform: capitalize; }
+.fat-m b { text-align: right; font-weight: 600; } .fat-m.atual b, .fat-m.atual > span:first-child { color: var(--ca-dest, #1E5AB8); font-weight: 700; }
+.fat-mb { height: 8px; background: #F2F4F7; border-radius: 5px; overflow: hidden; } .fat-mb i { display: block; height: 100%; background: color-mix(in srgb, var(--ca-dest, #1E5AB8) 55%, #fff); border-radius: 5px; }
+.ca-nhist { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+/* faturamento na página da empresa (escritório) */
+.cli-fat .fat-card, .cli-fat .fat-mes { box-shadow: none; border: 1px solid var(--line, #E3E5EA); border-radius: 12px; background: #fff; }
+.cli-fat { display: flex; flex-direction: column; gap: 10px; } .cli-fat-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+#fat-simular { justify-content: center; }
+button.fat-alerta { width: 100%; text-align: left; font: inherit; font-size: 13px; cursor: pointer; } #ca-fat-alerta:empty { display: none; }
+/* cartões das listas no celular (escritório): ações numa linha só, à direita */
+@media (max-width: 760px) {
+  #app.cli-mob table.cartoes td.r { flex-direction: row !important; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 6px; }
+  #app.cli-mob table.cartoes td.r::before { content: none; }
+  #app.cli-mob table.cartoes td.r .btn + .btn { margin-left: 0; }
+  #app.cli-mob .cli-vago { display: none; }
+}

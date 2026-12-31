@@ -7,6 +7,11 @@ import { TIPOS, formItem, avisoWhats, empsDoEsc, gerarFixas } from './clienteIte
 import { resumoNota, sitTxt, CERTIDOES } from './clienteServicos.js';
 import { pushParaCliente } from '../push.js';
 import { lerXmlNota } from '../fiscal/notaXml.js';
+import { cartoesFaturamento } from './clienteFaturamento.js';
+import { lerNfseXml, gzipB64, gunzipB64, brl as brlF } from '../fiscal/faturamento.js';
+import { lerZip } from '../fiscal/leitura.js';
+import { danfseOficial } from '../fiscal/danfseOficial.js';
+import { imprimirSozinho } from './clienteServicos.js';
 import { atenderNfse, ehNfseApp, editarModelo } from './clienteNfse.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
@@ -262,8 +267,8 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
     // o certificado do cadastro (usado na emissão e na captura) aparece aqui só para consulta: ele fica no servidor e não sai
     let k = null; try { k = (await S.store.certificados?.([e.id, e.perfil_fiscal?.matriz_id].filter(Boolean)) || []).sort((a2, b2) => (a2.empresa_id === e.id ? -1 : b2.empresa_id === e.id ? 1 : 0))[0] || null; } catch { /* sem consulta */ }
     const doCad = k ? h('div', { class: 'cli-certcad', id: 'cli-cert-cad' }, h('b', null, (k.validade < hojeISO() ? '⚠ ' : '✓ ') + 'Certificado do cadastro' + (k.empresa_id !== e.id ? ' (da matriz)' : '') + (k.origem === 'cliente' ? ' · enviado pelo cliente' : '')),
-        h('span', null, `${k.titular || '—'} · válido até ${dmy(k.validade)}`), h('small', { class: 'muted' }, 'Usado para emitir NFS-e e capturar notas. Fica guardado no servidor, criptografado.'))
-      : h('div', { class: 'cli-certcad vazio', id: 'cli-cert-cad' }, h('small', { class: 'muted' }, 'Sem certificado no cadastro da empresa (Cadastro › Certificado digital). Sem ele não há emissão automática de NFS-e.'));
+        h('span', null, `${k.titular || '—'} · válido até ${dmy(k.validade)}`), h('small', { class: 'muted' }, 'Emite NFS-e e captura notas. Guardado no servidor, criptografado.'))
+      : h('div', { class: 'cli-certcad vazio', id: 'cli-cert-cad' }, h('small', { class: 'muted' }, 'Ainda sem certificado: a NFS-e não sai pelo apura. Guarde o arquivo .pfx abaixo.'));
     const st2 = { arq: null, senha: c?.senha || '' };
     const nome = h('span', { class: 'small' }, c?.arquivo_nome || 'Nenhum arquivo');
     const fi = h('input', { type: 'file', id: 'cli-cofre-arq', accept: '.pfx,.p12,application/x-pkcs12', style: { display: 'none' }, onchange: (ev) => { const f = ev.target.files?.[0]; if (f) { st2.arq = f; nome.textContent = f.name; } } });
@@ -324,9 +329,56 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
           pintaCert();
         } catch (er) { toast(er.message); b.disabled = false; }
       } }, 'Guardar certificado'), c ? h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, c.arquivo, c.arquivo_nome) }, 'Baixar') : null),
-      h('small', { class: 'muted' }, 'O apura. lê a validade do próprio arquivo e recusa certificado de outro CNPJ. Ele passa a emitir NFS-e e fica no cofre; o cliente vê só a validade e, quando pedir o arquivo, você envia com um clique.'));
+      h('small', { class: 'muted' }, 'Serve para emitir NFS-e e fica guardado para o cliente pedir. O apura. lê a validade do arquivo e recusa certificado de outra empresa.'));
   };
   pintaCert();
+  // 1.31: notas emitidas (do apura., da captura e as antigas enviadas por você) e o faturamento da empresa
+  const fatBox = h('div', { class: 'cli-fat', id: 'cli-fat' }, h('small', { class: 'muted' }, 'Carregando…'));
+  const pintaFat = async () => {
+    let dados = null; let notas = [];
+    try { [dados, notas] = await Promise.all([S.store.faturamento(e.id), S.store.nfseEmitidas(e.id)]); }
+    catch (er) { rc(fatBox, h('small', { class: 'muted' }, er.message)); return; }
+    const { cards } = cartoesFaturamento(dados, { escritorio: true });
+    const arq = h('input', { type: 'file', multiple: true, accept: '.xml,.zip,application/zip,text/xml', id: 'cli-fat-arq', style: { display: 'none' }, onchange: () => importar(arq.files) });
+    rc(fatBox, ...cards.slice(0, 3),
+      h('div', { class: 'cli-fat-acts' },
+        h('label', { class: 'btn ghost sm', for: 'cli-fat-arq', id: 'cli-fat-importar' }, icon('upload', 14), ' Importar notas antigas (XML ou .zip)'), arq,
+        h('button', { class: 'btn ghost sm', id: 'cli-fat-buscar', onclick: (ev) => buscar(ev.currentTarget) }, icon('search', 14), ' Buscar no Ambiente Nacional'),
+        h('button', { class: 'btn ghost sm', id: 'cli-fat-ver', onclick: () => verNotas(notas), disabled: !notas.length }, `Ver notas (${notas.length})`)),
+      h('small', { class: 'muted' }, 'Entram no faturamento as NFS-e em que a empresa é a prestadora: as emitidas pelo apura., as que a captura baixa do Ambiente Nacional e as que você importar. O cliente vê as notas e o faturamento no app.'));
+  };
+  const importar = async (files) => {
+    const lidas = []; let ignoradas = 0;
+    try {
+      for (const f of files || []) {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const textos = /\.zip$/i.test(f.name) || (bytes[0] === 0x50 && bytes[1] === 0x4b) ? (await lerZip(bytes)).filter((z) => /\.xml$/i.test(z.nome)).map((z) => new TextDecoder().decode(z.bytes)) : [new TextDecoder().decode(bytes)];
+        for (const t of textos) { const n = lerNfseXml(t); if (!n || !n.chave) { ignoradas++; continue; } lidas.push({ ...n, xml_gz: await gzipB64(t) }); }
+      }
+      if (!lidas.length) { toast(ignoradas ? 'Nenhuma NFS-e do padrão nacional nesses arquivos.' : 'Escolha os XMLs ou o .zip das notas.'); return; }
+      const tot = { novas: 0, repetidas: 0, outras: 0 };
+      for (let i = 0; i < lidas.length; i += 150) { const r = await S.store.nfseImportar(e.id, lidas.slice(i, i + 150)); for (const k in tot) tot[k] += r?.[k] || 0; }
+      await S.store.registrar?.(e.id, 'cliente', 'Notas de serviço antigas importadas', { texto: `${tot.novas} nova(s)` }).catch(() => {});
+      toast(`${tot.novas} nota(s) importada(s)${tot.repetidas ? ` · ${tot.repetidas} já estavam aqui` : ''}${tot.outras ? ` · ${tot.outras} de outra empresa (não entraram)` : ''}${ignoradas ? ` · ${ignoradas} arquivo(s) sem NFS-e` : ''}.`);
+      pintaFat();
+    } catch (er) { toast(er.message); }
+  };
+  const buscar = async (b) => {
+    b.disabled = true; const t0 = b.textContent; b.textContent = 'Buscando…';
+    try { let total = 0; for (let i = 0; i < 5; i++) { const r = await S.store.capturar(e.id, ['nfse']); const n = (r.conta?.nfse_prest || 0); total += n; if (!r.total) break; } toast(total ? `${total} nota(s) emitida(s) encontrada(s) no Ambiente Nacional.` : 'Nenhuma nota emitida nova no Ambiente Nacional.'); pintaFat(); }
+    catch (er) { toast(er.message); }
+    b.disabled = false; b.textContent = t0;
+  };
+  const verNotas = (notas) => {
+    const ORI = { apura: 'apura.', captura: 'Ambiente Nacional', importada: 'importada' };
+    const pdf = async (n) => { try { const r = await S.store.nfseXmlEsc(e.id, n.chave); const x = r?.xml_gz ? await gunzipB64(r.xml_gz) : r?.xml_path ? new TextDecoder().decode(await S.store.cliBytes(r.xml_path)) : null; if (!x) throw new Error('O XML desta nota não está guardado.'); imprimirSozinho(await danfseOficial(x), `NFS-e ${n.numero || ''}`); } catch (er) { toast(er.message); } };
+    abrirModal(`Notas emitidas · ${nomeEmp(e)}`, [h('div', { class: 'tcard' }, h('table', { class: 'tbl', id: 'cli-fat-notas' },
+      h('thead', null, h('tr', null, ...['Nº', 'Emissão', 'Competência', 'Tomador', 'Valor', 'Origem', ''].map((t) => h('th', null, t)))),
+      h('tbody', null, ...notas.map((n) => h('tr', null, h('td', null, n.numero || '—'), h('td', null, dmy(n.emissao)), h('td', null, n.competencia ? n.competencia.split('-').reverse().join('/') : '—'),
+        h('td', null, n.tomador_nome || n.tomador_doc || '—'), h('td', { class: 'nowrap' }, n.situacao === 'cancelada' ? h('s', null, brlF(n.valor)) : brlF(n.valor), n.situacao === 'cancelada' ? h('span', { class: 'chip err', style: { marginLeft: '6px' } }, 'cancelada') : null),
+        h('td', { class: 'small muted' }, ORI[n.origem] || n.origem), h('td', { class: 'r' }, h('button', { class: 'btn ghost sm', onclick: () => pdf(n) }, 'PDF'))))))) ], [], true);
+  };
+  pintaFat();
   return h('div', null,
     cabecalho(nomeEmp(e), `CNPJ ${fmtCNPJ(e.cnpj)} · ${ac.length ? 'clientes: ' + ac.map((a) => a.nome).join(', ') : 'nenhum cliente com acesso ainda'}`, [
       h('button', { class: 'btn ghost', onclick: () => irEsc('cli_clientes') }, '← Clientes'),
@@ -336,6 +388,7 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
     h('div', { class: 'cli-egrid' },
       h('div', null,
         grupo('Guias e honorários', guias, 'Nenhuma guia enviada ainda.', (g) => h('div', { class: 'cli-eli' + (g.novo ? ' cli-novo' : '') }, h('span', null, h('b', null, g.titulo), h('small', { class: 'muted' }, ` vence ${dmy(g.venc)} · ${brl(g.valor)}`)), h('span', { class: 'cli-elr' }, sitG(g), g.resposta_arquivo ? h('button', { class: 'btn ghost sm', onclick: () => abrirArquivoCli(S.store, g.resposta_arquivo, g.resposta_nome) }, 'Comprovante') : null, h('button', { class: 'btn ghost sm', onclick: () => formItem({ S, tipo: g.tipo, emps, item: { ...g, razao: e.razao }, depois: recarregar }) }, 'Alterar')))),
+        h('div', { class: 'card cli-card' }, h('h3', null, 'Notas emitidas e faturamento'), fatBox),
         grupo('Pedidos, notas e certidões', itens.filter((i) => ['pedido', 'nota', 'certidao'].includes(i.tipo)), 'Nenhum pedido.', (i) => h('div', { class: 'cli-eli' + (i.novo ? ' cli-novo' : '') }, h('span', null, h('b', null, i.titulo), ' ', chipSit(i)), h('span', { class: 'cli-elr' }, h('button', { class: 'btn ghost sm', onclick: () => atender({ S, it: { ...i, razao: e.razao, estabelecimento: e.estabelecimento, cnpj: e.cnpj }, depois: recarregar }) }, i.status === 'concluido' ? 'Ver' : 'Atender'))))),
       h('div', null,
         h('div', { class: 'card cli-card' }, h('h3', null, 'Honorário'), honBox),
