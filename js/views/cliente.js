@@ -674,7 +674,7 @@ export async function viewCliAcessos({ S, cabecalho, irEsc, recarregar }) {
         h('td', null, es.length ? `${nomeEmp(es[0])}${es.length > 1 ? ` + ${es.length - 1}` : ''}` : h('span', { class: 'muted' }, '—')),
         h('td', null, a.ativo === false ? h('span', { class: 'chip' }, 'Pausado') : a.vinculado ? h('span', { class: 'chip ok' }, 'Já entrou') : h('span', { class: 'chip warn' }, 'Convite pendente')),
         h('td', { class: 'r' }, h('button', { class: 'btn ghost sm', onclick: () => formAcesso({ S, emps, a, depois: recarregar }) }, 'Alterar'),
-          a.ativo === false ? null : h('button', { class: 'btn ghost sm', id: 'cli-conv-' + a.id, onclick: () => passoConvite({ S, a }) }, a.vinculado ? 'Nova senha' : 'Convite')));
+          a.ativo === false ? null : h('button', { class: 'btn ghost sm', id: 'cli-conv-' + a.id, onclick: () => passoConvite({ S, a, novo: true }) }, a.vinculado ? 'Nova senha' : 'Convite')));
     }))))
     : h('div', { class: 'vazio2' }, icon('users', 26), h('b', null, 'Nenhum acesso ainda'), h('p', null, 'Cadastre o primeiro cliente: o nome, o e-mail e quais empresas do escritório ele vê.'));
   return h('div', null, cabecalho('Acessos dos clientes', 'Quem entra na área do cliente e quais empresas cada um vê', [novo]), lista,
@@ -705,7 +705,7 @@ function formAcesso({ S, emps, a = null, depois }) {
       const id = await S.store.salvarClienteAcesso(S.escritorio, { ...st, empresas: [...st.empresas] });
       if (S.store.cliWhats && wz !== (a?.whatsapp || '')) await S.store.cliWhats(id, wz).catch((e) => toast(e.message));
       fechar(); depois?.();
-      if (!a || a.email !== st.email.trim().toLowerCase()) passoConvite({ S, a: { id, nome: st.nome.trim(), email: st.email.trim().toLowerCase(), whatsapp: wz } }); else toast('Acesso alterado.');
+      if (!a || a.email !== st.email.trim().toLowerCase()) passoConvite({ S, a: { id, nome: st.nome.trim(), email: st.email.trim().toLowerCase(), whatsapp: wz }, novo: true }); else toast('Acesso alterado.');
     } catch (e) { err.textContent = e.message; }
   };
   const remover = async () => {
@@ -724,7 +724,28 @@ function formAcesso({ S, emps, a = null, depois }) {
 }
 // convite pelo próprio apura.: link no WhatsApp (recomendado) ou e-mail do Supabase
 const linkWz = (num, txt) => { let n = String(num || '').replace(/\D/g, ''); if (n && n.length <= 11) n = '55' + n; return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`; };
-function passoConvite({ S, a }) {
+// 1.31: cliente que já tem login no apura. (por outro escritório): o acesso já está liberado; só avisar, sem convite
+async function passoConvite({ S, a, novo = false }) {
+  if (novo && !a.vinculado && S.store.cliTemLogin) { const tem = await S.store.cliTemLogin(a.id).catch(() => null); if (tem) { avisoLiberado({ S, a }); return; } }
+  passoConvite0({ S, a });
+}
+function avisoLiberado({ S, a }) {
+  const esc = (S.escritorios || []).find((x) => x.id === S.escritorio)?.nome || 'Seu escritório de contabilidade';
+  const primeiro = String(a.nome || '').trim().split(/\s+/)[0] || '';
+  const msg = h('div', { class: 'small', id: 'cli-lib-msg', style: { minHeight: '18px', color: '#1E7B3C' } });
+  const texto = (end) => `Olá, ${primeiro}!\n\nA *${esc}* liberou as suas empresas no aplicativo do escritório.\nÉ só abrir o app com o seu login de sempre${end ? `: ${end}` : ''}.`;
+  const endereco = async () => { try { const m = await S.store.clienteMarca(S.escritorio); return m?.endereco ? `apuraweb.com.br/cliente/${m.endereco}` : 'apuraweb.com.br/cliente'; } catch { return 'apuraweb.com.br/cliente'; } };
+  const temWz = String(a.whatsapp || '').replace(/\D/g, '').length >= 10;
+  const fechar = abrirModal('Acesso liberado', [h('div', { class: 'cli-convite', id: 'cli-liberado' },
+    h('p', null, h('b', null, `${a.nome} já tem login no apura. `), 'As empresas marcadas já estão liberadas: na próxima vez que ele abrir o app, elas aparecem. Não precisa de convite nem de senha nova.'),
+    h('div', { class: 'cli-convbts' },
+      temWz ? h('button', { type: 'button', class: 'btn primary', id: 'cli-lib-wz', onclick: async () => { const w = window.open('', '_blank'); const u = linkWz(a.whatsapp, texto(await endereco())); if (w) w.location.href = u; else location.href = u; msg.textContent = 'WhatsApp aberto com o aviso pronto: é só apertar Enviar.'; } }, icon('msg', 15), ' Avisar no WhatsApp') : null,
+      h('button', { type: 'button', class: 'btn ghost', id: 'cli-lib-copiar', onclick: async () => { try { await navigator.clipboard.writeText(texto(await endereco())); msg.textContent = 'Aviso copiado. Cole no WhatsApp ou onde preferir.'; } catch { msg.textContent = texto(''); } } }, 'Copiar aviso')),
+    msg,
+    h('p', { class: 'small muted' }, temWz ? 'O aviso vai sem link: o cliente entra com o login que já usa.' : 'Cadastre o WhatsApp do cliente no acesso para avisar pelo WhatsApp.'),
+    h('button', { type: 'button', class: 'lnk small', id: 'cli-lib-senha', onclick: () => { fechar?.(); passoConvite0({ S, a: { ...a, vinculado: true } }); } }, 'Ele esqueceu a senha? Mandar link para criar outra'))]);
+}
+function passoConvite0({ S, a }) {
   const msg = h('div', { class: 'small', id: 'cli-conv-msg', style: { minHeight: '18px' } });
   const ja = !!a.vinculado;
   let link = null; let esc = '';

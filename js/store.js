@@ -518,6 +518,7 @@ export class SupabaseStore {
   async cliAgendaSalvar(esc, p) { return this._rpcCli3('apura_cli_agenda_salvar', { esc, p }); }
   async cliAgendaExcluir(id) { return this._rpcCli3('apura_cli_agenda_excluir', { aid: id }); }
   async cliPedir(emp, p) { return this._rpcCli3('apura_cli_pedir', { emp, p }); }
+  async cliTemLogin(acessoId) { const { data, error } = await this.sb.rpc('apura_cliente_tem_login', { aid: acessoId }); if (error) return null; return !!data; }
   async convidarCliente(acessoId, modo) {
     try { return await this._funcao('apura-convite', { acesso_id: acessoId, modo, origem: location.origin }); }
     catch (e) { if (/ainda não foi publicada/.test(e.message)) throw new Error('A função do convite (apura-convite) ainda não foi publicada no Supabase. Veja o passo a passo da versão 1.25.0.'); throw e; }

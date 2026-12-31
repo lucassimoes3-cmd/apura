@@ -9,6 +9,7 @@ export const NOVIDADES = [
     'Prévia do app na Marca do escritório num celular de verdade (nada cortado). 32 segmentos novos (comércio, indústria, serviços e outros), incluindo fisioterapia, enfermagem e home care.',
     'Notas de serviço emitidas pela empresa guardadas para sempre: as do apura., as que a captura baixa do Ambiente Nacional e as antigas que o escritório importa (XML ou .zip). O cliente vê e baixa (PDF e XML) no app. Rode o schema_v35.sql.',
     'Faturamento no app do cliente e na página da empresa: mês a mês, últimos 12 meses, faixa e alíquota efetiva aproximada do Simples, limite do MEI e alertas de troca de faixa (também na tela inicial do app).',
+    'Cliente que já tem login no apura. (por outro escritório): ao cadastrar o acesso, as empresas já ficam liberadas, sem convite nem senha nova; o escritório só avisa pelo WhatsApp. Rode o schema_v36.sql.',
     'Arrumação da Área do Cliente: ícones de anexo e foto, campo de mensagem, atalhos de “A pagar” numa linha, menu do app no computador com o grupo Escritório e item marcado certo, telas do escritório com título em cima e ferramentas embaixo, ações das listas alinhadas.',
   ] },
   { versao: '1.30.0', data: '2026-12-30', itens: [
