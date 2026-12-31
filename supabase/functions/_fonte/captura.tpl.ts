@@ -25,35 +25,74 @@ async function raizesIcp() {
 // cadeia do certificado: alguns .pfx vêm só com o certificado da empresa, sem as autoridades intermediárias,
 // e o Ambiente Nacional da NFS-e recusa ("Erro Cadeia de Certificação"). Completa pela URL do emissor (AIA) do próprio certificado.
 const CADEIA = new Map();
+// DER simples: devolve [tag, início do conteúdo, fim] de cada elemento a partir de "pos"
+function derLer(b, pos) {
+  const tagb = b[pos]; let len = b[pos + 1]; let p = pos + 2;
+  if (len === 0x80) return null; // tamanho indefinido (BER): tratado à parte
+  if (len & 0x80) { const n = len & 0x7f; len = 0; for (let k = 0; k < n; k++) len = len * 256 + b[p + k]; p += n; }
+  return { tag: tagb, ini: p, fim: p + len, todo: [pos, p + len] };
+}
+function derFilhos(b, el) { const out = []; let p = el.ini; while (p < el.fim) { const f = derLer(b, p); if (!f) break; out.push(f); p = f.fim; } return out; }
+// .p7b/.p7c (PKCS#7 "degenerado") ou .cer/.crt (DER ou PEM) → lista de certificados (bytes DER)
+export function certsDoArquivo(b) {
+  const txt = new TextDecoder('latin1').decode(b);
+  if (txt.includes('-----BEGIN')) return [...txt.matchAll(/-----BEGIN (?:CERTIFICATE|PKCS7)-----([\s\S]*?)-----END/g)].flatMap((m) => certsDoArquivo(Uint8Array.from(atob(m[1].replace(/\s+/g, '')), (c) => c.charCodeAt(0))));
+  const raiz = derLer(b, 0); if (!raiz) return [];
+  const f = derFilhos(b, raiz);
+  // ContentInfo: SEQ { OID signedData, [0] { SEQ SignedData { versão, algs, conteúdo, [0] certificados ... } } }
+  if (f[0]?.tag === 0x06 && f[1]?.tag === 0xa0) {
+    const sd = derFilhos(b, f[1])[0]; if (!sd) return [];
+    const cs = derFilhos(b, sd).find((x) => x.tag === 0xa0); if (!cs) return [];
+    return derFilhos(b, cs).filter((x) => x.tag === 0x30).map((x) => b.slice(x.todo[0], x.todo[1]));
+  }
+  return [b]; // um certificado só
+}
+// endereços "caIssuers" da extensão AIA (ignora o OCSP)
+export function urlsAia(bin) {
+  // AuthorityInfoAccess ::= SEQUENCE OF { OID método, [6] URI }; caIssuers = 1.3.6.1.5.5.7.48.2
+  try {
+    const b = Uint8Array.from(String(bin || ''), (c) => c.charCodeAt(0) & 255); const raiz = derLer(b, 0); const out = [];
+    for (const ad of derFilhos(b, raiz)) {
+      const [oid, nm] = derFilhos(b, ad); if (!oid || !nm || nm.tag !== 0x86) continue;
+      if (b[oid.fim - 1] !== 2) continue; // só caIssuers (ignora OCSP)
+      const u = String.fromCharCode(...b.slice(nm.ini, nm.fim)); if (/^https?:\/\//i.test(u)) out.push(u);
+    }
+    return out;
+  } catch { return []; }
+}
 async function completarCadeia(info) {
   const nome = (c) => c.subject.hash; const emissor = (c) => c.issuer.hash;
-  const temPai = (c) => info.chain.some((x) => nome(x) === emissor(c));
+  const cn = (c) => c.subject.getField('CN')?.value || '?';
+  const diag = info.diagCadeia = { noPfx: info.chain.length, baixadas: [], falhas: [] };
   let atual = info.cert;
-  for (let nivel = 0; nivel < 4; nivel++) {
+  for (let nivel = 0; nivel < 5; nivel++) {
     if (emissor(atual) === nome(atual)) break;          // raiz: não precisa enviar
-    if (temPai(atual)) { atual = info.chain.find((x) => nome(x) === emissor(atual)); continue; }
+    const ja = info.chain.find((x) => nome(x) === emissor(atual));
+    if (ja) { atual = ja; continue; }
     const ext = (atual.extensions || []).find((e) => e.name === 'authorityInfoAccess' || e.id === '1.3.6.1.5.5.7.1.1');
-    const urls = String(ext?.value || '').match(/https?:\/\/[\x21-\x7e]+?\.(?:p7b|p7c|cer|crt|der)/gi) || [];
+    const urls = urlsAia(ext?.value);
+    if (!urls.length) { diag.falhas.push(`${cn(atual)}: sem endereço AIA`); break; }
     let pai = null;
     for (const u of urls) {
       try {
         let certs = CADEIA.get(u);
         if (!certs) {
-          const r = await fetch(u, { signal: AbortSignal.timeout(6000) }); if (!r.ok) continue;
-          const bin = forge.util.binary.raw.encode(new Uint8Array(await r.arrayBuffer()));
-          if (bin.includes('-----BEGIN CERTIFICATE')) certs = bin.split(/(?=-----BEGIN CERTIFICATE)/).filter((x) => x.includes('BEGIN')).map((x) => forge.pki.certificateFromPem(x));
-          else { const asn = forge.asn1.fromDer(bin); try { certs = forge.pkcs7.messageFromAsn1(asn).certificates; } catch { certs = [forge.pki.certificateFromAsn1(asn)]; } }
+          const r = await fetch(u, { signal: AbortSignal.timeout(8000) });
+          if (!r.ok) { diag.falhas.push(`${u} → ${r.status}`); continue; }
+          certs = certsDoArquivo(new Uint8Array(await r.arrayBuffer())).map((d) => forge.pki.certificateFromAsn1(forge.asn1.fromDer(forge.util.binary.raw.encode(d))));
           CADEIA.set(u, certs);
         }
+        for (const c of certs) if (nome(c) !== emissor(c) && !info.chain.some((x) => nome(x) === nome(c))) { info.chain.push(c); diag.baixadas.push(cn(c)); }
         pai = certs.find((c) => nome(c) === emissor(atual)) || null;
-        for (const c of certs) if (nome(c) !== emissor(c) && !info.chain.some((x) => nome(x) === nome(c))) info.chain.push(c);
         if (pai) break;
-      } catch { /* tenta a próxima URL */ }
+        diag.falhas.push(`${u}: não trouxe o emissor de ${cn(atual)}`);
+      } catch (e) { diag.falhas.push(`${u}: ${String(e?.message || e).slice(0, 80)}`); }
     }
     if (!pai) break;
     atual = pai;
   }
   info.chain = info.chain.filter((c) => nome(c) !== emissor(c)); // não envia a raiz
+  diag.enviadas = info.chain.map(cn);
   return info;
 }
 function clienteTls(info, ca) {
@@ -172,7 +211,7 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
     for (let i = 0; i < 20 && tempo(); i++) {
       const r = await chamar(ctx, urlNfse(nsu + 1, cnpj), { method: 'GET', headers: { Accept: 'application/json' } });
       let j = null; try { j = await r.json(); } catch { /* sem corpo */ }
-      if (!r.ok && r.status !== 404) { res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${j?.Erros?.[0]?.Descricao ? ' · ' + j.Erros[0].Descricao : ''}.`; break; }
+      if (!r.ok && r.status !== 404) { res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${j?.Erros?.[0]?.Descricao ? ' · ' + j.Erros[0].Descricao : ''}.`; if (/cadeia/i.test(res) && info.diagCadeia) { const d = info.diagCadeia; res += ` [cadeia enviada: ${d.enviadas.join(' › ') || 'só o certificado da empresa'}${d.falhas.length ? '; problemas: ' + d.falhas.join(' | ') : ''}]`; } break; }
       const ret = lerRetNfse(j); if (!ret.docs.length) { acabou = true; break; }
       for (const d of ret.docs) {
         nsu = Math.max(nsu, Number(d.nsu) || nsu);

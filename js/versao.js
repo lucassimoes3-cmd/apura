@@ -2,6 +2,7 @@
 export const VERSAO = '1.31.0';
 export const NOVIDADES = [
   { versao: '1.31.0', data: '2026-12-31', itens: [
+    'Solicitar NFS-e: a cidade do tomador novo já vem com a da empresa, mesmo quando o cadastro não tem a cidade (vem do código IBGE do Modelo da nota).',
     'Notas de serviço antigas: a busca no Ambiente Nacional agora puxa em lote, até trazer todas, e completa sozinha a cadeia do certificado. Se a Receita recusar, a tela mostra o motivo.',
     'PDF da NFS-e no modelo oficial (DANFSe v2.0, NT 008/2026), montado a partir do XML, igual ao do portal nacional: no app do cliente, no escritório e nas notas de serviço recebidas; botão “Ver no portal oficial”.',
     'Emissão automática da NFS-e por empresa: o escritório liga a chave e, quando o cliente pede, a nota sai na hora; o escritório recebe notificação de cada nota emitida e de cada erro (o pedido com erro volta para autorizar). Rode o schema_v34.sql.',

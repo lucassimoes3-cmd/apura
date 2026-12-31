@@ -268,6 +268,18 @@ export function formNfseApp(ctx) {
   };
   desenha();
   // município da prestação já preenchido com o da empresa, igual na nota (ex.: João Pessoa/PB); o cliente pode trocar
-  if (!st.local) municipioDaEmpresa({ uf: E.uf, ibge: modelo.ibge, cnpj: E.cnpj }).then((m) => { if (m && !st.local) { st.local = m; desenha(); } }).catch(() => {});
+  // 1.31: a empresa não guarda o nome da cidade; vem do IBGE do Modelo da nota e também preenche a cidade do tomador novo
+  if (!st.local || !E.cidade) municipioDaEmpresa({ uf: E.uf, ibge: modelo.ibge, cnpj: E.cnpj }).then((m) => {
+    if (!m) return; const [cid, uf] = m.split('/');
+    if (!E.cidade) { E.cidade = cid; E.uf = E.uf || uf; }
+    let mudou = false;
+    if (!st.local) { st.local = m; mudou = true; }
+    const t = st.t; if (st.novo && !t.cidade && !t._cidMexeu) { t.cidade = cid; t.uf = t.uf || uf; if (!t.ibge && dig(modelo.ibge).length === 7) t.ibge = dig(modelo.ibge); t._cidAuto = true; mudou = true; }
+    if (!mudou) return;
+    // não redesenha enquanto o cliente digita: só preenche os campos da cidade que estão na tela
+    const ae = document.activeElement; const cidEl = corpo.querySelector('#ca-nf-cid');
+    if (ae && corpo.contains(ae) && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) { if (cidEl && !cidEl.value) { cidEl.value = st.t.cidade; const ufEl = corpo.querySelector('#ca-nf-uf'); if (ufEl && !ufEl.value) ufEl.value = st.t.uf; } }
+    else desenha();
+  }).catch(() => {});
   return corpo;
 }
