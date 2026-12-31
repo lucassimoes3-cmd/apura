@@ -335,7 +335,11 @@ export class SupabaseStore {
     let nfseMais = false;
     if (servicos.includes('nfse')) {
       // 1.31: em lote — repete enquanto o Ambiente Nacional tiver notas (cada chamada traz até ~1.000)
-      try { for (let i = 0; i < 10; i++) { aoAndar?.(i + 1); const r = await this._funcao('apura-captura', { empresa_id: empresaId, servicos: ['nfse'] }); somar(r); nfseMais = (r.mais || []).includes('nfse') && !(r.falhas || []).includes('nfse'); if (!nfseMais) break; } }
+      // 1.31: primeiro pelo Netlify (Node, o mesmo caminho da emissão); se o Netlify não responder, pela função do Supabase
+      let viaNode = true;
+      try { for (let i = 0; i < 20; i++) { aoAndar?.(i + 1); const r = await this._netlify({ acao: 'capturar', empresa_id: empresaId, servicos: ['nfse'] }); somar(r); nfseMais = !!r.continuar && !(r.falhas || []).includes('nfse'); if (!nfseMais) break; } }
+      catch (e) { if (/certificado/i.test(e.message) && !/Ambiente Nacional|SEFAZ/.test(e.message)) throw e; viaNode = false; }
+      if (!viaNode) try { for (let i = 0; i < 10; i++) { aoAndar?.(i + 1); const r = await this._funcao('apura-captura', { empresa_id: empresaId, servicos: ['nfse'] }); somar(r); nfseMais = (r.mais || []).includes('nfse') && !(r.falhas || []).includes('nfse'); if (!nfseMais) break; } }
       catch (e) { if (/certificado/i.test(e.message) && !sef.length) throw e; if (!falhas.includes('nfse')) falhas.push('nfse'); msgs.push('NFS-e: ' + e.message); }
     }
     if (canc.size) conta.canceladas = Math.max(conta.canceladas, canc.size);

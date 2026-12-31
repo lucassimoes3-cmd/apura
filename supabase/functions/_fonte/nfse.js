@@ -2,6 +2,11 @@
 // C14N 1.0). Sem dependências: quem chama passa as funções de hash e de assinatura (forge no servidor,
 // crypto nos testes). Leiaute da DPS 1.00 (o mesmo que a Sefin Nacional autorizou para empresas de João Pessoa
 // emitindo pela API em dezembro de 2026).
+// 1.31: nome com inicial maiúscula em cada palavra (menos de/da/do/das/dos/e no meio); o resto fica como foi digitado
+function iniciaisMaiusculas(t) {
+  return String(t || '').replace(/\s+/g, ' ').trim().replace(/(^|[\s-])([^\s-]+)/g, (m, a, w) => a + (a && /^(de|da|do|das|dos|e|d')$/i.test(w) && w === w.toLowerCase() ? w : w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1)));
+}
+
 export const NS_NFSE = 'http://www.sped.fazenda.gov.br/nfse';
 // leiaute atual da DPS (o Emissor Nacional emite em 1.02 desde dez/2026; a Sefin recusa 1.00 com E1235)
 export const VERSAO_DPS = '1.02';
@@ -53,7 +58,7 @@ export function montarInfDps(x) {
   const td = dig(t.doc);
   const prest = el('CNPJ', dig(p.cnpj)) + el('IM', p.im) + el('fone', dig(p.fone).slice(0, 20) || '') + el('email', limpa(p.email, 80))
     + grupo('regTrib', el('opSimpNac', p.opSimpNac || '1') + (String(p.opSimpNac) === '3' ? el('regApTribSN', p.regApTribSN || '1') : '') + el('regEspTrib', p.regEspTrib ?? '0'));
-  const toma = !td ? '' : (td.length === 11 ? el('CPF', td) : el('CNPJ', td)) + el('IM', t.im) + el('xNome', limpa(t.nome, 300))
+  const toma = !td ? '' : (td.length === 11 ? el('CPF', td) : el('CNPJ', td)) + el('IM', t.im) + el('xNome', limpa(iniciaisMaiusculas(t.nome), 300))
     // endereço do tomador só completo (município, CEP, rua e bairro): pessoa física sem endereço vai sem o grupo, que é opcional
     + (t.cMun && dig(t.cep).length === 8 && limpa(t.xLgr, 255) && limpa(t.xBairro, 60) ? grupo('end', grupo('endNac', el('cMun', dig(t.cMun)) + el('CEP', dig(t.cep))) + el('xLgr', limpa(t.xLgr, 255)) + el('nro', limpa(t.nro || 'S/N', 60)) + el('xCpl', limpa(t.xCpl, 156)) + el('xBairro', limpa(t.xBairro, 60))) : '')
     + el('fone', dig(t.fone).slice(0, 20) || '') + el('email', limpa(t.email, 80));

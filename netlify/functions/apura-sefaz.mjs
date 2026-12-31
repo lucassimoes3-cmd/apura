@@ -11,7 +11,7 @@ import { constants, X509Certificate } from 'node:crypto';
 import forge from 'node-forge';
 import {
   URL as SEFAZ, tag, soapDistNFe, soapDistCTe, lerRetDist, lerResNFe, lerProcNFe, lerEventoNFe, lerProcCTe,
-  eventoAssinado, soapEvento, lerRetEvento, eventoOk, ieIgual,
+  eventoAssinado, soapEvento, lerRetEvento, eventoOk, ieIgual, urlNfse, lerRetNfse, lerNfse,
 } from '../../supabase/functions/_fonte/sefaz.js';
 
 const SB_URL = 'https://pwtwbhizfgkxmiwzjjgc.supabase.co';
@@ -286,6 +286,27 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
     } catch (e) { falhou('cte', 'CT-e', e); }
   }
 
+  // 1.31: NFS-e (Ambiente de Dados Nacional) pelo Node/OpenSSL, o mesmo caminho da emissão, que o sistema nacional aceita
+  if (servicos.includes('nfse')) try {
+    const st = base.estado?.nfse || {}; let nsu = Number(st.ult_nsu || 0); let res = ''; let acabou = false;
+    while (tempo()) {
+      const r = await seguro(urlNfse(nsu + 1, cnpj), { metodo: 'GET', cert, limite: Math.max(2500, Math.min(6000, resta())) });
+      let j = null; try { j = JSON.parse(r.texto); } catch { /* sem corpo */ }
+      if (r.status >= 400 && r.status !== 404) { const er = j?.Erros?.[0] || j?.erros?.[0]; res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${er?.Descricao || er?.descricao ? ' · ' + (er.Descricao || er.descricao) : ''}.`; falhas.push('nfse'); break; }
+      const ret = lerRetNfse(j); if (!ret.docs.length) { acabou = true; break; }
+      for (const d of ret.docs) {
+        nsu = Math.max(nsu, Number(d.nsu) || nsu);
+        if (!d.b64) continue;
+        const x = gunzipB64(d.b64);
+        if (/EVENTO/i.test(d.tipo)) { if (/<(?:\w+:)?e101101>|101101/.test(x) && d.chave) add({ tipo: 'nfse_prest', chave: d.chave, situacao: 'cancelada' }); continue; }
+        const n = lerNfse(x, cnpj); if (!n.ok) continue; delete n.ok; if (!n.chave) n.chave = d.chave;
+        add({ ...n, nsu: d.nsu, xml_gz: gzipB64(x) });
+      }
+    }
+    if (!acabou && !res) continuar = true;
+    estado.nfse = { ult_nsu: String(nsu), prox: null, resultado: res || (acabou ? `NFS-e: lidas até o NSU ${nsu}.` : `NFS-e: lendo (NSU ${nsu}).`) }; if (res) msgs.push(res);
+  } catch (e) { falhas.push('nfse'); msgs.push(`NFS-e: sem conexão com o Ambiente Nacional (${String(e?.message || e).slice(0, 200)})`); }
+
   if (ign.nfe) msgs.push(`${ign.nfe} NF-e ignorada(s): a empresa não é a destinatária (CNPJ/IE de outro estabelecimento, transportadora ou só autorizada a baixar o XML)`);
   if (ign.cte) msgs.push(`${ign.cte} CT-e ignorado(s): a empresa não é a tomadora deste estabelecimento`);
   if (base.cert_matriz) msgs.push('Certificado da matriz');
@@ -390,7 +411,7 @@ export default async (req) => {
     if (b.acao === 'testar') r = await testar(b.empresa_id, auth);
     else if (b.acao === 'chaves') r = await porChave(b.empresa_id, (b.chaves || []).slice(0, 40), auth, t0);
     else if (b.acao === 'manifestar') r = await manifestar(b.empresa_id, b.chave, Number(b.tpEvento), b.just, auth, t0);
-    else if (b.acao === 'capturar') r = { ok: true, ...(await capturar(b.empresa_id, (b.servicos || ['nfe', 'cte']).filter((s) => s === 'nfe' || s === 'cte'), auth, null, t0)) };
+    else if (b.acao === 'capturar') r = { ok: true, ...(await capturar(b.empresa_id, (b.servicos || ['nfe', 'cte']).filter((s) => s === 'nfe' || s === 'cte' || s === 'nfse'), auth, null, t0)) };
     else return resp({ erro: 'Ação desconhecida.' }, 400);
     await conta();
     return resp(r);

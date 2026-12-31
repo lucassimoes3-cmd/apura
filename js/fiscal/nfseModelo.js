@@ -107,6 +107,10 @@ export async function buscarCnpj(cnpj) {
     cidade: j.municipio || '', uf: j.uf || '', ibge: String(j.codigo_municipio_ibge || ''), email: (j.email || '').toLowerCase(), fone: j.ddd_telefone_1 || '' };
 }
 // "JOÃO PESSOA" → "João Pessoa" (preposições em minúsculo, como na nota)
+// 1.31: nome com inicial maiúscula em cada palavra (menos de/da/do/das/dos/e no meio); o resto fica como foi digitado
+export function iniciaisMaiusculas(t) {
+  return String(t || '').replace(/\s+/g, ' ').trim().replace(/(^|[\s-])([^\s-]+)/g, (m, a, w) => a + (a && /^(de|da|do|das|dos|e|d')$/i.test(w) && w === w.toLowerCase() ? w : w.charAt(0).toLocaleUpperCase('pt-BR') + w.slice(1)));
+}
 export function nomeProprio(t) {
   return String(t || '').toLowerCase().replace(/(^|[\s-])([^\s-]+)/g, (m, a, w) => a + (/^(de|da|do|das|dos|e)$/.test(w) && a ? w : w.charAt(0).toUpperCase() + w.slice(1)));
 }

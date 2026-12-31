@@ -573,7 +573,7 @@ export async function viewCliInicio({ S, cabecalho, irEsc }) {
 // assim valem as mesmas regras do app no celular: nada cortado, sem barras e com o menu de baixo fixo
 function celPrevia(inicial) {
   const fr = h('iframe', { class: 'cli-cel-fr', title: 'Prévia do app do cliente', tabindex: '-1',
-    srcdoc: '<!doctype html><html lang="pt-BR" class="ca-modoapp"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"><style>html,body{margin:0;min-height:100%;background:#F3F4F7;scrollbar-width:none}body::-webkit-scrollbar{display:none}.ca-tela{min-height:100vh}</style></head><body></body></html>' });
+    srcdoc: '<!doctype html><html lang="pt-BR" class="ca-modoapp"><head><meta charset="utf-8"><meta name="color-scheme" content="only light"><style>:root{color-scheme:only light}</style><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"><style>html,body{margin:0;min-height:100%;background:#F3F4F7;scrollbar-width:none}body::-webkit-scrollbar{display:none}.ca-tela{min-height:100vh}</style></head><body></body></html>' });
   const cel = h('div', { class: 'cli-cel' }, fr);
   let atual = inicial || null; let pronto = false;
   const colocar = () => { const d = fr.contentDocument; if (!d?.body || !atual) return; d.body.replaceChildren(d.adoptNode(h('div', { class: 'ca-tela' }, atual))); };

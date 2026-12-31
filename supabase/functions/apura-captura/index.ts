@@ -266,6 +266,10 @@ async function completarCadeia(info) {
     atual = pai;
   }
   info.chain = info.chain.filter((c) => nome(c) !== emissor(c)); // não envia a raiz
+  // na ordem certa: empresa → AC que a emitiu → AC acima (o envio vai exatamente nesta ordem)
+  const ord = []; let at = info.cert;
+  for (let k = 0; k < 6; k++) { const p = info.chain.find((x) => nome(x) === emissor(at) && !ord.includes(x)); if (!p) break; ord.push(p); at = p; }
+  info.chain = [...ord, ...info.chain.filter((x) => !ord.includes(x))];
   diag.enviadas = info.chain.map(cn);
   return info;
 }

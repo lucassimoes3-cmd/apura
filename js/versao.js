@@ -2,6 +2,8 @@
 export const VERSAO = '1.31.0';
 export const NOVIDADES = [
   { versao: '1.31.0', data: '2026-12-31', itens: [
+    'NFS-e: o nome do tomador sai com as iniciais maiúsculas; a nota impressa cabe numa folha e o arquivo leva a chave de acesso como nome.',
+    'O app e a nota (DANFSe) ficam sempre claros, mesmo com o celular no modo escuro.',
     'Solicitar NFS-e: a cidade do tomador novo já vem com a da empresa, mesmo quando o cadastro não tem a cidade (vem do código IBGE do Modelo da nota).',
     'Notas de serviço antigas: a busca no Ambiente Nacional agora puxa em lote, até trazer todas, e completa sozinha a cadeia do certificado. Se a Receita recusar, a tela mostra o motivo.',
     'PDF da NFS-e no modelo oficial (DANFSe v2.0, NT 008/2026), montado a partir do XML, igual ao do portal nacional: no app do cliente, no escritório e nas notas de serviço recebidas; botão “Ver no portal oficial”.',

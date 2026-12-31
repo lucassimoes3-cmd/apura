@@ -16,11 +16,13 @@ async function pdfDoXml(api, xmlA, titulo) {
 }
 // imprime o documento numa página à parte (moldura invisível): no PDF sai só a nota, sem nada do app por trás
 export function imprimirSozinho(doc, titulo) {
+  // 1.31: a nota sai sempre com a chave de acesso como nome do arquivo, igual à oficial
+  if (doc?.dataset?.chave) titulo = doc.dataset.chave;
   document.getElementById('ca-print')?.remove();
   const f = h('iframe', { id: 'ca-print', title: titulo, 'aria-hidden': 'true', tabindex: '-1', style: { position: 'fixed', left: '-10000px', top: '0', width: '800px', height: '1100px', border: '0' } });
   document.body.appendChild(f);
   const d = f.contentDocument;
-  d.open(); d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title></title><link rel="stylesheet" href="/css/app.css"><style>html,body{background:#fff;margin:0}.danfe{width:auto}@page{size:A4 portrait;margin:8mm}</style></head><body></body></html>'); d.close();
+  d.open(); d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="color-scheme" content="only light"><style>:root{color-scheme:only light}</style><title></title><link rel="stylesheet" href="/css/app.css"><style>html,body{background:#fff;margin:0;color-scheme:only light}.danfe{width:auto}</style></head><body></body></html>'); d.close();
   d.title = titulo; d.body.appendChild(d.adoptNode(doc));
   const antes = document.title; document.title = titulo;
   const vai = () => { Promise.race([d.fonts?.ready, new Promise((r) => setTimeout(r, 3000))]).finally(() => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } finally { document.title = antes; } }, 60)); };

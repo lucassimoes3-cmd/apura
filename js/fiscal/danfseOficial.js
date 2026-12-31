@@ -275,7 +275,8 @@ export async function danfseOficial(xml) {
   const svg = sv('svg', { xmlns: NS, viewBox: '0 0 595 842', width: '595pt', height: '842pt' });
   svg.style.cssText = 'display:block;font-kerning:none;font-feature-settings:"kern" 0;text-rendering:geometricPrecision';
   for (const e of els) svg.appendChild(e);
-  const folha = h('div', { class: 'danfse2', style: { width: '595pt', height: '842pt', background: '#fff', overflow: 'hidden', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } });
-  folha.append(h('style', {}, FACE + '@page{size:595pt 842pt;margin:0}'), svg);
+  const folha = h('div', { class: 'danfse2', 'data-chave': chave || '', style: { width: '595pt', height: '842pt', background: '#fff', overflow: 'hidden', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } });
+  // 1.31: na impressão a nota cabe numa folha só, em qualquer navegador (o do iPhone põe margem e cabeçalho próprios e não deixa tirar)
+  folha.append(h('style', {}, FACE + '@page{size:A4 portrait;margin:8mm}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}.danfse2{width:182mm!important;height:257mm!important;margin:0 auto!important;overflow:hidden!important;break-inside:avoid;page-break-inside:avoid;break-after:avoid;page-break-after:avoid}.danfse2 svg{width:182mm!important;height:257mm!important}}'), svg);
   return folha;
 }

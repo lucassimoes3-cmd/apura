@@ -1,3 +1,5 @@
+/* 1.31: sempre claro, mesmo com o celular/navegador no modo escuro (o navegador não pode escurecer o app nem a nota) */
+:root { color-scheme: only light; }
 /* apura. — estilos */
 :root{
   --graf:#22262E;--graf2:#2C313B;--graf3:#3A404C;

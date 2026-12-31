@@ -3,7 +3,7 @@
 // o cliente só vê, com um "?" explicando cada campo; ele escolhe o serviço entre os liberados, o tomador (da lista
 // ou novo pelo CNPJ), a data, a descrição e o valor. Para questionar algo, fala com o escritório pelo próprio app.
 import { h, icon, toast } from '../ui.js';
-import { modeloDe, calcular, buscarCnpj, buscarCep, TRIB_ISS, RET_ISS, RETENCOES, dig, nomeProprio, municipioDaEmpresa, enderecoOk } from '../fiscal/nfseModelo.js';
+import { modeloDe, calcular, buscarCnpj, buscarCep, TRIB_ISS, RET_ISS, RETENCOES, dig, nomeProprio, municipioDaEmpresa, iniciaisMaiusculas, enderecoOk } from '../fiscal/nfseModelo.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -91,7 +91,7 @@ export function formNfseApp(ctx) {
   const pedido = () => {
     const sm = servAtual() || {}; const t = tomAtual() || {};
     return { tipo: 'nfse', v: 2, emissao: 'autorizar',
-      tomador: { doc: dig(t.doc), nome: (t.nome || '').trim(), cep: dig(t.cep), logradouro: (t.logradouro || '').trim(), numero: (t.numero || '').trim(), complemento: (t.complemento || '').trim(), bairro: (t.bairro || '').trim(),
+      tomador: { doc: dig(t.doc), nome: iniciaisMaiusculas(t.nome || ''), cep: dig(t.cep), logradouro: (t.logradouro || '').trim(), numero: (t.numero || '').trim(), complemento: (t.complemento || '').trim(), bairro: (t.bairro || '').trim(),
         cidade: (t.cidade || '').trim(), uf: (t.uf || '').trim().toUpperCase(), ibge: dig(t.ibge), email: (t.email || '').trim(), fone: (t.fone || '').trim() },
       servico: { modelo: sm.id || '', nome: sm.nome || '', cTribNac: dig(sm.cTribNac), cTribMun: sm.cTribMun || '', cNBS: dig(sm.cNBS), descricao: st.descricao.trim(), local: st.local.trim(), cIndOp: sm.cIndOp || '' },
       valores: { servico: num(st.valor), desconto: num(st.descInc), descCond: num(st.descCond) },
