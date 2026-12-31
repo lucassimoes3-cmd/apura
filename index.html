@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://brasilapi.com.br; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <title>apura.</title>
@@ -10,8 +10,9 @@
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<div id="root"></div>
+<div id="root"><div class="abertura" aria-label="Carregando"><div class="ab-spin"></div></div></div>
 <noscript>O apura. precisa do JavaScript ativado no navegador.</noscript>
+<script src="/js/abertura.js" defer></script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

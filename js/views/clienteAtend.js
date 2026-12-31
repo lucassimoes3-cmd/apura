@@ -365,7 +365,16 @@ export async function viewCliEmpresa({ S, cabecalho, irEsc, recarregar }) {
   };
   const buscar = async (b) => {
     b.disabled = true; const t0 = b.textContent; b.textContent = 'Buscando…';
-    try { let total = 0; for (let i = 0; i < 5; i++) { const r = await S.store.capturar(e.id, ['nfse']); const n = (r.conta?.nfse_prest || 0); total += n; if (!r.total) break; } toast(total ? `${total} nota(s) emitida(s) encontrada(s) no Ambiente Nacional.` : 'Nenhuma nota emitida nova no Ambiente Nacional.'); pintaFat(); }
+    try { let total = 0; let erro = ''; let lotes = 0;
+      // 1.31: busca em lote — chama de novo até o Ambiente Nacional não ter mais notas (empresa com muitas notas)
+      for (let i = 0; i < 300; i++) {
+        const r = await S.store.capturar(e.id, ['nfse']); lotes++;
+        total += (r.conta?.nfse_prest || 0);
+        if ((r.falhas || []).includes('nfse') || (r.mensagens || []).some((m) => /recus|erro|falh|400|403|cadeia|certificado/i.test(m))) { erro = (r.mensagens || []).join(' · '); break; }
+        if (!(r.mais || []).includes('nfse')) break;
+        toast(`Buscando no Ambiente Nacional… ${total} nota(s) até agora. Pode continuar usando o apura.`);
+      }
+      toast(erro ? `Não deu para buscar no Ambiente Nacional: ${erro.replace(/^NFS-e:\s*/, '')}${total ? ` (${total} nota(s) já trazida(s))` : ''}` : total ? `${total} nota(s) emitida(s) trazida(s) do Ambiente Nacional.` : 'Nenhuma nota emitida nova no Ambiente Nacional.'); pintaFat(); }
     catch (er) { toast(er.message); }
     b.disabled = false; b.textContent = t0;
   };

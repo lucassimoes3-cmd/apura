@@ -9,7 +9,7 @@ import { danfseOficial } from '../fiscal/danfseOficial.js';
 import { pushParaCliente } from '../push.js';
 import { caminhoCli, abrirArquivoCli } from './cliente.js';
 import { buscarCnpj, ibgeDaEmpresa } from '../fiscal/nfseModelo.js';
-import { conferir, calcular, montarPedido, modeloDe, servicoPadrao, TRIB_ISS, RET_ISS, RETENCOES, dig } from '../fiscal/nfseModelo.js';
+import { conferir, calcular, montarPedido, modeloDe, servicoPadrao, TRIB_ISS, RET_ISS, RETENCOES, dig, situacaoSN, opcoesTotTrib, totTribPadrao, conferirModelo } from '../fiscal/nfseModelo.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -31,11 +31,14 @@ export function atenderNfse({ S, it, depois, atenderPadrao }) {
   if (d.autorizado && it.status === 'andamento' && !d.devolvido) { atenderPadrao({ S, it, depois, extra: painelEmissor(S, it), concluirExtra: cancel ? () => marcarCancelada(S, it) : null }); return; }
   const fim = it.status === 'concluido' || d.devolvido;
   const cf = cancel ? { falta: [], alertas: [] } : conferir(d);
+  // 1.31: o modelo da empresa também precisa estar completo (IBGE e valor aproximado dos tributos), senão a Receita recusa
+  const empNf = (S.todasEmpresas || []).find((x) => x.id === it.empresa_id) || (S.empresas || []).find((x) => x.id === it.empresa_id);
+  const faltaMod = cancel ? [] : conferirModelo(empNf); cf.falta.push(...faltaMod);
   const err = h('div', { class: 'small', id: 'nf-at-err', style: { color: '#B42318', minHeight: '16px' } });
   const cab = h('div', { class: 'cli-dcab' }, h('div', null, h('b', null, it.titulo), h('div', { class: 'small muted' }, `${it.razao ? nomeEmp(it) + ' · ' : ''}${it.cnpj ? fmtCNPJ(it.cnpj) + ' · ' : ''}pedido em ${dmy(it.criado_em)}`)),
     h('span', { class: 'chip ' + ({ ok: 'ok', venc: 'err', ab: 'warn' }[sitTxt(it)[1]] || '') }, sitTxt(it)[0]));
   const conf = !fim && !cancel ? h('div', { class: 'nf-conf', id: 'nf-conf' },
-    cf.falta.length ? h('div', { class: 'msg erro slim' }, h('b', null, 'Falta antes de emitir: '), cf.falta.join(', '), '. Use “Corrigir”.') : h('div', { class: 'msg ok slim' }, h('b', null, 'Campos obrigatórios preenchidos. '), 'Confira os valores e autorize.'),
+    cf.falta.length ? h('div', { class: 'msg erro slim', id: 'nf-falta' }, h('b', null, 'Falta antes de emitir: '), cf.falta.join(', '), faltaMod.length === cf.falta.length ? '. ' : '. Use “Corrigir” para o pedido. ', faltaMod.length && empNf ? h('a', { id: 'nf-abrir-modelo', style: { cursor: 'pointer', fontWeight: 600 }, onclick: () => editarModelo({ S, e: empNf, depois: () => {} }) }, 'Abrir o Modelo da nota') : null) : h('div', { class: 'msg ok slim' }, h('b', null, 'Campos obrigatórios preenchidos. '), 'Confira os valores e autorize.'),
     ...cf.alertas.map((a) => h('div', { class: 'msg warn slim' }, a))) : null;
   const acoes = fim ? [] : [
     ['Devolver ao cliente', () => devolver(), 'ghost'],
@@ -249,7 +252,10 @@ export function editarModelo({ S, e, depois }) {
   const m0 = modeloDe(e);
   const simples = /simples|mei/i.test(e.regime || '');
   const m = { ...m0, servicos: (m0.servicos || []).map((x) => ({ ...servicoPadrao(), ...x, ret: { ...servicoPadrao().ret, ...(x.ret || {}) }, ibscbs: { ...(x.ibscbs || {}) } })),
-    tomadores: (m0.tomadores || []).map((t) => ({ ...t })), totTrib: { tipo: simples ? 'sn' : 'pct', ...(m0.totTrib || {}) } };
+    tomadores: (m0.tomadores || []).map((t) => ({ ...t })), totTrib: { ...(m0.totTrib || {}) } };
+  // valor aproximado dos tributos: só as formas que a Receita aceita para a situação da empresa no Simples
+  const sitSN = situacaoSN(e.regime); const opsTT = opcoesTotTrib(sitSN);
+  if (!opsTT.some(([k]) => k === m.totTrib.tipo)) m.totTrib.tipo = totTribPadrao(sitSN);
   if (!m.servicos.length) m.servicos.push(servicoPadrao());
   // 1.31: código IBGE já preenchido pela cidade do cadastro (ex.: João Pessoa/PB = 2507507); dá para trocar
   if (!dig(m.ibge)) ibgeDaEmpresa(e).then((r) => { if (r && !dig(m.ibge)) { m.ibge = r.ibge; m._ibgeAuto = `${r.cidade}/${r.uf}`; desenha(); } }).catch(() => {});
@@ -278,7 +284,7 @@ export function editarModelo({ S, e, depois }) {
       h('div', { class: 'fgrid3' },
         F('Código IBGE do município da empresa', h('div', null, I(m, 'ibge', { maxlength: 7, inputmode: 'numeric', placeholder: 'em branco: pela cidade do cadastro', id: 'nf-mod-ibge' }), m._ibgeAuto ? h('small', { class: 'muted', id: 'nf-mod-ibge-dica' }, `Preenchido pelo cadastro: ${m._ibgeAuto}. Confira.`) : null)),
         F('CST do PIS/COFINS', I(m, 'cstPisCofins', { maxlength: 2, inputmode: 'numeric', placeholder: simples ? '00 (Simples)' : 'ex.: 01' })),
-        F('Valor aproximado dos tributos', Sel(m.totTrib, 'tipo', [['sn', 'Alíquota do Simples Nacional'], ['pct', 'Percentuais federal, estadual e municipal'], ['nao', 'Não informar']], { depois: desenha }))),
+        F('Valor aproximado dos tributos', Sel(m.totTrib, 'tipo', opsTT, { depois: desenha, id: 'nf-mod-tt' }))),
       m.totTrib.tipo === 'sn' ? h('div', { class: 'fgrid3' }, F('Alíquota do Simples (%)', I(m.totTrib, 'sn', { inputmode: 'decimal', placeholder: 'ex.: 6' }))) : m.totTrib.tipo === 'pct' ? h('div', { class: 'fgrid3' }, F('Federal (%)', I(m.totTrib, 'fed', { inputmode: 'decimal' })), F('Estadual (%)', I(m.totTrib, 'est', { inputmode: 'decimal' })), F('Municipal (%)', I(m.totTrib, 'mun', { inputmode: 'decimal' }))) : null,
       m.ambiente === 'producao' ? h('div', { class: 'msg warn slim' }, h('b', null, 'Produção: '), 'as notas autorizadas valem de verdade. Use depois de testar no ambiente de teste.') : h('div', { class: 'msg info slim' }, 'Ambiente de teste: a Sefin responde como de verdade, mas a nota não tem valor fiscal. Mude para Produção depois do piloto.')),
     ...m.servicos.map((sv, i) => h('div', { class: 'nf-serv card', id: 'nf-serv-' + i },
@@ -300,6 +306,13 @@ export function editarModelo({ S, e, depois }) {
     const ruins = m.servicos.filter((x) => !/^\d{6}$/.test(dig(x.cTribNac)) || !(x.nome || '').trim());
     if (ruins.length) { toast('Cada serviço precisa de nome e do código de tributação nacional (6 dígitos).'); return; }
     if (m.ibge && !/^\d{7}$/.test(dig(m.ibge))) { toast('O código IBGE do município tem 7 dígitos.'); return; }
+    // campos que a Receita exige: sem eles a nota volta recusada
+    if (!/^\d{7}$/.test(dig(m.ibge))) { toast('Preencha o código IBGE do município da empresa (7 dígitos).'); return; }
+    const semNbs = m.servicos.findIndex((x) => !/^\d{9}$/.test(dig(x.cNBS))); if (semNbs >= 0) { toast(`Serviço ${semNbs + 1}: preencha o código NBS (9 dígitos).`); return; }
+    const semDesc = m.servicos.findIndex((x) => (x.descricao || '').trim().length < 5); if (semDesc >= 0) { toast(`Serviço ${semDesc + 1}: preencha a descrição padrão na nota.`); return; }
+    const nTT = (k) => String(m.totTrib?.[k] ?? '').trim() !== '';
+    if (m.totTrib.tipo === 'sn' && !(Number(String(m.totTrib.sn || '').replace(',', '.')) > 0)) { toast('Preencha a alíquota do Simples (%): para ME e EPP a Receita exige esse percentual na nota.'); return; }
+    if (m.totTrib.tipo === 'pct' && !['fed', 'est', 'mun'].some(nTT)) { toast('Preencha os percentuais aproximados dos tributos (federal, estadual e municipal).'); return; }
     m.servicos.forEach((x) => { x.cTribNac = dig(x.cTribNac); x.cNBS = dig(x.cNBS); });
     // ir para Produção pede duas confirmações: daqui em diante as notas valem de verdade
     if (m.ambiente === 'producao' && pf.nfse?.ambiente !== 'producao') {

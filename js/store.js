@@ -332,13 +332,15 @@ export class SupabaseStore {
       try { for (let i = 0; i < 20; i++) { aoAndar?.(i + 1); const r = await this._netlify({ acao: 'capturar', empresa_id: empresaId, servicos: sef }); somar(r); if (!r.continuar) break; } }
       catch (e) { if (/certificado/i.test(e.message) && !/SEFAZ/.test(e.message) && !servicos.includes('nfse')) throw e; for (const f of sef) if (!falhas.includes(f)) falhas.push(f); msgs.push('NF-e/CT-e: ' + e.message); }
     }
+    let nfseMais = false;
     if (servicos.includes('nfse')) {
-      try { somar(await this._funcao('apura-captura', { empresa_id: empresaId, servicos: ['nfse'] })); }
+      // 1.31: em lote — repete enquanto o Ambiente Nacional tiver notas (cada chamada traz até ~1.000)
+      try { for (let i = 0; i < 10; i++) { aoAndar?.(i + 1); const r = await this._funcao('apura-captura', { empresa_id: empresaId, servicos: ['nfse'] }); somar(r); nfseMais = (r.mais || []).includes('nfse') && !(r.falhas || []).includes('nfse'); if (!nfseMais) break; } }
       catch (e) { if (/certificado/i.test(e.message) && !sef.length) throw e; if (!falhas.includes('nfse')) falhas.push('nfse'); msgs.push('NFS-e: ' + e.message); }
     }
     if (canc.size) conta.canceladas = Math.max(conta.canceladas, canc.size);
     if (falhas.length === servicos.length && msgs.length && msgs.every((m) => /Cadastre o certificado|vencido/.test(m))) throw new Error(msgs[0].replace(/^[^:]+:\s*/, ''));
-    return { ok: true, conta, total: Object.values(conta).reduce((a, b) => a + b, 0), mensagens: msgs, falhas, servicos };
+    return { ok: true, conta, total: Object.values(conta).reduce((a, b) => a + b, 0), mensagens: msgs, falhas, servicos, mais: nfseMais ? ['nfse'] : [] };
   }
   // função do Netlify (Node/OpenSSL) para a SEFAZ
   async _netlify(body) {

@@ -13,8 +13,11 @@ export function marcarLugar(chave, ir) {
 
 const marca = () => { try { history.pushState({ apura: 1 }, ''); } catch { /* */ } };
 
+// app instalado no iPhone: sem histórico, o gesto da borda não tem para onde voltar (ele abre o menu);
+// voltar só pelos botões da tela ("Início", "‹ Voltar", "×")
+export const iphoneApp = () => { try { return /iphone|ipad|ipod/i.test(navigator.userAgent) && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches); } catch { return false; } };
 export function ligarVoltar() {
-  if (ligado) return;
+  if (ligado || iphoneApp()) return;
   ligado = true; lugares = [];
   marca();
   addEventListener('popstate', aoVoltar);

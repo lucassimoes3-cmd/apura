@@ -2,6 +2,7 @@
 export const VERSAO = '1.31.0';
 export const NOVIDADES = [
   { versao: '1.31.0', data: '2026-12-31', itens: [
+    'Notas de serviço antigas: a busca no Ambiente Nacional agora puxa em lote, até trazer todas, e completa sozinha a cadeia do certificado. Se a Receita recusar, a tela mostra o motivo.',
     'PDF da NFS-e no modelo oficial (DANFSe v2.0, NT 008/2026), montado a partir do XML, igual ao do portal nacional: no app do cliente, no escritório e nas notas de serviço recebidas; botão “Ver no portal oficial”.',
     'Emissão automática da NFS-e por empresa: o escritório liga a chave e, quando o cliente pede, a nota sai na hora; o escritório recebe notificação de cada nota emitida e de cada erro (o pedido com erro volta para autorizar). Rode o schema_v34.sql.',
     'App do cliente com cara de aplicativo no celular: sem zoom, sem a tela “elástica”, menu de baixo fixo e telas internas em tela cheia; na tela inicial, Atividade (3 últimas) e Comunicados (2 últimos), com “Ver todas”.',
@@ -11,6 +12,8 @@ export const NOVIDADES = [
     'Faturamento no app do cliente e na página da empresa: mês a mês, últimos 12 meses, faixa e alíquota efetiva aproximada do Simples, limite do MEI e alertas de troca de faixa (também na tela inicial do app).',
     'Cliente que já tem login no apura. (por outro escritório): ao cadastrar o acesso, as empresas já ficam liberadas, sem convite nem senha nova; o escritório só avisa pelo WhatsApp. Rode o schema_v36.sql.',
     'NFS-e no app: CPF do tomador conferido pelos dígitos (sem busca, que só existe para CNPJ); cidade do tomador novo já vem com a da empresa; código IBGE do município preenchido pelo cadastro no modelo da NFS-e.',
+    'App do cliente mais bonito e estável: login novo com a marca do escritório, sem zoom nos campos do iPhone, sair sem tela branca, abertura que nunca fica em branco (com “Tentar de novo” se travar), troca de aba sem piscar e janelas de baixo com fundo sólido.',
+    'NFS-e sem recusa por campo faltando: valor aproximado dos tributos do jeito que a Receita aceita para cada regime (MEI, ME/EPP e fora do Simples); IBGE, NBS e descrição obrigatórios no Modelo; endereço do tomador em branco ou completo; a janela de autorizar confere também o Modelo da empresa. “Avisar neste aparelho” já na tela de todos os escritórios; no app do iPhone o arraste da borda só abre o menu.',
     'App no celular: tocar no “a.” do topo ou arrastar o dedo a partir da borda esquerda abre o menu lateral (sai o “Mais” de baixo); na Área do Cliente toda tela aberta tem “Voltar” e “×” no topo, e arrastar o dedo não fecha mais a tela nem troca de aba. Emissão de NFS-e para pessoa física (CPF) sem endereço completo corrigida, e a mensagem de recusa mostra o motivo verdadeiro.',
     'No celular e no app instalado o login fica sempre conectado (a saída por 30 minutos sem uso vale só no computador), para as notificações não pararem.',
     'Arrumação da Área do Cliente: ícones de anexo e foto, campo de mensagem, atalhos de “A pagar” numa linha, menu do app no computador com o grupo Escritório e item marcado certo, telas do escritório com título em cima e ferramentas embaixo, ações das listas alinhadas.',

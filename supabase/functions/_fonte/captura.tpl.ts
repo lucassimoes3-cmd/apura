@@ -22,6 +22,40 @@ async function raizesIcp() {
   }
   CA_ICP = pems; return pems;
 }
+// cadeia do certificado: alguns .pfx vêm só com o certificado da empresa, sem as autoridades intermediárias,
+// e o Ambiente Nacional da NFS-e recusa ("Erro Cadeia de Certificação"). Completa pela URL do emissor (AIA) do próprio certificado.
+const CADEIA = new Map();
+async function completarCadeia(info) {
+  const nome = (c) => c.subject.hash; const emissor = (c) => c.issuer.hash;
+  const temPai = (c) => info.chain.some((x) => nome(x) === emissor(c));
+  let atual = info.cert;
+  for (let nivel = 0; nivel < 4; nivel++) {
+    if (emissor(atual) === nome(atual)) break;          // raiz: não precisa enviar
+    if (temPai(atual)) { atual = info.chain.find((x) => nome(x) === emissor(atual)); continue; }
+    const ext = (atual.extensions || []).find((e) => e.name === 'authorityInfoAccess' || e.id === '1.3.6.1.5.5.7.1.1');
+    const urls = String(ext?.value || '').match(/https?:\/\/[\x21-\x7e]+?\.(?:p7b|p7c|cer|crt|der)/gi) || [];
+    let pai = null;
+    for (const u of urls) {
+      try {
+        let certs = CADEIA.get(u);
+        if (!certs) {
+          const r = await fetch(u, { signal: AbortSignal.timeout(6000) }); if (!r.ok) continue;
+          const bin = forge.util.binary.raw.encode(new Uint8Array(await r.arrayBuffer()));
+          if (bin.includes('-----BEGIN CERTIFICATE')) certs = bin.split(/(?=-----BEGIN CERTIFICATE)/).filter((x) => x.includes('BEGIN')).map((x) => forge.pki.certificateFromPem(x));
+          else { const asn = forge.asn1.fromDer(bin); try { certs = forge.pkcs7.messageFromAsn1(asn).certificates; } catch { certs = [forge.pki.certificateFromAsn1(asn)]; } }
+          CADEIA.set(u, certs);
+        }
+        pai = certs.find((c) => nome(c) === emissor(atual)) || null;
+        for (const c of certs) if (nome(c) !== emissor(c) && !info.chain.some((x) => nome(x) === nome(c))) info.chain.push(c);
+        if (pai) break;
+      } catch { /* tenta a próxima URL */ }
+    }
+    if (!pai) break;
+    atual = pai;
+  }
+  info.chain = info.chain.filter((c) => nome(c) !== emissor(c)); // não envia a raiz
+  return info;
+}
 function clienteTls(info, ca) {
   const keyPem = forge.pki.privateKeyToPem(info.key);
   const certPem = forge.pki.certificateToPem(info.cert) + info.chain.map((c) => forge.pki.certificateToPem(c)).join('');
@@ -54,6 +88,7 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
   const { pfx, senha } = JSON.parse(await decifrar(base.dado));
   const info = lerPfx(pfx, senha);
   if (new Date(info.validade + 'T23:59:59') < new Date()) return { empresa, erro: 'O certificado desta empresa está vencido.' };
+  await completarCadeia(info);
   const ctx = { info, cli: clienteTls(info) };
   const cnpj = String(base.cnpj); const uf = base.uf || 'PB';
   const notas = new Map(); const estado = {}; const msgs = []; const falhas = [];
@@ -130,14 +165,15 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
     estado.cte = { ult_nsu: ult, prox, resultado: res }; if (res) msgs.push(res);
   } catch (e) { falhou('cte', 'CT-e', e); }
 
+  let nfseMais = false;
   // ---------------- NFS-e (Ambiente de Dados Nacional: prestadas e tomadas)
   if (servicos.includes('nfse') && tempo()) try {
-    const st = base.estado?.nfse || {}; let nsu = Number(st.ult_nsu || 0); let res = '';
+    const st = base.estado?.nfse || {}; let nsu = Number(st.ult_nsu || 0); let res = ''; let acabou = false;
     for (let i = 0; i < 20 && tempo(); i++) {
       const r = await chamar(ctx, urlNfse(nsu + 1, cnpj), { method: 'GET', headers: { Accept: 'application/json' } });
       let j = null; try { j = await r.json(); } catch { /* sem corpo */ }
       if (!r.ok && r.status !== 404) { res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${j?.Erros?.[0]?.Descricao ? ' · ' + j.Erros[0].Descricao : ''}.`; break; }
-      const ret = lerRetNfse(j); if (!ret.docs.length) break;
+      const ret = lerRetNfse(j); if (!ret.docs.length) { acabou = true; break; }
       for (const d of ret.docs) {
         nsu = Math.max(nsu, Number(d.nsu) || nsu);
         if (!d.b64) continue;
@@ -148,13 +184,14 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
       }
     }
     estado.nfse = { ult_nsu: String(nsu), prox: null, resultado: res }; if (res) msgs.push(res);
+    nfseMais = !acabou && !res; // 1.31: ainda há notas no Ambiente Nacional; a tela chama de novo (busca em lote)
   } catch (e) { falhou('nfse', 'NFS-e', e); }
 
   const lista = [...notas.values()].filter((n) => n.chave);
   for (const n of lista) { if (n.situacao === 'cancelada') continue; if (n.tipo in conta) conta[n.tipo]++; }
   const { error: eg } = await sb.rpc('apura_cap_gravar', { p_empresa: empresa, p_notas: lista, p_estado: estado, p_segredo: segredo || null });
   if (eg) throw new Error(eg.message);
-  return { empresa, conta, total: lista.length, mensagens: msgs, falhas, servicos };
+  return { empresa, conta, total: lista.length, mensagens: msgs, falhas, servicos, mais: nfseMais ? ['nfse'] : [] };
 }
 
 // manifestação avulsa (ex.: "Operação não Realizada" de uma nota que a empresa não reconhece)
@@ -177,7 +214,7 @@ async function testar(sb, empresa) {
   const { data: base, error } = await sb.rpc('apura_cap_carregar', { p_empresa: empresa, p_segredo: null });
   if (error) throw new Error(error.message);
   if (!base?.dado) throw new Error('Cadastre o certificado digital desta empresa.');
-  const { pfx, senha } = JSON.parse(await decifrar(base.dado)); const info = lerPfx(pfx, senha);
+  const { pfx, senha } = JSON.parse(await decifrar(base.dado)); const info = lerPfx(pfx, senha); await completarCadeia(info);
   const simples = Deno.createHttpClient({ http1: true, http2: false });
   const ctx = { info, cli: clienteTls(info) };
   const tenta = async (fn) => { const t = Date.now(); try { const r = await fn(); try { await r.body?.cancel(); } catch { /* */ } return { ok: true, status: r.status, ms: Date.now() - t }; } catch (e) { return { ok: false, erro: String(e?.message || e).slice(0, 240), ms: Date.now() - t }; } };

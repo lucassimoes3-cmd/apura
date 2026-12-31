@@ -3,7 +3,7 @@
 // o cliente só vê, com um "?" explicando cada campo; ele escolhe o serviço entre os liberados, o tomador (da lista
 // ou novo pelo CNPJ), a data, a descrição e o valor. Para questionar algo, fala com o escritório pelo próprio app.
 import { h, icon, toast } from '../ui.js';
-import { modeloDe, calcular, buscarCnpj, buscarCep, TRIB_ISS, RET_ISS, RETENCOES, dig, nomeProprio, municipioDaEmpresa } from '../fiscal/nfseModelo.js';
+import { modeloDe, calcular, buscarCnpj, buscarCep, TRIB_ISS, RET_ISS, RETENCOES, dig, nomeProprio, municipioDaEmpresa, enderecoOk } from '../fiscal/nfseModelo.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
 const brl = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -235,7 +235,7 @@ export function formNfseApp(ctx) {
     if (p === 1) {
       if (!d.data) f.push('data de competência');
       if (!tomAtual()) f.push('tomador');
-      else { const t = d.tomador; if (![11, 14].includes(dig(t.doc).length)) f.push('CPF ou CNPJ do tomador'); else if (dig(t.doc).length === 11 && !cpfValido(t.doc)) f.push('CPF do tomador (os números não conferem)'); if (t.nome.length < 3) f.push('nome do tomador'); if (!t.cidade) f.push('cidade do tomador'); if (dig(t.doc).length === 14 && dig(t.cep).length !== 8) f.push('CEP do tomador'); }
+      else { const t = d.tomador; if (![11, 14].includes(dig(t.doc).length)) f.push('CPF ou CNPJ do tomador'); else if (dig(t.doc).length === 11 && !cpfValido(t.doc)) f.push('CPF do tomador (os números não conferem)'); if (t.nome.length < 3) f.push('nome do tomador'); if (!t.cidade) f.push('cidade do tomador'); const end = enderecoOk(t); if (dig(t.doc).length === 14 && !end.todos) f.push('endereço completo do tomador (CEP, rua e bairro)'); else if (!end.ok) f.push('endereço do tomador completo (CEP, rua e bairro) ou em branco'); }
     }
     if (p === 2) { if (!servAtual()) f.push('código de tributação (serviço)'); if (d.servico.descricao.length < 5) f.push('descrição do serviço'); if (!d.servico.local) f.push('município da prestação'); }
     if (p === 3) { if (!(d.valores.servico > 0)) f.push('valor do serviço'); if (d.valores.desconto >= d.valores.servico && d.valores.servico > 0) f.push('desconto menor que o valor'); }

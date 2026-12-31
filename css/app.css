@@ -3386,3 +3386,56 @@ button.fat-alerta { width: 100%; text-align: left; font: inherit; font-size: 13p
 .ca-volta { flex: none; display: inline-flex; align-items: center; gap: 2px; border: 0; background: #fff; height: 32px; padding: 0 12px 0 8px; border-radius: 16px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ca-dest, #1F3A68); cursor: pointer; box-shadow: 0 1px 2px rgba(16,24,40,.08); }
 .ca-volta svg { color: inherit !important; }
 @media (max-width: 380px) { .ca-volta span { display: none; } .ca-volta { padding: 0 8px; } }
+
+/* 1.31 · login da Área do Cliente: faixa com a marca do escritório, cartão por cima e o que o cliente encontra no app */
+.auth.cli { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #F2F4F7; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.auth.cli .cli-hero { position: relative; padding: calc(72px + env(safe-area-inset-top)) 24px 104px; min-height: 38vh; min-height: 38dvh; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: radial-gradient(120% 90% at 85% 0%, color-mix(in srgb, var(--cli-dest) 55%, transparent) 0%, transparent 60%), var(--cli-topo); color: #fff; overflow: hidden; }
+.auth.cli .cli-hero::after { content: ''; position: absolute; right: -60px; bottom: -90px; width: 240px; height: 240px; border-radius: 50%; border: 36px solid rgba(255,255,255,.05); }
+.auth.cli .ca-lmarca { position: relative; z-index: 1; margin: 0 auto; gap: 8px; max-width: 420px; }
+.auth.cli .ca-lmarca b { color: #fff; font-size: 21px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
+.auth.cli .ca-lmarca small { color: rgba(255,255,255,.72); font-size: 13.5px; }
+.auth.cli .cli-logo { display: grid; place-items: center; background: #fff; border-radius: 18px; padding: 10px 14px; min-width: 64px; min-height: 64px; box-shadow: 0 8px 24px rgba(0,0,0,.18); margin-bottom: 4px; }
+.auth.cli .cli-logo img { max-width: 170px; max-height: 52px; object-fit: contain; display: block; }
+.auth.cli .ca-lmarca .ca-mono { width: 64px; height: 64px; border-radius: 18px; background: #fff; color: var(--cli-topo); font-size: 20px; box-shadow: 0 8px 24px rgba(0,0,0,.18); margin-bottom: 4px; }
+.auth.cli .abox { position: relative; z-index: 2; margin: -56px auto 0; width: auto; max-width: 420px; margin-left: max(16px, calc(50% - 210px)); margin-right: max(16px, calc(50% - 210px)); border: 0; border-top: 0; border-radius: 22px; padding: 22px 20px 18px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.06), 0 14px 36px rgba(16,24,40,.10); }
+.auth.cli .ca-login { background: none; padding: 0; margin-bottom: 16px; gap: 4px; } .auth.cli .ca-login b { font-size: 19px; color: #111827; } .auth.cli .ca-login small { font-size: 13px; color: #667085; }
+.auth.cli .field { margin-bottom: 12px; } .auth.cli .lbl { font-size: 12.5px; font-weight: 600; color: #344054; margin-bottom: 6px; }
+.auth.cli .input { height: 48px; border-radius: 12px; font-size: 16px; padding: 0 14px; border-color: #D0D5DD; background: #fff; }
+.auth.cli .input:focus { border-color: var(--cli-dest); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cli-dest) 18%, transparent); }
+.auth.cli .btn.primary.lg { width: 100%; height: 50px; border-radius: 12px; font-size: 16px; font-weight: 600; margin-top: 6px; }
+.auth.cli .alinks { justify-content: center; margin-top: 14px; } .auth.cli .alinks a { font-size: 14px; font-weight: 500; }
+.auth.cli .cli-vant { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 420px; margin: 22px auto 0; padding: 0 16px; }
+.auth.cli .cli-vant-i { display: flex; flex-direction: column; align-items: center; gap: 7px; text-align: center; padding: 14px 6px; border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+.auth.cli .cli-vant-i span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: color-mix(in srgb, var(--cli-dest) 10%, #fff); color: var(--cli-dest); }
+.auth.cli .cli-vant-i small { font-size: 11.5px; font-weight: 600; color: #344054; line-height: 1.25; }
+.auth.cli .afoot { position: static; text-align: center; margin: 28px 0 0; }
+.auth.cli .msg { border-radius: 10px; }
+
+/* 1.31 · celular: campos com 16px (o iPhone dá zoom sozinho em campo com letra menor) */
+@media (pointer: coarse) { input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; } }
+
+/* 1.31 · App do cliente: troca de aba sem piscar nem cartão entrando atrasado; janela de baixo com fundo sólido */
+.ca-pag > *, .ca-pag > *:nth-child(n) { animation: none !important; }
+.ca-entra-dir, .ca-entra-esq { animation: caTroca .16s ease-out both !important; }
+@keyframes caTroca { from { opacity: .35; } to { opacity: 1; } }
+@media (max-width: 760px) {
+  .overlay:not(.tu) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: rgba(16,24,40,.42); animation: caVeu .22s ease both !important; opacity: 1 !important; }
+  .overlay.saindo:not(.tu) { animation: caVeu .2s ease reverse both !important; }
+  .overlay:not(.tu) > .modal { animation: caFolhaSobe .26s cubic-bezier(.2,.8,.2,1) both !important; opacity: 1; }
+  .overlay.saindo:not(.tu) > .modal { animation: caFolhaSobe .2s ease-in reverse both !important; }
+}
+@keyframes caFolhaSobe { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes caVeu { from { background-color: rgba(16,24,40,0); } to { background-color: rgba(16,24,40,.42); } }
+
+/* 1.31 · abertura: nunca fica em branco; aviso com "Tentar de novo" se travar */
+.abertura { position: fixed; inset: 0; display: grid; place-items: center; background: #F2F4F7; }
+.ab-spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid #D0D5DD; border-top-color: #2E7DD7; animation: abGira .8s linear infinite; }
+@keyframes abGira { to { transform: rotate(360deg); } }
+.ab-travou { position: fixed; left: 16px; right: 16px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 9999; display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; background: #fff; border-radius: 18px; padding: 18px; box-shadow: 0 12px 32px rgba(16,24,40,.18); font-family: inherit; }
+.ab-travou b { font-size: 16px; color: #111827; } .ab-travou small { font-size: 13.5px; color: #667085; }
+.ab-travou button { margin-top: 8px; height: 46px; width: 100%; border: 0; border-radius: 12px; background: #14213D; color: #fff; font-size: 16px; font-weight: 600; font-family: inherit; }
+/* 1.31 · avisos no celular na tela de todos os escritórios */
+.cli-avisos { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 14px; }
+.cli-avisos > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .cli-avisos b { font-size: 14px; } .cli-avisos small { font-size: 12.5px; }
+.cli-avisos-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #EEF4FF; color: #2E7DD7; flex: none; }
+@media (max-width: 520px) { .cli-avisos { flex-wrap: wrap; } .cli-avisos .btn { width: 100%; height: 42px; } }

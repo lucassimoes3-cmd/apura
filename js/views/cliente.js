@@ -1,5 +1,6 @@
 // apura. — Área do Cliente (etapa 1): marca do escritório, acessos dos clientes e o app do cliente (celular)
 import { h, icon, iniciais, fmtCNPJ, toast, confirmar } from '../ui.js';
+import { iphoneApp } from '../voltar.js';
 import { telaFaturamento, historicoNotas } from './clienteFaturamento.js';
 import { gunzipB64, resumoFaturamento } from '../fiscal/faturamento.js';
 import { abrirModal } from './fronteira.js';
@@ -68,7 +69,7 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     corpoApp.appendChild(ov);
     ov.fechar = () => { ov.remove(); desenha(); };
     ov._fechar = ov.fechar;
-    if (!preview) { try { history.pushState({ caFolha: true }, ''); ov._hist = true; } catch { /* */ } }
+    if (!preview && !iphoneApp()) { try { history.pushState({ caFolha: true }, ''); ov._hist = true; } catch { /* */ } }
     return ov;
   };
   const acao = async (b, f, ok) => { b.disabled = true; try { await f(); if (ok) toast(ok); recarregar?.(); } catch (e) { toast(e.message || 'Não deu certo. Tente de novo.'); b.disabled = false; } };
@@ -526,7 +527,13 @@ function precisaEscritorio(S, cabecalho, titulo) {
     S.store.cliResumo?.(e.id).then((r) => { const nv = Object.values(r?.novas || {}).reduce((t, n) => t + (Number(n) || 0), 0); const l = [r?.pedidos ? `${r.pedidos} pedido${r.pedidos > 1 ? 's' : ''}` : '', r?.mensagens ? `${r.mensagens} mensage${r.mensagens > 1 ? 'ns' : 'm'}` : '', nv ? `${nv} novidade${nv > 1 ? 's' : ''}` : ''].filter(Boolean); info.textContent = l.length ? l.join(' · ') : 'Tudo em dia'; info.className = l.length ? 'cli-escnv' : 'muted'; }).catch(() => { info.textContent = ''; });
     return h('button', { type: 'button', class: 'cli-esc', id: 'cli-esc-' + e.id, onclick: () => S.escolherEscritorio?.(e.id) }, h('span', { class: 'cli-escm' }, iniciais(e.nome)), h('span', null, h('b', null, e.nome), h('small', { class: 'muted' }, `${qtd} empresa${qtd === 1 ? '' : 's'}`), info), h('span', { class: 'cli-ir' }, '›'));
   });
-  return h('div', null, cabecalho('Área do Cliente', 'Escolha o escritório para atender os clientes dele'), h('div', { class: 'cli-escs' }, ...cartoes));
+  // 1.31: avisos neste aparelho já aqui (valem para todos os escritórios: o aviso é do login, não do escritório)
+  const est = pushEstado();
+  const avisos = est === 'sem' ? null : h('div', { class: 'card cli-avisos', id: 'cli-avisos' },
+    h('span', { class: 'cli-avisos-ic' }, icon('sino', 18)),
+    h('span', null, h('b', null, est === 'ligado' ? 'Avisos ligados neste aparelho' : 'Receba os pedidos como notificação'), h('small', { class: 'muted' }, est === 'instalar' ? 'No iPhone, abra o apura. pelo ícone da Tela de Início para ligar.' : 'Vale para todos os escritórios: pedidos, mensagens e certificados.')),
+    est === 'instalar' ? null : h('button', { class: 'btn ' + (est === 'ligado' ? 'ghost' : 'primary') + ' sm', id: 'cli-avisos-on', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await ativarPush(S.store, 'contador'); b.textContent = '✓ Avisos ativados'; toast('Avisos ativados neste aparelho.'); } catch (er) { toast(er.message); b.disabled = false; } } }, est === 'ligado' ? 'Ativar de novo' : 'Avisar neste aparelho'));
+  return h('div', null, cabecalho('Área do Cliente', 'Escolha o escritório para atender os clientes dele'), avisos, h('div', { class: 'cli-escs' }, ...cartoes));
 }
 const prontoPrevia = montarDados([
   { id: 'p1', tipo: 'guia', titulo: 'DAS · Simples Nacional', venc: '2026-12-22', comp: '2026-11', valor: 544.5, status: 'aberto', visto: true, hist: ['Enviado 15/12', 'Visto 16/12'] },

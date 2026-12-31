@@ -201,7 +201,15 @@ async function emitir(empresa, itemId, auth, t0, fonte = null) {
   const pis = pct('pis'), cofins = pct('cofins'), csll = pct('csll');
   const tpRetPC = pis > 0 && cofins > 0 && csll > 0 ? '3' : pis > 0 && cofins > 0 ? '4' : '0';
   const tt = m.totTrib || {};
-  const totTrib = tt.tipo === 'sn' && num(tt.sn) > 0 ? { sn: num(tt.sn) } : tt.tipo === 'pct' ? { fed: num(tt.fed), est: num(tt.est), mun: num(tt.mun) } : {};
+  // valor aproximado dos tributos: a Receita aceita uma forma diferente para cada situação no Simples
+  //   MEI: nunca a alíquota do Simples (E0710) · ME/EPP: nunca "não informar" (E0712) · não optante: nem um nem outro (E0713)
+  const ttPct = tt.tipo === 'pct' && [tt.fed, tt.est, tt.mun].some((x) => String(x ?? '').trim() !== '') ? { fed: num(tt.fed), est: num(tt.est), mun: num(tt.mun) } : null;
+  const totTrib = mei ? (ttPct || {})
+    : simples ? (tt.tipo === 'sn' && num(tt.sn) > 0 ? { sn: num(tt.sn) } : ttPct)
+    : ttPct;
+  if (!totTrib) throw new Error(simples
+    ? 'Falta a alíquota do Simples Nacional (ex.: 6%) no Modelo da nota. Para ME e EPP a Receita não aceita "não informar". Preencha em Modelo da nota › Valor aproximado dos tributos e autorize de novo.'
+    : 'Faltam os percentuais aproximados dos tributos (federal, estadual e municipal) no Modelo da nota. Para empresa fora do Simples a Receita exige esses percentuais. Preencha em Modelo da nota › Valor aproximado dos tributos e autorize de novo.');
   const serie = String(m.serie || '900').replace(/\D/g, '').slice(0, 5) || '900';
   let nDPS;
   try { nDPS = ctx.proximo ? await ctx.proximo(serie, amb) : await rpc('apura_nfse_proximo', { p_empresa: empresa, p_serie: serie, p_amb: amb }, auth); }

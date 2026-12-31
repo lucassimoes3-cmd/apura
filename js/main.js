@@ -156,11 +156,11 @@ async function entrarNoSistema() {
       root.replaceChildren(moldura(
         h('h2', { id: 'contador-cli' }, 'Este é o app do contador'),
         h('p', { class: 'muted', style: { margin: '6px 0 16px' } }, `Você entrou com um acesso de cliente${em ? ' (' + em + ')' : ''}. Para atender os clientes, entre com o login do escritório.`),
-        h('button', { class: 'btn primary', id: 'contador-trocar', style: { width: '100%' }, onclick: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }, 'Entrar com outra conta'),
+        h('button', { class: 'btn primary', id: 'contador-trocar', style: { width: '100%' }, onclick: async () => { try { await S.real.sair(); } catch { /* */ } S.perfil = null; telaLogin({}); } }, 'Entrar com outra conta'),
         h('a', { class: 'small', id: 'contador-ir-cli', href: '/cliente', style: { display: 'block', textAlign: 'center', marginTop: '14px' } }, 'Abrir a Área do Cliente')));
       return;
     }
-    if (cli.length) { desligarVoltar(); aplicarMarcaCli({ nome: cli[0].escritorio, logo: cli[0].logo, paleta: cli[0].paleta }); telaClienteApp({ root, S, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } location.reload(); } }); return; }
+    if (cli.length) { desligarVoltar(); aplicarMarcaCli({ nome: cli[0].escritorio, logo: cli[0].logo, paleta: cli[0].paleta }); telaClienteApp({ root, S, acessos: cli, sair: async () => { try { await S.real.sair(); } catch { /* */ } S.perfil = null; telaLogin({}); } }); return; }
   }
   vigiarClientes();
   // primeira vez: como quer ser chamado (antes dos departamentos)
@@ -423,9 +423,13 @@ function moldura(...conteudo) {
   // área do cliente: login e senha com a marca do escritório; o apuraweb aparece só no rodapé, discreto
   if (MARCA_CLI || naAreaCliente()) {
     const M = MARCA_CLI; const P = PALETAS[M?.paleta] || PALETAS.azul;
-    const caixa = h('div', { class: 'auth cli' }, h('div', { class: 'abox' },
-      h('div', { class: 'ca-lmarca', id: 'ca-lmarca' }, M?.logo ? h('img', { src: M.logo, alt: M.nome || 'Logo do escritório' }) : M ? h('span', { class: 'ca-mono' }, iniciais(M.nome)) : null, h('b', null, M?.nome || 'Área do cliente')),
-      ...conteudo), h('div', { class: 'afoot' }, 'by ', h('b', null, 'apuraweb')));
+    // celular: faixa com a cor e a logo do escritório em cima e o cartão do login por cima da faixa
+    const caixa = h('div', { class: 'auth cli' },
+      h('div', { class: 'cli-hero' }, h('div', { class: 'ca-lmarca', id: 'ca-lmarca' },
+        M?.logo ? h('span', { class: 'cli-logo' }, h('img', { src: M.logo, alt: M.nome || 'Logo do escritório' })) : h('span', { class: 'ca-mono' }, M ? iniciais(M.nome) : icon('users', 22)),
+        h('b', null, M?.nome || 'Área do cliente'), h('small', null, M ? 'Área do cliente' : 'O app do seu escritório de contabilidade'))),
+      h('div', { class: 'abox' }, ...conteudo),
+      h('div', { class: 'afoot' }, 'by ', h('b', null, 'apuraweb')));
     caixa.style.setProperty('--cli-topo', P.topo); caixa.style.setProperty('--cli-dest', P.destaque);
     return caixa;
   }
@@ -499,9 +503,10 @@ function telaLogin({ erro, info, aviso }) {
     // o modo demonstração não fica mais aberto na tela de login: só quem já entrou liga (menu do usuário). Nos testes, o link continua.
     naAreaCliente() || !window.__teste ? h('span') : h('a', { onclick: () => { aberturaPendente = true; entrarDemo(); }, id: 'linkdemo' }, 'Modo demonstração')));
   if (!naAreaCliente() && !MARCA_CLI) form.prepend(h('h2', { class: 'atit' }, 'Entrar no apura.'));
-  if (naAreaCliente()) form.prepend(h('div', { class: 'ca-login', id: 'ca-login' }, h('b', null, 'Área do cliente'), h('small', null, 'Entre com o e-mail que o seu escritório cadastrou.')));
+  if (naAreaCliente()) form.prepend(h('div', { class: 'ca-login', id: 'ca-login' }, h('b', null, 'Bem-vindo'), h('small', null, 'Entre com o e-mail que o seu escritório cadastrou.')));
   root.replaceChildren(moldura(form));
-  if (!semBanco) email.focus();
+  // no celular o teclado não abre sozinho (ele empurrava a tela e dava zoom)
+  if (!semBanco && !matchMedia('(pointer: coarse)').matches) email.focus();
 }
 
 function telaConvite(token, t) {

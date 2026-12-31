@@ -21,20 +21,48 @@ export function modeloDe(empresa) {
     ambiente: m?.ambiente === 'producao' ? 'producao' : 'teste', serie: m?.serie || '900', totTrib: m?.totTrib || {} };
 }
 
+// situação no Simples (vale para o valor aproximado dos tributos): 'mei' | 'mepp' (ME/EPP) | 'nao' (não optante)
+export const situacaoSN = (regime) => (/mei/i.test(regime || '') ? 'mei' : /simples/i.test(regime || '') ? 'mepp' : 'nao');
+// formas que a Receita aceita: MEI nunca a alíquota do Simples (E0710); ME/EPP nunca "não informar" (E0712);
+// não optante nem "não informar" nem a alíquota do Simples (E0713)
+export function opcoesTotTrib(sit) {
+  const SN = ['sn', 'Alíquota do Simples Nacional']; const PCT = ['pct', 'Percentuais federal, estadual e municipal']; const NAO = ['nao', 'Não informar'];
+  return sit === 'mei' ? [NAO, PCT] : sit === 'mepp' ? [SN, PCT] : [PCT];
+}
+export const totTribPadrao = (sit) => (sit === 'mei' ? 'nao' : sit === 'mepp' ? 'sn' : 'pct');
+// o que falta no modelo da empresa para a nota não voltar recusada
+export function conferirModelo(e) {
+  const f = []; if (!e) return f;
+  const m = modeloDe(e); const sit = situacaoSN(e.regime); const tt = m.totTrib || {};
+  if (!/^\d{7}$/.test(dig(m.ibge))) f.push('código IBGE do município no Modelo da nota');
+  const tipo = opcoesTotTrib(sit).some(([k]) => k === tt.tipo) ? tt.tipo : null;
+  if (sit === 'mepp' && !(tipo === 'sn' && num(tt.sn) > 0) && !(tipo === 'pct' && [tt.fed, tt.est, tt.mun].some((x) => String(x ?? '').trim() !== ''))) f.push('alíquota do Simples (%) no Modelo da nota');
+  if (sit === 'nao' && !(tipo === 'pct' && [tt.fed, tt.est, tt.mun].some((x) => String(x ?? '').trim() !== ''))) f.push('percentuais aproximados dos tributos no Modelo da nota');
+  return f;
+}
+// endereço do tomador: em branco ou completo (pela metade a Receita recusa)
+export function enderecoOk(t = {}) {
+  const partes = [dig(t.cep), (t.logradouro || '').trim(), (t.bairro || '').trim()]; // sem número vai "S/N"
+  const algum = partes.some(Boolean); const todos = dig(t.cep).length === 8 && partes.slice(1).every(Boolean);
+  return { algum, todos, ok: !algum || todos };
+}
+
 // confere o pedido antes de autorizar: o que falta e o que parece errado (o escritório decide)
 export function conferir(d = {}) {
   const f = []; const a = [];
   const t = d.tomador || {}; const s = d.servico || {}; const v = d.valores || {}; const tr = d.trib || {};
   if (![11, 14].includes(dig(t.doc).length)) f.push('CPF ou CNPJ do tomador');
   if ((t.nome || '').trim().length < 3) f.push('nome do tomador');
-  if (dig(t.doc).length === 14 && dig(t.cep).length !== 8) f.push('CEP do tomador');
+  const end = enderecoOk(t);
+  if (dig(t.doc).length === 14 && !end.todos) f.push('endereço completo do tomador (CEP, rua e bairro)');
+  else if (!end.ok) f.push('endereço do tomador completo (CEP, rua e bairro) ou em branco');
   if (!(t.cidade || '').trim()) f.push('cidade do tomador');
   if (!/^\d{6}$/.test(dig(s.cTribNac))) f.push('código de tributação nacional (6 dígitos)');
   if ((s.descricao || '').trim().length < 5) f.push('descrição do serviço');
   if (!(num(v.servico) > 0)) f.push('valor do serviço');
   if (!(s.local || '').trim()) f.push('local da prestação');
   if (!d.data) f.push('data da prestação');
-  if (!dig(s.cNBS)) a.push('Código NBS em branco: confira se a prefeitura e os campos de IBS/CBS exigem.');
+  if (!/^\d{9}$/.test(dig(s.cNBS))) f.push('código NBS do serviço (9 dígitos)');
   if (tr.retISS === '2' && !(num(tr.aliqISS) > 0)) a.push('ISS retido pelo tomador sem alíquota informada.');
   if (num(v.desconto) >= num(v.servico) && num(v.servico) > 0) f.push('desconto menor que o valor do serviço');
   const retTot = RETENCOES.reduce((s2, [k]) => s2 + num(tr.ret?.[k]), 0);
