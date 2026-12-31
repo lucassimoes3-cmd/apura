@@ -91,6 +91,16 @@ export async function municipioDaEmpresa({ uf, ibge, cnpj }) {
   const m = (await r.json()).find((x) => dig(x.codigo_ibge) === cod);
   return m ? `${nomeProprio(m.nome)}/${u}` : '';
 }
+// código IBGE do município da empresa: pela cidade e UF do cadastro; sem elas, pelo CNPJ
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
+export async function ibgeDaEmpresa(e) {
+  const pf = e?.perfil_fiscal || {}; let cid = pf.cidade || ''; let uf = String(e?.uf || '').toUpperCase();
+  if (cid && uf) {
+    try { const r = await fetch(`https://brasilapi.com.br/api/ibge/municipios/v1/${uf}`); if (r.ok) { const m = (await r.json()).find((x) => semAcento(x.nome) === semAcento(cid)); if (m) return { ibge: dig(m.codigo_ibge), cidade: nomeProprio(m.nome), uf }; } } catch { /* sem internet */ }
+  }
+  if (dig(e?.cnpj).length === 14) { try { const c = await buscarCnpj(e.cnpj); if (dig(c.ibge).length === 7) return { ibge: dig(c.ibge), cidade: nomeProprio(c.cidade), uf: c.uf }; } catch { /* sem internet */ } }
+  return null;
+}
 export async function buscarCep(cep) {
   const c = dig(cep); if (c.length !== 8) throw new Error('CEP incompleto.');
   const r = await fetch(`https://brasilapi.com.br/api/cep/v1/${c}`); if (!r.ok) throw new Error('CEP não encontrado. Preencha o endereço.');

@@ -8,7 +8,7 @@ import { resumoNota, sitTxt, imprimirSozinho, urlConsultaNfse } from './clienteS
 import { danfseOficial } from '../fiscal/danfseOficial.js';
 import { pushParaCliente } from '../push.js';
 import { caminhoCli, abrirArquivoCli } from './cliente.js';
-import { buscarCnpj } from '../fiscal/nfseModelo.js';
+import { buscarCnpj, ibgeDaEmpresa } from '../fiscal/nfseModelo.js';
 import { conferir, calcular, montarPedido, modeloDe, servicoPadrao, TRIB_ISS, RET_ISS, RETENCOES, dig } from '../fiscal/nfseModelo.js';
 
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
@@ -128,7 +128,7 @@ export function chaveAuto(S, empId) {
     ev.target.disabled = false;
   } });
   return h('label', { class: 'nf-autochk', id: 'nf-auto-box' }, cb, h('span', null, h('b', null, 'Emitir automaticamente os próximos pedidos desta empresa'),
-    h('small', { class: 'muted' }, 'Quando o cliente pedir, a nota sai na hora, sem esperar sua aprovação. Você recebe uma notificação a cada nota emitida e se algo der errado. Use para os clientes que já pedem certo.')));
+    h('small', { class: 'muted' }, 'Quando o cliente pedir, a nota sai na hora, sem esperar sua aprovação. Você recebe uma notificação a cada nota emitida e se algo der errado. O cancelamento continua sempre com a sua aprovação. Use para os clientes que já pedem certo.')));
 }
 
 // marca a nota original como cancelada (o cliente vê “Cancelada” na lista)
@@ -251,6 +251,8 @@ export function editarModelo({ S, e, depois }) {
   const m = { ...m0, servicos: (m0.servicos || []).map((x) => ({ ...servicoPadrao(), ...x, ret: { ...servicoPadrao().ret, ...(x.ret || {}) }, ibscbs: { ...(x.ibscbs || {}) } })),
     tomadores: (m0.tomadores || []).map((t) => ({ ...t })), totTrib: { tipo: simples ? 'sn' : 'pct', ...(m0.totTrib || {}) } };
   if (!m.servicos.length) m.servicos.push(servicoPadrao());
+  // 1.31: código IBGE já preenchido pela cidade do cadastro (ex.: João Pessoa/PB = 2507507); dá para trocar
+  if (!dig(m.ibge)) ibgeDaEmpresa(e).then((r) => { if (r && !dig(m.ibge)) { m.ibge = r.ibge; m._ibgeAuto = `${r.cidade}/${r.uf}`; desenha(); } }).catch(() => {});
   const box = h('div', { class: 'nf-mod' });
   const F = (rot, el) => h('div', { class: 'field' }, h('label', { class: 'lbl' }, rot), el);
   const I = (o, k, extra = {}) => h('input', { class: 'input', value: o[k] ?? '', oninput: (ev) => { o[k] = ev.target.value; }, ...extra });
@@ -274,7 +276,7 @@ export function editarModelo({ S, e, depois }) {
         F('Aprovação das notas', h('select', { class: 'input', id: 'nf-mod-auto', onchange: (ev) => { m.auto = ev.target.value === 'sim'; } },
           h('option', { value: 'nao', selected: m.auto !== true }, 'Eu confiro e aprovo cada nota'), h('option', { value: 'sim', selected: m.auto === true }, 'Automática: sai na hora e eu recebo notificação'))), h('span'), h('span')),
       h('div', { class: 'fgrid3' },
-        F('Código IBGE do município da empresa', I(m, 'ibge', { maxlength: 7, inputmode: 'numeric', placeholder: 'em branco: pela cidade do cadastro' })),
+        F('Código IBGE do município da empresa', h('div', null, I(m, 'ibge', { maxlength: 7, inputmode: 'numeric', placeholder: 'em branco: pela cidade do cadastro', id: 'nf-mod-ibge' }), m._ibgeAuto ? h('small', { class: 'muted', id: 'nf-mod-ibge-dica' }, `Preenchido pelo cadastro: ${m._ibgeAuto}. Confira.`) : null)),
         F('CST do PIS/COFINS', I(m, 'cstPisCofins', { maxlength: 2, inputmode: 'numeric', placeholder: simples ? '00 (Simples)' : 'ex.: 01' })),
         F('Valor aproximado dos tributos', Sel(m.totTrib, 'tipo', [['sn', 'Alíquota do Simples Nacional'], ['pct', 'Percentuais federal, estadual e municipal'], ['nao', 'Não informar']], { depois: desenha }))),
       m.totTrib.tipo === 'sn' ? h('div', { class: 'fgrid3' }, F('Alíquota do Simples (%)', I(m.totTrib, 'sn', { inputmode: 'decimal', placeholder: 'ex.: 6' }))) : m.totTrib.tipo === 'pct' ? h('div', { class: 'fgrid3' }, F('Federal (%)', I(m.totTrib, 'fed', { inputmode: 'decimal' })), F('Estadual (%)', I(m.totTrib, 'est', { inputmode: 'decimal' })), F('Municipal (%)', I(m.totTrib, 'mun', { inputmode: 'decimal' }))) : null,

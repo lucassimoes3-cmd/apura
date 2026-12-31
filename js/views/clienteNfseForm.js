@@ -60,6 +60,12 @@ export function tomadoresDe(modelo, notas = []) {
   return [...m.values()].sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
 }
 
+// CPF: confere os dois dígitos verificadores
+export function cpfValido(v) {
+  const c = String(v || '').replace(/\D/g, ''); if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
+}
 export function formNfseApp(ctx) {
   const { api, recarregar, fechar, D } = ctx;
   const E = D?.empresa || {};
@@ -143,9 +149,16 @@ export function formNfseApp(ctx) {
     st.avisoCopia ? h('div', { class: 'ca-nf-aviso', id: 'ca-nf-copia-aviso' }, st.avisoCopia) : null) : null);
   const etapa1 = () => {
     const t = st.t;
+    // 1.31: cidade do tomador novo começa com a da empresa (o cliente troca se for de outra cidade; o CEP preenche por cima)
+    if (st.novo && !t.cidade && !t._cidMexeu && E.cidade) { t.cidade = nomeProprio(E.cidade); t.uf = t.uf || E.uf || ''; t._cidAuto = true; }
     const msg = h('small', { class: 'ca-mut', id: 'ca-nf-busca' });
-    const procurar = async () => { msg.textContent = 'Procurando…'; try { const r = await buscarCnpj(t.doc); Object.assign(t, { ...r, doc: t.doc }); desenha(); toast('Dados do CNPJ preenchidos. Confira.'); } catch (e) { msg.textContent = e.message; } };
-    const cep = async () => { try { Object.assign(t, await buscarCep(t.cep)); desenha(); } catch (e) { toast(e.message); } };
+    // CPF não tem consulta pública (LGPD): só o CNPJ é buscado; o CPF é conferido pelos dígitos
+    const qual = () => { const n = dig(t.doc).length; return n === 11 ? 'cpf' : n === 14 ? 'cnpj' : ''; };
+    const dica = () => { const q = qual(); bBusca.style.display = q === 'cpf' ? 'none' : '';
+      msg.textContent = q === 'cpf' ? (cpfValido(t.doc) ? 'CPF: preencha o nome e o endereço (pessoa física não tem busca automática).' : 'CPF inválido: confira os números.') : q === 'cnpj' ? '' : dig(t.doc).length ? 'Digite o CPF (11 números) ou o CNPJ (14 números).' : ''; };
+    const procurar = async () => { if (qual() !== 'cnpj') { dica(); return; } msg.textContent = 'Procurando…'; try { const r = await buscarCnpj(t.doc); Object.assign(t, { ...r, doc: t.doc }); t._cidAuto = false; desenha(); toast('Dados do CNPJ preenchidos. Confira.'); } catch (e) { msg.textContent = e.message; } };
+    const bBusca = h('button', { type: 'button', class: 'ca-bt', id: 'ca-nf-cnpj', onclick: procurar }, 'Buscar');
+    const cep = async () => { try { Object.assign(t, await buscarCep(t.cep)); t._cidAuto = false; desenha(); } catch (e) { toast(e.message); } };
     return [
       modelo.ambiente !== 'producao' ? h('div', { class: 'ca-nf-teste', id: 'ca-nf-teste', role: 'alert' }, h('b', null, 'Esta empresa está em ambiente de TESTE'), h('span', null, 'A nota sai sem valor fiscal. Solicite a seu contador para retirar do ambiente de TESTE.')) : null,
       blocoCopia(),
@@ -160,11 +173,11 @@ export function formNfseApp(ctx) {
           h('i', { class: 'ca-radio' }), h('span', null, h('b', null, x.nome || docFmt(x.doc)), h('small', { class: 'ca-mut' }, [docFmt(x.doc), x.cidade].filter(Boolean).join(' · '))))),
         h('button', { type: 'button', class: 'ca-tom ca-tom-novo' + (st.novo ? ' on' : ''), id: 'ca-nf-tom-novo', onclick: () => { st.novo = true; desenha(); } }, h('i', { class: 'ca-radio' }), h('span', null, h('b', null, '+ Novo tomador'), h('small', { class: 'ca-mut' }, 'cadastrar pelo CNPJ ou CPF')))),
       st.novo ? h('div', { class: 'ca-card ca-form', id: 'ca-nf-novo' },
-        campo('CNPJ ou CPF', '', h('div', { class: 'ca-gl ca-busca' }, inp(t, 'doc', { id: 'ca-n-doc', inputmode: 'numeric', placeholder: '00.000.000/0000-00' }), h('button', { type: 'button', class: 'ca-bt', id: 'ca-nf-cnpj', onclick: procurar }, 'Buscar')), true), msg,
+        campo('CNPJ ou CPF', '', h('div', { class: 'ca-gl ca-busca' }, (() => { const el = inp(t, 'doc', { id: 'ca-n-doc', inputmode: 'numeric', placeholder: 'CNPJ ou CPF, só números' }); el.addEventListener('input', dica); queueMicrotask(dica); return el; })(), bBusca), true), msg,
         campo('Nome ou razão social', '', inp(t, 'nome', { id: 'ca-n-nome', maxlength: 150 }), true),
         h('div', { class: 'ca-2' }, campo('CEP', 'Com o CEP o endereço se completa sozinho.', h('div', { class: 'ca-gl ca-busca' }, inp(t, 'cep', { id: 'ca-nf-cep', inputmode: 'numeric' }), h('button', { type: 'button', class: 'ca-bt', onclick: cep }, 'OK')), dig(t.doc).length === 14), campo('Número', '', inp(t, 'numero', { id: 'ca-nf-num' }))),
         campo('Rua', '', inp(t, 'logradouro', { id: 'ca-nf-rua' })), campo('Complemento', '', inp(t, 'complemento')),
-        h('div', { class: 'ca-2' }, campo('Bairro', '', inp(t, 'bairro')), campo('Cidade/UF', '', h('div', { class: 'ca-gl' }, inp(t, 'cidade', { id: 'ca-nf-cid' }), inp(t, 'uf', { id: 'ca-nf-uf', maxlength: 2, style: { maxWidth: '64px' } })), true)),
+        h('div', { class: 'ca-2' }, campo('Bairro', '', inp(t, 'bairro')), h('div', null, campo('Cidade/UF', '', h('div', { class: 'ca-gl' }, (() => { const el = inp(t, 'cidade', { id: 'ca-nf-cid' }); el.addEventListener('input', () => { t._cidMexeu = true; t._cidAuto = false; }); return el; })(), inp(t, 'uf', { id: 'ca-nf-uf', maxlength: 2, style: { maxWidth: '64px' } })), true), t._cidAuto ? h('small', { class: 'ca-mut ca-cid-dica', id: 'ca-nf-cid-dica' }, 'Preenchido com a cidade da sua empresa. Troque se o tomador for de outra cidade.') : null)),
         h('div', { class: 'ca-2' }, campo('E-mail', '', inp(t, 'email', { type: 'email' })), campo('Telefone', '', inp(t, 'fone', { inputmode: 'tel' })))) : null,
       ver('O destinatário é o próprio tomador?', AJN.dest, 'Sim'),
     ];
@@ -222,7 +235,7 @@ export function formNfseApp(ctx) {
     if (p === 1) {
       if (!d.data) f.push('data de competência');
       if (!tomAtual()) f.push('tomador');
-      else { const t = d.tomador; if (![11, 14].includes(dig(t.doc).length)) f.push('CPF ou CNPJ do tomador'); if (t.nome.length < 3) f.push('nome do tomador'); if (!t.cidade) f.push('cidade do tomador'); if (dig(t.doc).length === 14 && dig(t.cep).length !== 8) f.push('CEP do tomador'); }
+      else { const t = d.tomador; if (![11, 14].includes(dig(t.doc).length)) f.push('CPF ou CNPJ do tomador'); else if (dig(t.doc).length === 11 && !cpfValido(t.doc)) f.push('CPF do tomador (os números não conferem)'); if (t.nome.length < 3) f.push('nome do tomador'); if (!t.cidade) f.push('cidade do tomador'); if (dig(t.doc).length === 14 && dig(t.cep).length !== 8) f.push('CEP do tomador'); }
     }
     if (p === 2) { if (!servAtual()) f.push('código de tributação (serviço)'); if (d.servico.descricao.length < 5) f.push('descrição do serviço'); if (!d.servico.local) f.push('município da prestação'); }
     if (p === 3) { if (!(d.valores.servico > 0)) f.push('valor do serviço'); if (d.valores.desconto >= d.valores.servico && d.valores.servico > 0) f.push('desconto menor que o valor'); }

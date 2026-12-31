@@ -950,35 +950,50 @@ function casca(modo) {
     icon(S.depto === 'dp' ? 'users' : S.depto === 'monit' ? 'radar' : S.depto === 'compras' ? 'cart' : S.depto === 'cliente' ? 'celular' : S.depto === 'financeiro' ? 'dinheiro' : 'decl', 16), h('span', { class: 'txt' }, DEPTOS[S.depto].curto), h('span', { class: 'ch txt' }, '⇅'));
   const side = h('aside', { class: 'side' }, logo, dep, ...topo, h('div', { class: 'sscroll' }, ...navs), h('div', { class: 'sbottom' }, me));
   const busca = h('button', { class: 'srch', onclick: abrirBusca, title: 'Buscar (Ctrl+K)' }, icon('search', 15), h('span', null, 'Buscar no apura.'), h('kbd', null, 'Ctrl K'));
-  const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('b', { class: 'mlogo', 'aria-hidden': 'true' }, 'a', h('i', null, '.')), h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })), h('div', { class: 'verrod', id: 'versao-rodape' }, 'apura. ' + VERSAO));
+  const main = h('div', { class: 'main' }, h('div', { class: 'topbar' }, h('button', { type: 'button', class: 'mlogo', id: 'mlogo', 'aria-label': 'Abrir o menu', onclick: (e) => { e.stopPropagation(); abrirGaveta(!document.getElementById('app')?.classList.contains('gaveta')); } }, h('span', { class: 'mham', 'aria-hidden': 'true' }, icon('menu', 15)), h('b', { 'aria-hidden': 'true' }, 'a', h('i', null, '.'))), h('div', { class: 'crumb', id: 'crumb' }), busca), h('div', { class: 'content' }, faixaAvisos(), h('div', { id: 'content' })), h('div', { class: 'verrod', id: 'versao-rodape' }, 'apura. ' + VERSAO));
   // Área do Cliente no celular (app do contador): barra de abas embaixo e o menu como gaveta
   let abas = null;
   const abaG = (k, ic, t, ir, on) => h('button', { type: 'button', class: on ? 'on' : '', id: 'tab-' + k, onclick: ir }, h('span', { class: 'tbi' }, icon(ic, 19), h('span', { class: 'badge hide', id: 'badge-tab-' + k })), h('span', null, t));
-  const abaMais = () => abaG('mais', 'menu', 'Mais', () => { document.body.classList.remove('menu-mini'); document.getElementById('app').classList.toggle('gaveta'); }, false);
   if (S.depto !== 'cliente') {
-    // celular: os atalhos mais usados ficam embaixo; o resto do menu abre em "Mais"
+    // celular: os atalhos mais usados ficam embaixo; o resto do menu abre tocando no "a." ou arrastando da borda
     if (modo === 'escritorio') {
-      // celular: os 4 atalhos mais usados de cada departamento (o resto fica em "Mais")
+      // celular: os 4 atalhos mais usados de cada departamento (o resto fica no menu lateral)
       const TAB_ESC = { monit: ['painel', 'entradas', 'captura', 'empresas'], fiscal: ['painel', 'empresas', 'agenda', 'calendario'] };
       const ne = { ...navEsc(), calendario: NAV_ESC.calendario }; const ks = (TAB_ESC[S.depto] || Object.keys(navEsc()).filter((k) => !['preench'].includes(k))).filter((k) => ne[k]).slice(0, 4);
-      abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' }, ...ks.map((k) => abaG(k, ne[k].ic, ne[k].curto || ne[k].nome, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k), navAtivoEsc() === k)), abaMais());
+      abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' }, ...ks.map((k) => abaG(k, ne[k].ic, ne[k].curto || ne[k].nome, () => irEsc(k === 'agenda' ? (S.ultAgenda || 'pendencias') : k), navAtivoEsc() === k)));
     } else {
       const TAB_EMP = { financeiro: ['fin_painel', 'fin_pagar', 'fin_receber', 'fin_fluxo'], fiscal: ['resumo', 'sped', 'icms', 'piscofins'], dp: ['resumo', 'funcionarios', 'ponto', 'escala'], compras: ['resumo', 'simulador', 'precos', 'precovenda'], monit: ['resumo', 'arquivo', 'certidoesEmp'] };
       if (S.depto === 'fiscal' && regimeDe(S.empresa) === 'simples') TAB_EMP.fiscal = ['resumo', 'simples', 'sped', 'nfse'];
       const ks = (TAB_EMP[S.depto] || ['resumo']).filter((k) => VIEWS[k]);
-      abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' }, ...ks.map((k) => abaG(k, VIEWS[k].ic, VIEWS[k].curto || VIEWS[k].nome, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), navAtivoEmp() === k)), abaMais());
+      abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' }, ...ks.map((k) => abaG(k, VIEWS[k].ic, VIEWS[k].curto || VIEWS[k].nome, () => (bloqueado(k) ? avisoBloqueio() : irPara(k)), navAtivoEmp() === k)));
     }
   }
   if (S.depto === 'cliente' && modo === 'escritorio') {
     const aba = (k, ic, t, ir) => h('button', { type: 'button', class: navAtivoEsc() === k ? 'on' : '', id: 'tab-' + k, onclick: ir }, h('span', { class: 'tbi' }, icon(ic, 19), h('span', { class: 'badge hide', id: 'badge-tab-' + k })), h('span', null, t));
     abas = h('nav', { class: 'ctabs', 'aria-label': 'Navegação' },
-      aba('cli_inicio', 'grid', 'Início', () => irEsc('cli_inicio')), aba('cli_clientes', 'users', 'Clientes', () => irEsc('cli_clientes')), aba('cli_pedidos', 'nfse', 'Pedidos', () => irEsc('cli_pedidos')), aba('cli_msgs', 'msg', 'Mensagens', () => irEsc('cli_msgs')),
-      aba('mais', 'menu', 'Mais', () => { document.body.classList.remove('menu-mini'); document.getElementById('app').classList.toggle('gaveta'); }));
+      aba('cli_inicio', 'grid', 'Início', () => irEsc('cli_inicio')), aba('cli_clientes', 'users', 'Clientes', () => irEsc('cli_clientes')), aba('cli_pedidos', 'nfse', 'Pedidos', () => irEsc('cli_pedidos')), aba('cli_msgs', 'msg', 'Mensagens', () => irEsc('cli_msgs')));
   }
   const veu = h('div', { class: 'cveu', onclick: () => document.getElementById('app')?.classList.remove('gaveta') });
   side.addEventListener('click', (e) => { if (e.target.closest('a[id^="nav-"]:not(.grp)')) document.getElementById('app')?.classList.remove('gaveta'); });
   root.replaceChildren(h('div', { id: 'app', class: abas ? 'cli-mob' : '' }, side, main, abas, abas ? veu : null));
 }
+// celular: menu lateral (gaveta) pelo "a." do topo ou arrastando o dedo a partir da borda esquerda
+function abrirGaveta(abre) { const app = document.getElementById('app'); if (!app?.classList.contains('cli-mob') || innerWidth > 760) return; document.body.classList.remove('menu-mini'); app.classList.toggle('gaveta', abre); }
+(() => {
+  let x0 = null, y0 = 0, borda = false;
+  document.addEventListener('touchstart', (e) => {
+    const app = document.getElementById('app'); x0 = null;
+    if (!app?.classList.contains('cli-mob') || innerWidth > 760 || e.touches.length !== 1 || document.querySelector('.overlay, .ca-folha')) return;
+    const t = e.touches[0]; borda = t.clientX <= 24;
+    if (borda || app.classList.contains('gaveta')) { x0 = t.clientX; y0 = t.clientY; }
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (x0 == null) return; const t = e.changedTouches[0]; const dx = t.clientX - x0; const dy = Math.abs(t.clientY - y0); x0 = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < dy * 1.5) return;
+    const aberta = document.getElementById('app')?.classList.contains('gaveta');
+    if (dx > 0 && borda && !aberta) abrirGaveta(true); else if (dx < 0 && aberta) abrirGaveta(false);
+  }, { passive: true });
+})();
 function crumb(...partes) {
   const c = document.getElementById('crumb'); if (!c) return;
   const noPainel = !S.empresa && S.viewEsc === 'painel';
@@ -2090,11 +2105,14 @@ function abrirBusca() {
 document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); abrirBusca(); } });
 
 // ============================== SAIR POR INATIVIDADE ==============================
+const celularOuApp = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || matchMedia('(pointer: coarse)').matches; } catch { return false; } };
 const LIMITE_INATIVO = 30 * 60 * 1000;
 let ultimoUso = Date.now();
 ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { ultimoUso = Date.now(); }, { passive: true, capture: true }));
 setInterval(async () => {
   if (!S.store || S.store.demo || Date.now() - ultimoUso < LIMITE_INATIVO) return;
+  // 1.31: no celular (e no app instalado) fica sempre conectado: o aparelho já tem a trava dele, e sair desligava as notificações
+  if (celularOuApp()) return;
   ultimoUso = Date.now();
   try { sessionStorage.removeItem('apura.demo'); } catch { /* */ }
   S.store = null; aplicarFaixaDemo(); document.querySelectorAll('.overlay').forEach((o) => o.remove());

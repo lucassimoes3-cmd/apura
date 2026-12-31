@@ -60,15 +60,12 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
   const vazio = (t) => h('div', { class: 'ca-vazio' }, icon('caixa', 22), h('p', null, t));
   const ver = (l) => { const ids = l.filter((x) => !x.visto).map((x) => x.id); if (api && ids.length) { api.ver(ids).catch(() => {}); for (const x of l) x.visto = true; } };
   const folha = (titulo, ic, corpo, acaoTopo = null) => {
+    const sair = () => { if (ov._hist && history.state?.caFolha) history.back(); else { ov.remove(); desenha(); } };
+    // voltar e fechar sempre por botão no topo (o gesto da borda não fecha mais a tela)
     const ov = h('div', { class: 'ca-folha', role: 'dialog', 'aria-label': titulo },
-      h('div', { class: 'ca-fcab' }, h('b', null, icon(ic, 18), ' ', titulo), acaoTopo, h('button', { class: 'ca-x', type: 'button', 'aria-label': 'Fechar', onclick: () => { if (ov._hist && history.state?.caFolha) history.back(); else { ov.remove(); desenha(); } } }, '×')),
+      h('div', { class: 'ca-fcab' }, h('button', { class: 'ca-volta', type: 'button', 'aria-label': 'Voltar', onclick: sair }, icon('chev', 16), h('span', null, 'Voltar')), h('b', null, icon(ic, 18), ' ', titulo), acaoTopo, h('button', { class: 'ca-x', type: 'button', 'aria-label': 'Fechar', onclick: sair }, '×')),
       h('div', { class: 'ca-fcorpo' }, corpo));
     corpoApp.appendChild(ov);
-    // voltar deslizando o dedo a partir da borda esquerda (como no iPhone)
-    let x0 = null, y0 = 0, dx = 0;
-    ov.addEventListener('touchstart', (e) => { const t = e.touches[0]; if (t.clientX > 28) { x0 = null; return; } x0 = t.clientX; y0 = t.clientY; dx = 0; ov.style.transition = 'none'; }, { passive: true });
-    ov.addEventListener('touchmove', (e) => { if (x0 == null) return; const t = e.touches[0]; dx = Math.max(0, t.clientX - x0); if (Math.abs(t.clientY - y0) > dx * 1.2 && dx < 20) { x0 = null; ov.style.transform = ''; return; } ov.style.transform = `translateX(${dx}px)`; }, { passive: true });
-    ov.addEventListener('touchend', () => { if (x0 == null) return; x0 = null; ov.style.transition = 'transform .22s ease'; if (dx > 90) { ov.style.transform = 'translateX(100%)'; setTimeout(() => ov.querySelector('.ca-x')?.click(), 180); } else ov.style.transform = ''; }, { passive: true });
     ov.fechar = () => { ov.remove(); desenha(); };
     ov._fechar = ov.fechar;
     if (!preview) { try { history.pushState({ caFolha: true }, ''); ov._hist = true; } catch { /* */ } }
@@ -382,15 +379,6 @@ export function appCliente({ marca, escritorio, empresas, empresaId, nome, dados
     appPc.style.setProperty('--ca-topo', P.topo); appPc.style.setProperty('--ca-dest', P.destaque);
     return appPc;
   }
-  // trocar de aba deslizando o dedo para o lado (fora das janelas abertas e dos campos)
-  let sx = null, sy = 0;
-  corpoApp.addEventListener('touchstart', (e) => { if (e.target.closest('.ca-folha, input, textarea, select, .ca-chips')) { sx = null; return; } sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
-  corpoApp.addEventListener('touchend', (e) => {
-    if (sx == null) return; const t = e.changedTouches[0]; const dx = t.clientX - sx; const dy = t.clientY - sy; sx = null;
-    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6 || corpoApp.querySelector('.ca-folha')) return;
-    const i = ABAS.findIndex((a) => a[0] === aba); const j = i + (dx < 0 ? 1 : -1);
-    if (ABAS[j]) { try { navigator.vibrate?.(6); } catch { /* */ } irAba(ABAS[j][0]); }
-  }, { passive: true });
   const app = h('div', { class: 'ca-app' + (preview ? ' preview' : '') }, topo, corpoApp, navInf, h('div', { class: 'ca-by' }, 'by ', h('b', null, h('span', { class: 'ca-by-a' }, 'a'), 'puraweb')));
   // boas-vindas do escritório: aparece uma vez, no primeiro acesso deste aparelho
   if (!preview && marca?.boas_vindas) { const k = 'apura.cli.bv.' + (escritorio || ''); try { if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); setTimeout(() => abrirSobre(), 600); } } catch { /* */ } }

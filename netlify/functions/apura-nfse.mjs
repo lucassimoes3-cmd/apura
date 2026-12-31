@@ -222,10 +222,13 @@ async function emitir(empresa, itemId, auth, t0, fonte = null) {
   };
   let { r, j, txt, id } = await enviar('sha1');
   if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && /assinatura|signature|digest/i.test(txt)) ({ r, j, txt, id } = await enviar('sha256'));
+  const primeira = { r, j, txt, versao: x.versao };
   // leiaute: se a Sefin recusar a versão (E1235 · versao), tenta a versão anterior do esquema
   if (!(r.ok && (j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64)) && recusaDeLeiaute(txt)) { x.versao = outraVersao(x.versao); ({ r, j, txt, id } = await enviar('sha1')); }
   const nz = j?.nfseXmlGZipB64 || j?.NfseXmlGZipB64;
   if (!r.ok || !nz) {
+    // se a troca de leiaute também foi recusada, o motivo que vale é o da primeira tentativa (no leiaute certo do ambiente)
+    if (x.versao !== primeira.versao && !(primeira.r.ok)) ({ r, j, txt } = primeira);
     const erros = errosSefin(j);
     return { ok: false, amb, idDps: id, motivo: erros.length ? erros.join(' | ') : `A Sefin Nacional respondeu ${r.status}: ${txt.slice(0, 400)}` };
   }

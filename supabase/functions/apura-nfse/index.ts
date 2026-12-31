@@ -103,7 +103,8 @@ function montarInfDps(x) {
   const prest = el('CNPJ', dig(p.cnpj)) + el('IM', p.im) + el('fone', dig(p.fone).slice(0, 20) || '') + el('email', limpa(p.email, 80))
     + grupo('regTrib', el('opSimpNac', p.opSimpNac || '1') + (String(p.opSimpNac) === '3' ? el('regApTribSN', p.regApTribSN || '1') : '') + el('regEspTrib', p.regEspTrib ?? '0'));
   const toma = !td ? '' : (td.length === 11 ? el('CPF', td) : el('CNPJ', td)) + el('IM', t.im) + el('xNome', limpa(t.nome, 300))
-    + (t.cMun ? grupo('end', grupo('endNac', el('cMun', dig(t.cMun)) + el('CEP', dig(t.cep))) + el('xLgr', limpa(t.xLgr, 255)) + el('nro', limpa(t.nro || 'S/N', 60)) + el('xCpl', limpa(t.xCpl, 156)) + el('xBairro', limpa(t.xBairro, 60))) : '')
+    // endereço do tomador só completo (município, CEP, rua e bairro): pessoa física sem endereço vai sem o grupo, que é opcional
+    + (t.cMun && dig(t.cep).length === 8 && limpa(t.xLgr, 255) && limpa(t.xBairro, 60) ? grupo('end', grupo('endNac', el('cMun', dig(t.cMun)) + el('CEP', dig(t.cep))) + el('xLgr', limpa(t.xLgr, 255)) + el('nro', limpa(t.nro || 'S/N', 60)) + el('xCpl', limpa(t.xCpl, 156)) + el('xBairro', limpa(t.xBairro, 60))) : '')
     + el('fone', dig(t.fone).slice(0, 20) || '') + el('email', limpa(t.email, 80));
   const serv = grupo('locPrest', el('cLocPrestacao', dig(s.cLocPrestacao)))
     + grupo('cServ', el('cTribNac', dig(s.cTribNac)) + el('cTribMun', s.cTribMun) + (novo ? el('cNBS', dig(s.cNBS)) + el('xDescServ', limpa(s.xDescServ, 2000)) : el('xDescServ', limpa(s.xDescServ, 2000)) + el('cNBS', dig(s.cNBS))))
