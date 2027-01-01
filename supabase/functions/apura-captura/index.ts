@@ -123,7 +123,10 @@ function lerProcCTe(x, cnpjEmpresa) {
 const ieIgual = (a, b) => { const n = (x) => String(x || '').replace(/\D/g, '').replace(/^0+/, ''); return !n(a) || !n(b) || n(a) === n(b); };
 
 // ---------------------------------------------------------------- NFS-e (Ambiente de Dados Nacional)
-function urlNfse(nsu, cnpj) { return `${URL.nfseAdn}${nsu || 0}?cnpjConsulta=${cnpj}&lote=true`; }
+// 1.31: manual do ADN v1.1 (03/11/2026): sem parâmetros o ADN devolve os documentos do CNPJ do próprio certificado;
+// cnpjConsulta é só para OUTRO CNPJ (filial). Jeito 0 = em lote, sem cnpjConsulta; 1 = simples; 2 = o antigo, com cnpjConsulta
+const JEITOS_NFSE = 3;
+function urlNfse(nsu, cnpj, jeito = 0) { return `${URL.nfseAdn}${nsu || 0}` + (jeito === 0 ? '?lote=true' : jeito === 2 ? `?cnpjConsulta=${cnpj}&lote=true` : ''); }
 function lerRetNfse(json) {
   const j = json || {}; const lote = j.LoteDFe || j.loteDFe || [];
   return { status: j.StatusProcessamento || j.statusProcessamento || '', docs: lote.map((d) => ({ nsu: String(d.NSU ?? d.nsu ?? ''), chave: d.ChaveAcesso || d.chaveAcesso || '', tipo: d.TipoDocumento || d.tipoDocumento || '', b64: d.ArquivoXml || d.arquivoXml || '' })) };
@@ -386,9 +389,12 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
   // ---------------- NFS-e (Ambiente de Dados Nacional: prestadas e tomadas)
   if (servicos.includes('nfse') && tempo()) try {
     const st = base.estado?.nfse || {}; let nsu = Number(st.ult_nsu || 0); let res = ''; let acabou = false;
+    let jeito = Number.isInteger(st.jeito) ? st.jeito : 0; let trocas = 0; let andou = false;
     for (let i = 0; i < 20 && tempo(); i++) {
-      const r = await chamar(ctx, urlNfse(nsu + 1, cnpj), { method: 'GET', headers: { Accept: 'application/json' } });
+      const r = await chamar(ctx, urlNfse(nsu + 1, cnpj, jeito), { method: 'GET', headers: { Accept: 'application/json' } });
       let j = null; try { j = await r.json(); } catch { /* sem corpo */ }
+      if (!r.ok && r.status !== 404 && !andou && trocas < 2 && /E22(1\d|4\d)|cadeia|certific/i.test(JSON.stringify(j?.Erros || ''))) { jeito = (jeito + 1) % 3; trocas++; i--; continue; }
+      if (r.ok) andou = true;
       if (!r.ok && r.status !== 404) { res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${j?.Erros?.[0]?.Descricao ? ' · ' + j.Erros[0].Descricao : ''}.`; if (/cadeia/i.test(res) && info.diagCadeia) { const d = info.diagCadeia; res += ` [cadeia enviada: ${d.enviadas.join(' › ') || 'só o certificado da empresa'}${d.falhas.length ? '; problemas: ' + d.falhas.join(' | ') : ''}]`; } break; }
       const ret = lerRetNfse(j); if (!ret.docs.length) { acabou = true; break; }
       for (const d of ret.docs) {
@@ -400,7 +406,7 @@ async function capturar(sb, empresa, servicos, segredo, t0) {
         add({ ...n, nsu: d.nsu, xml_gz: await gzipB64(x) });
       }
     }
-    estado.nfse = { ult_nsu: String(nsu), prox: null, resultado: res }; if (res) msgs.push(res);
+    estado.nfse = { ult_nsu: String(nsu), prox: null, jeito, resultado: res }; if (res) msgs.push(res);
     nfseMais = !acabou && !res; // 1.31: ainda há notas no Ambiente Nacional; a tela chama de novo (busca em lote)
   } catch (e) { falhou('nfse', 'NFS-e', e); }
 

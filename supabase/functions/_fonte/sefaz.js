@@ -75,7 +75,10 @@ export function lerProcCTe(x, cnpjEmpresa) {
 export const ieIgual = (a, b) => { const n = (x) => String(x || '').replace(/\D/g, '').replace(/^0+/, ''); return !n(a) || !n(b) || n(a) === n(b); };
 
 // ---------------------------------------------------------------- NFS-e (Ambiente de Dados Nacional)
-export function urlNfse(nsu, cnpj) { return `${URL.nfseAdn}${nsu || 0}?cnpjConsulta=${cnpj}&lote=true`; }
+// 1.31: manual do ADN v1.1 (03/11/2026): sem parâmetros o ADN devolve os documentos do CNPJ do próprio certificado;
+// cnpjConsulta é só para OUTRO CNPJ (filial). Jeito 0 = em lote, sem cnpjConsulta; 1 = simples; 2 = o antigo, com cnpjConsulta
+export const JEITOS_NFSE = 3;
+export function urlNfse(nsu, cnpj, jeito = 0) { return `${URL.nfseAdn}${nsu || 0}` + (jeito === 0 ? '?lote=true' : jeito === 2 ? `?cnpjConsulta=${cnpj}&lote=true` : ''); }
 export function lerRetNfse(json) {
   const j = json || {}; const lote = j.LoteDFe || j.loteDFe || [];
   return { status: j.StatusProcessamento || j.statusProcessamento || '', docs: lote.map((d) => ({ nsu: String(d.NSU ?? d.nsu ?? ''), chave: d.ChaveAcesso || d.chaveAcesso || '', tipo: d.TipoDocumento || d.tipoDocumento || '', b64: d.ArquivoXml || d.arquivoXml || '' })) };

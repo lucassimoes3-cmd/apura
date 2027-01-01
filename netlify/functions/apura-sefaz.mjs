@@ -11,7 +11,7 @@ import { constants, X509Certificate } from 'node:crypto';
 import forge from 'node-forge';
 import {
   URL as SEFAZ, tag, soapDistNFe, soapDistCTe, lerRetDist, lerResNFe, lerProcNFe, lerEventoNFe, lerProcCTe,
-  eventoAssinado, soapEvento, lerRetEvento, eventoOk, ieIgual, urlNfse, lerRetNfse, lerNfse,
+  eventoAssinado, soapEvento, lerRetEvento, eventoOk, ieIgual, urlNfse, lerRetNfse, lerNfse, JEITOS_NFSE,
 } from '../../supabase/functions/_fonte/sefaz.js';
 
 const SB_URL = 'https://pwtwbhizfgkxmiwzjjgc.supabase.co';
@@ -35,6 +35,14 @@ async function decifrar(dado) {
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, k, u.subarray(12)));
 }
 // .pfx → chave e certificado (o OpenSSL 3 recusa .pfx antigos; o forge lê todos)
+// 1.31: cadeia na ordem que o TLS exige (empresa → AC que emitiu → AC acima), sem a raiz. Alguns .pfx vêm fora de ordem
+// (ex.: Receita v4 antes da SAFEWEB v5): a Sefin aceita, mas o Ambiente Nacional (ADN) recusa com E2212
+function cadeiaOrdenada(cert, certs) {
+  const nome = (c) => c.subject.hash; const emissor = (c) => c.issuer.hash;
+  const resto = certs.filter((c) => c !== cert && nome(c) !== emissor(c)); const ord = []; let at = cert;
+  for (let k = 0; k < 6; k++) { const p = resto.find((x) => nome(x) === emissor(at) && !ord.includes(x)); if (!p) break; ord.push(p); at = p; }
+  return [cert, ...ord, ...resto.filter((x) => !ord.includes(x))];
+}
 function abrirPfx(pfxB64, senha) {
   const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(forge.util.decode64(pfxB64)), String(senha || ''));
   const O = forge.pki.oids;
@@ -45,7 +53,7 @@ function abrirPfx(pfxB64, senha) {
   return {
     key: kb.key, cert, validade: cert.validity.notAfter,
     keyPem: forge.pki.privateKeyToPem(kb.key),
-    certPem: [cert, ...certs.filter((c) => c !== cert)].map((c) => forge.pki.certificateToPem(c)).join(''),
+    certPem: cadeiaOrdenada(cert, certs).map((c) => forge.pki.certificateToPem(c)).join(''),
   };
 }
 
@@ -289,10 +297,18 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
   // 1.31: NFS-e (Ambiente de Dados Nacional) pelo Node/OpenSSL, o mesmo caminho da emissão, que o sistema nacional aceita
   if (servicos.includes('nfse')) try {
     const st = base.estado?.nfse || {}; let nsu = Number(st.ult_nsu || 0); let res = ''; let acabou = false;
+    let jeito = Number.isInteger(st.jeito) ? st.jeito : 0; let tentativas = [];
     while (tempo()) {
-      const r = await seguro(urlNfse(nsu + 1, cnpj), { metodo: 'GET', cert, limite: Math.max(2500, Math.min(6000, resta())) });
+      const r = await seguro(urlNfse(nsu + 1, cnpj, jeito), { metodo: 'GET', cert, limite: Math.max(2500, Math.min(6000, resta())) });
       let j = null; try { j = JSON.parse(r.texto); } catch { /* sem corpo */ }
-      if (r.status >= 400 && r.status !== 404) { const er = j?.Erros?.[0] || j?.erros?.[0]; res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${er?.Descricao || er?.descricao ? ' · ' + (er.Descricao || er.descricao) : ''}.`; falhas.push('nfse'); break; }
+      if (r.status >= 400 && r.status !== 404) {
+        const er = j?.Erros?.[0] || j?.erros?.[0]; const cod = er?.Codigo || er?.codigo || '';
+        tentativas.push(`jeito ${jeito}: ${r.status}${cod ? ' ' + cod : ''}`);
+        // recusa de certificado/parâmetro na 1ª página: tenta o próximo jeito de perguntar antes de desistir
+        if (!tentativas.some((x) => x.startsWith('ok')) && tentativas.length < JEITOS_NFSE && /E22(1\d|4\d)|cadeia|certific/i.test(cod + ' ' + (er?.Descricao || ''))) { jeito = (jeito + 1) % JEITOS_NFSE; continue; }
+        res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${cod ? ' (' + cod + ')' : ''}${er?.Descricao || er?.descricao ? ' · ' + (er.Descricao || er.descricao) : ''}.${tentativas.length > 1 ? ' [tentativas: ' + tentativas.join(' | ') + ']' : ''}`; falhas.push('nfse'); break;
+      }
+      if (!tentativas.some((x) => x.startsWith('ok'))) tentativas.push('ok ' + jeito);
       const ret = lerRetNfse(j); if (!ret.docs.length) { acabou = true; break; }
       for (const d of ret.docs) {
         nsu = Math.max(nsu, Number(d.nsu) || nsu);
@@ -304,7 +320,7 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
       }
     }
     if (!acabou && !res) continuar = true;
-    estado.nfse = { ult_nsu: String(nsu), prox: null, resultado: res || (acabou ? `NFS-e: lidas até o NSU ${nsu}.` : `NFS-e: lendo (NSU ${nsu}).`) }; if (res) msgs.push(res);
+    estado.nfse = { ult_nsu: String(nsu), prox: null, jeito, resultado: res || (acabou ? `NFS-e: lidas até o NSU ${nsu}.` : `NFS-e: lendo (NSU ${nsu}).`) }; if (res) msgs.push(res);
   } catch (e) { falhas.push('nfse'); msgs.push(`NFS-e: sem conexão com o Ambiente Nacional (${String(e?.message || e).slice(0, 200)})`); }
 
   if (ign.nfe) msgs.push(`${ign.nfe} NF-e ignorada(s): a empresa não é a destinatária (CNPJ/IE de outro estabelecimento, transportadora ou só autorizada a baixar o XML)`);

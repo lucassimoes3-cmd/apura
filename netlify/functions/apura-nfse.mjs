@@ -75,6 +75,14 @@ async function certAprovar(empresa, auth) {
   await rpc('apura_cert_aprovar', { p_empresa: empresa, p_meta: info }, auth);
   return { ok: true, ...info };
 }
+// 1.31: cadeia na ordem que o TLS exige (empresa → AC que emitiu → AC acima), sem a raiz. Alguns .pfx vêm fora de ordem
+// (ex.: Receita v4 antes da SAFEWEB v5): a Sefin aceita, mas o Ambiente Nacional (ADN) recusa com E2212
+function cadeiaOrdenada(cert, certs) {
+  const nome = (c) => c.subject.hash; const emissor = (c) => c.issuer.hash;
+  const resto = certs.filter((c) => c !== cert && nome(c) !== emissor(c)); const ord = []; let at = cert;
+  for (let k = 0; k < 6; k++) { const p = resto.find((x) => nome(x) === emissor(at) && !ord.includes(x)); if (!p) break; ord.push(p); at = p; }
+  return [cert, ...ord, ...resto.filter((x) => !ord.includes(x))];
+}
 function abrirPfx(pfxB64, senha) {
   const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(forge.util.decode64(pfxB64)), String(senha || ''));
   const O = forge.pki.oids;
@@ -83,7 +91,7 @@ function abrirPfx(pfxB64, senha) {
   if (!kb?.key || !certs.length) throw new Error('O certificado guardado não tem chave e certificado.');
   const cert = certs.find((c) => c.publicKey?.n && c.publicKey.n.equals(kb.key.n)) || certs[0];
   return { key: kb.key, cert, validade: cert.validity.notAfter, keyPem: forge.pki.privateKeyToPem(kb.key),
-    certPem: [cert, ...certs.filter((c) => c !== cert)].map((c) => forge.pki.certificateToPem(c)).join('') };
+    certPem: cadeiaOrdenada(cert, certs).map((c) => forge.pki.certificateToPem(c)).join('') };
 }
 
 // ---------------------------------------------------------------- HTTPS com o certificado da empresa

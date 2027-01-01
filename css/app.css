@@ -3441,3 +3441,14 @@ button.fat-alerta { width: 100%; text-align: left; font: inherit; font-size: 13p
 .cli-avisos > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .cli-avisos b { font-size: 14px; } .cli-avisos small { font-size: 12.5px; }
 .cli-avisos-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #EEF4FF; color: #2E7DD7; flex: none; }
 @media (max-width: 520px) { .cli-avisos { flex-wrap: wrap; } .cli-avisos .btn { width: 100%; height: 42px; } }
+/* 1.31: Captura no celular — resultado empilhado (selo + empresa numa linha, mensagem embaixo, largura toda), nada vaza da tela */
+@media (max-width: 760px) {
+  .capl { grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; }
+  .capl { padding: 12px 0; }
+  .capl > .capll { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; margin-top: 2px; padding: 9px 12px; border-radius: 10px; background: var(--bg2, #f4f6f9); color: var(--ink2, #4a5160); font-size: 13px; line-height: 1.45; }
+  .capl:has(.pill.red) > .capll { background: #fdf1f0; color: #8a2b22; }
+  .capl:has(.pill.green) > .capll { background: #eef7f0; color: #25613a; }
+  .capl > b { min-width: 0; overflow-wrap: anywhere; }
+}
+/* 1.31: no celular a tela nunca desliza para o lado (nenhum bloco largo pode empurrar a página) */
+@media (max-width: 760px) { html, body { overflow-x: clip; max-width: 100%; } #root, main, .main, .conteudo { max-width: 100vw; overflow-x: clip; } }
