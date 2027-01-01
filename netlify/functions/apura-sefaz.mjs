@@ -11,7 +11,7 @@ import { constants, X509Certificate } from 'node:crypto';
 import forge from 'node-forge';
 import {
   URL as SEFAZ, tag, soapDistNFe, soapDistCTe, lerRetDist, lerResNFe, lerProcNFe, lerEventoNFe, lerProcCTe,
-  eventoAssinado, soapEvento, lerRetEvento, eventoOk, ieIgual, urlNfse, lerRetNfse, lerNfse, JEITOS_NFSE,
+  eventoAssinado, soapEvento, lerRetEvento, eventoOk, ieIgual, urlNfse, lerRetNfse, lerNfse,
 } from '../../supabase/functions/_fonte/sefaz.js';
 
 const SB_URL = 'https://pwtwbhizfgkxmiwzjjgc.supabase.co';
@@ -54,6 +54,7 @@ function abrirPfx(pfxB64, senha) {
     key: kb.key, cert, validade: cert.validity.notAfter,
     keyPem: forge.pki.privateKeyToPem(kb.key),
     certPem: cadeiaOrdenada(cert, certs).map((c) => forge.pki.certificateToPem(c)).join(''),
+    certPemSo: forge.pki.certificateToPem(cert), nCadeia: cadeiaOrdenada(cert, certs).length - 1,
   };
 }
 
@@ -297,15 +298,19 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
   // 1.31: NFS-e (Ambiente de Dados Nacional) pelo Node/OpenSSL, o mesmo caminho da emissão, que o sistema nacional aceita
   if (servicos.includes('nfse')) try {
     const st = base.estado?.nfse || {}; let nsu = Number(st.ult_nsu || 0); let res = ''; let acabou = false;
-    let jeito = Number.isInteger(st.jeito) ? st.jeito : 0; let tentativas = [];
+    // 1.31: formas de perguntar — com ou sem as autoridades intermediárias junto do certificado (o ADN confere a lista de
+    // revogação de cada certificado recebido; E2214 = não conseguiu) × com/sem cnpjConsulta. Guarda a que funcionou.
+    const FORMAS = [['so', 0], ['so', 2], ['cadeia', 0], ['cadeia', 2], ['so', 1], ['cadeia', 1]];
+    let fi = Math.max(0, FORMAS.findIndex((f) => f[0] === st.modo && f[1] === st.jeito)); let [modo, jeito] = FORMAS[fi]; let tentativas = [];
+    const certSo = { ...cert, certPem: cert.certPemSo };
     while (tempo()) {
-      const r = await seguro(urlNfse(nsu + 1, cnpj, jeito), { metodo: 'GET', cert, limite: Math.max(2500, Math.min(6000, resta())) });
+      const r = await seguro(urlNfse(nsu + 1, cnpj, jeito), { metodo: 'GET', cert: modo === 'so' ? certSo : cert, limite: Math.max(2500, Math.min(6000, resta())) });
       let j = null; try { j = JSON.parse(r.texto); } catch { /* sem corpo */ }
       if (r.status >= 400 && r.status !== 404) {
         const er = j?.Erros?.[0] || j?.erros?.[0]; const cod = er?.Codigo || er?.codigo || '';
-        tentativas.push(`jeito ${jeito}: ${r.status}${cod ? ' ' + cod : ''}`);
-        // recusa de certificado/parâmetro na 1ª página: tenta o próximo jeito de perguntar antes de desistir
-        if (!tentativas.some((x) => x.startsWith('ok')) && tentativas.length < JEITOS_NFSE && /E22(1\d|4\d)|cadeia|certific/i.test(cod + ' ' + (er?.Descricao || ''))) { jeito = (jeito + 1) % JEITOS_NFSE; continue; }
+        tentativas.push(`${modo === 'so' ? 'só certificado' : 'com cadeia (' + cert.nCadeia + ')'}/${jeito}: ${r.status}${cod ? ' ' + cod : ''}`);
+        // recusa de certificado/parâmetro antes de ler qualquer página: tenta a próxima forma antes de desistir
+        if (!tentativas.some((x) => x.startsWith('ok')) && tentativas.length < FORMAS.length && tempo() && /E22(1\d|4\d)|cadeia|certific/i.test(cod + ' ' + (er?.Descricao || ''))) { fi = (fi + 1) % FORMAS.length; [modo, jeito] = FORMAS[fi]; continue; }
         res = `NFS-e: o Ambiente Nacional respondeu ${r.status}${cod ? ' (' + cod + ')' : ''}${er?.Descricao || er?.descricao ? ' · ' + (er.Descricao || er.descricao) : ''}.${tentativas.length > 1 ? ' [tentativas: ' + tentativas.join(' | ') + ']' : ''}`; falhas.push('nfse'); break;
       }
       if (!tentativas.some((x) => x.startsWith('ok'))) tentativas.push('ok ' + jeito);
@@ -320,7 +325,7 @@ async function capturar(empresa, servicos, auth, segredo, t0) {
       }
     }
     if (!acabou && !res) continuar = true;
-    estado.nfse = { ult_nsu: String(nsu), prox: null, jeito, resultado: res || (acabou ? `NFS-e: lidas até o NSU ${nsu}.` : `NFS-e: lendo (NSU ${nsu}).`) }; if (res) msgs.push(res);
+    estado.nfse = { ult_nsu: String(nsu), prox: null, jeito, modo, resultado: res || (acabou ? `NFS-e: lidas até o NSU ${nsu}.` : `NFS-e: lendo (NSU ${nsu}).`) }; if (res) msgs.push(res);
   } catch (e) { falhas.push('nfse'); msgs.push(`NFS-e: sem conexão com o Ambiente Nacional (${String(e?.message || e).slice(0, 200)})`); }
 
   if (ign.nfe) msgs.push(`${ign.nfe} NF-e ignorada(s): a empresa não é a destinatária (CNPJ/IE de outro estabelecimento, transportadora ou só autorizada a baixar o XML)`);
