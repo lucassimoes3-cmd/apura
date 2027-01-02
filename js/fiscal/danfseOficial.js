@@ -62,7 +62,7 @@ async function nomeMunicipio(ibge) {
   catch { cacheMun[c] = ''; }
   if (!cacheMun[c]) { // 1.31: reserva — BrasilAPI (lista da UF)
     try { const UFC = { 11: 'RO', 12: 'AC', 13: 'AM', 14: 'RR', 15: 'PA', 16: 'AP', 17: 'TO', 21: 'MA', 22: 'PI', 23: 'CE', 24: 'RN', 25: 'PB', 26: 'PE', 27: 'AL', 28: 'SE', 29: 'BA', 31: 'MG', 32: 'ES', 33: 'RJ', 35: 'SP', 41: 'PR', 42: 'SC', 43: 'RS', 50: 'MS', 51: 'MT', 52: 'GO', 53: 'DF' }[c.slice(0, 2)];
-      const r = await fetch(`https://brasilapi.com.br/api/ibge/municipios/v1/${UFC}?providers=dados-abertos-br,gov,wikipedia`, { signal: AbortSignal.timeout(6000) }); const l = r.ok ? await r.json() : [];
+      const r = await fetch(`https://brasilapi.com.br/api/ibge/municipios/v1/${UFC}`, { signal: AbortSignal.timeout(6000) }); const l = r.ok ? await r.json() : [];
       const m = (l || []).find((x) => String(x.codigo_ibge) === c); if (m?.nome) cacheMun[c] = m.nome.toLowerCase().replace(/(^|\s)(\S)/g, (z, a, b) => a + b.toUpperCase()).replace(/ (De|Da|Do|Das|Dos|E) /g, (z) => z.toLowerCase());
     } catch { /* fica o código */ }
   }
