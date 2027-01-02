@@ -2,6 +2,7 @@
 export const VERSAO = '1.31.0';
 export const NOVIDADES = [
   { versao: '1.31.0', data: '2026-12-31', itens: [
+    'PDF da NFS-e: nome e endereço saem inteiros (sem "...") e o município do tomador sai pelo nome, não pelo código.',
     'Captura no celular: resultado de cada empresa com o aviso embaixo do nome, em caixa colorida; a tela não desliza mais para o lado.',
     'NFS-e: o nome do tomador sai com as iniciais maiúsculas; a nota impressa cabe numa folha e o arquivo leva a chave de acesso como nome.',
     'O app e a nota (DANFSe) ficam sempre claros, mesmo com o celular no modo escuro.',

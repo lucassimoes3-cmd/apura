@@ -60,6 +60,12 @@ async function nomeMunicipio(ibge) {
   if (cacheMun[c] !== undefined) return cacheMun[c];
   try { const r = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/municipios/${c}`, { signal: AbortSignal.timeout(6000) }); const j = r.ok ? await r.json() : null; cacheMun[c] = j?.nome || ''; }
   catch { cacheMun[c] = ''; }
+  if (!cacheMun[c]) { // 1.31: reserva — BrasilAPI (lista da UF)
+    try { const UFC = { 11: 'RO', 12: 'AC', 13: 'AM', 14: 'RR', 15: 'PA', 16: 'AP', 17: 'TO', 21: 'MA', 22: 'PI', 23: 'CE', 24: 'RN', 25: 'PB', 26: 'PE', 27: 'AL', 28: 'SE', 29: 'BA', 31: 'MG', 32: 'ES', 33: 'RJ', 35: 'SP', 41: 'PR', 42: 'SC', 43: 'RS', 50: 'MS', 51: 'MT', 52: 'GO', 53: 'DF' }[c.slice(0, 2)];
+      const r = await fetch(`https://brasilapi.com.br/api/ibge/municipios/v1/${UFC}?providers=dados-abertos-br,gov,wikipedia`, { signal: AbortSignal.timeout(6000) }); const l = r.ok ? await r.json() : [];
+      const m = (l || []).find((x) => String(x.codigo_ibge) === c); if (m?.nome) cacheMun[c] = m.nome.toLowerCase().replace(/(^|\s)(\S)/g, (z, a, b) => a + b.toUpperCase()).replace(/ (De|Da|Do|Das|Dos|E) /g, (z) => z.toLowerCase());
+    } catch { /* fica o código */ }
+  }
   return cacheMun[c];
 }
 
@@ -67,7 +73,10 @@ async function nomeMunicipio(ibge) {
 let ctx = null;
 function largura(texto, fonte) { if (!ctx) { ctx = document.createElement('canvas').getContext('2d'); try { ctx.fontKerning = 'none'; } catch {} } ctx.font = fonte; return ctx.measureText(texto).width * 0.75; } // px → pt
 const FV7 = `9.3333px ${F_VAL}`; // 7 pt
-function cabe(texto, max) { if (largura(texto, FV7) <= max) return texto; const p = texto.split(' '); while (p.length > 1) { p.pop(); const tenta = p.join(' ') + ' ...'; if (largura(tenta, FV7) <= max) return tenta; } let c = texto; while (c.length > 1 && largura(c + ' ...', FV7) > max) c = c.slice(0, -1); return c + ' ...'; } // corta por palavra, como o portal
+// 1.31: o nome sai inteiro (a nota oficial não abrevia): se passar da largura, o texto é apertado até caber;
+// só em texto muito longo (mais que o dobro) corta no fim, para continuar legível
+function cabe(texto, max) { const w = largura(texto, FV7); if (w <= max) return texto; if (w <= max * 2) return { t: texto, larg: max }; const c = cabeAntigo(texto, max * 2); return { t: c, larg: max }; }
+function cabeAntigo(texto, max) { if (largura(texto, FV7) <= max) return texto; const p = texto.split(' '); while (p.length > 1) { p.pop(); const tenta = p.join(' ') + ' ...'; if (largura(tenta, FV7) <= max) return tenta; } let c = texto; while (c.length > 1 && largura(c + ' ...', FV7) > max) c = c.slice(0, -1); return c + ' ...'; } // corta por palavra, como o portal
 function quebra(texto, max) {
   const linhas = [];
   for (const par of String(texto || '').split(/\r?\n/)) {
@@ -112,6 +121,7 @@ export async function danfseOficial(xml) {
     const at = { x, y: (y + BASE[(est.b ? 'B' : 'R') + est.s]).toFixed(3), 'font-size': est.s, 'font-family': est.f, 'xml:space': 'preserve' };
     if (est.b) at['font-weight'] = 'bold';
     if (extra.centro) { at.x = (x + extra.centro / 2).toFixed(3); at['text-anchor'] = 'middle'; }
+    if (s && typeof s === 'object' && s.larg) { at.textLength = s.larg.toFixed(2); at.lengthAdjust = 'spacingAndGlyphs'; s = s.t; }
     els.push(sv('text', at, String(s)));
   };
   const ROT6 = { s: 6, b: 1, f: F_TIT }; const ROT7 = { s: 7, b: 1, f: F_TIT }; const VAL7 = { s: 7, f: F_VAL };
@@ -120,7 +130,7 @@ export async function danfseOficial(xml) {
   const linha = (x0, x1, y, w = 0.5) => els.push(sv('line', { x1: x0, y1: y, x2: x1, y2: y, stroke: '#000', 'stroke-width': w }));
   const vlin = (x, y0, y1, w = 1) => els.push(sv('line', { x1: x, y1: y0, x2: x, y2: y1, stroke: '#000', 'stroke-width': w }));
   // campo: rótulo (6 pt) e valor (7 pt) logo abaixo
-  const campo = (col, y, rot, val, { rotSec = false } = {}) => { tx(COL[col], y, rot, rotSec ? ROT7 : ROT6); if (val != null) tx(COL[col], y + 6.9226, cabe(String(val), LARG_TXT), VAL7); };
+  const campo = (col, y, rot, val, { rotSec = false, larg = LARG_TXT } = {}) => { tx(COL[col], y, rot, rotSec ? ROT7 : ROT6); if (val != null) tx(COL[col], y + 6.9226, cabe(String(val), larg), VAL7); };
   const sep4 = (y) => { for (let i = 0; i < 4; i++) linha(CEL[i], CEL[i + 1], y); };
   const sepCols = (y, cols) => { for (const [a, b] of cols) linha(CEL[a], CEL[b], y); };
 
@@ -162,7 +172,7 @@ export async function danfseOficial(xml) {
   campo(1, 126.7335, 'CNPJ / CPF / NIF', doc14(t(emit, 'CNPJ') || t(emit, 'CPF') || t(prest, 'CNPJ') || t(prest, 'CPF')));
   campo(2, 126.7335, 'Indicador Municipal (Inscrição)', ou(t(emit, 'IM') || t(prest, 'IM')));
   campo(3, 126.7335, 'Telefone', fone(t(emit, 'fone') || t(prest, 'fone')));
-  campo(0, 145.8077, 'Nome / Nome Empresarial', ou(t(emit, 'xNome')));
+  campo(0, 145.8077, 'Nome / Nome Empresarial', ou(t(emit, 'xNome')), { larg: 285 });
   campo(2, 145.8077, 'Município / Sigla UF', `${xLocEmi || '-'} / ${ufEmit || '-'}`);
   campo(3, 145.8077, 'Código IBGE / CEP', `${t(enderEmit, 'cMun') || '-'} / ${cep(t(enderEmit, 'CEP'))}`);
   tx(11.9055, 164.8819, 'Endereço', ROT6); tx(11.9055, 171.8045, cabe(endereco(enderEmit), 285), VAL7);
@@ -176,7 +186,7 @@ export async function danfseOficial(xml) {
   campo(1, 203.5304, 'CNPJ / CPF / NIF', doc14(t(toma, 'CNPJ') || t(toma, 'CPF') || t(toma, 'NIF')));
   campo(2, 203.5304, 'Indicador Municipal (Inscrição)', ou(t(toma, 'IM')));
   campo(3, 203.5304, 'Telefone', fone(t(toma, 'fone')));
-  campo(0, 222.6047, 'Nome / Nome Empresarial', ou(t(toma, 'xNome')));
+  campo(0, 222.6047, 'Nome / Nome Empresarial', ou(t(toma, 'xNome')), { larg: 285 });
   campo(2, 222.6047, 'Município / Sigla UF', cMunToma ? `${munToma || cMunToma} / ${ufToma || '-'}` : '-');
   campo(3, 222.6047, 'Código IBGE / CEP', cMunToma ? `${cMunToma} / ${cep(t(endToma, 'endNac', 'CEP'))}` : '-');
   tx(11.9055, 241.6789, 'Endereço', ROT6); tx(11.9055, 248.6015, cabe(endToma ? endereco(endToma) : '-', 285), VAL7);
